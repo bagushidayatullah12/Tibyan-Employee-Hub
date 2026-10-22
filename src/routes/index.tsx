@@ -99,28 +99,55 @@ function HomeDispatcher() {
 
 function DocumentsDispatcher() {
   const effectiveShell = useEffectiveShell();
-  return effectiveShell === 'employee' ? <EmployeeDocumentsPage /> : <AdminDocumentsPage />;
+  return effectiveShell === 'employee' ? (
+    <EmployeeDocumentsPage />
+  ) : (
+    <ScopeGuard requiredModule="documents">
+      <AdminDocumentsPage />
+    </ScopeGuard>
+  );
 }
 
 function ContractsDispatcher() {
-  return <AdminContractsPage />;
+  return (
+    <ScopeGuard requiredModule="contracts">
+      <AdminContractsPage />
+    </ScopeGuard>
+  );
 }
 
 function LeaveDispatcher() {
   const effectiveShell = useEffectiveShell();
-  return effectiveShell === 'employee' ? <EmployeeLeavePage /> : <AdminLeaveApprovalsPage />;
+  return effectiveShell === 'employee' ? (
+    <EmployeeLeavePage />
+  ) : (
+    <ScopeGuard requiredModule="leave_approval">
+      <AdminLeaveApprovalsPage />
+    </ScopeGuard>
+  );
 }
 
 function PayrollDispatcher() {
   const effectiveShell = useEffectiveShell();
-  return effectiveShell === 'employee' ? <EmployeePaycheckPage /> : <AdminPayrollPage />;
+  return effectiveShell === 'employee' ? (
+    <EmployeePaycheckPage />
+  ) : (
+    <ScopeGuard requiredModule="payroll_import">
+      <AdminPayrollPage />
+    </ScopeGuard>
+  );
 }
 
 function PerformanceDispatcher() {
   const effectiveShell = useEffectiveShell();
-  return effectiveShell === 'employee' ? <EmployeePerformancePage /> : <AdminPerformancePage />;
+  return effectiveShell === 'employee' ? (
+    <EmployeePerformancePage />
+  ) : (
+    <ScopeGuard requiredModule="performance">
+      <AdminPerformancePage />
+    </ScopeGuard>
+  );
 }
-
 
 export const router = createBrowserRouter([
   {
@@ -211,7 +238,9 @@ export const router = createBrowserRouter([
         path: 'attendance',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <AttendancePage />
+            <ScopeGuard requiredModule="attendance">
+              <AttendancePage />
+            </ScopeGuard>
           </Suspense>
         ),
       },
@@ -237,7 +266,9 @@ export const router = createBrowserRouter([
         path: 'reports',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <ReportsPage />
+            <ScopeGuard requiredModule="reports">
+              <ReportsPage />
+            </ScopeGuard>
           </Suspense>
         ),
       },
@@ -263,7 +294,9 @@ export const router = createBrowserRouter([
         path: 'migration',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <MigrationAndUATPage />
+            <ScopeGuard requiredModule="migration">
+              <MigrationAndUATPage />
+            </ScopeGuard>
           </Suspense>
         ),
       },
@@ -277,6 +310,7 @@ export const router = createBrowserRouter([
       },
     ],
   },
+
   {
     path: '*',
     element: (
