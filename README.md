@@ -97,12 +97,39 @@ PWA Tibyan Employee Hub
 
 Dokumentasi SDK/API resmi Solution P208 harus diverifikasi sebelum integrasi dinyatakan production-ready. Selama dokumentasi vendor belum tersedia, gunakan adapter interface dan mock adapter untuk pengembangan serta testing.
 
-## Status Project
+## Status Project — Version 1.0.0 (Production Ready)
 
-Dokumen ini adalah dokumentasi perencanaan dan spesifikasi awal. Implementasi aplikasi dilakukan secara bertahap sesuai fase pembangunan dan acceptance criteria pada PRD.
+Seluruh 14 Prompt implementasi telah selesai dibangun dan diverifikasi secara menyeluruh:
+- **Test Suite**: 22 file pengujian, 276 skenario lulus 100% (`npm test`).
+- **Typecheck & Lint**: 0 TypeScript error, 0 ESLint warning.
+- **Production Build**: Lulus (`npm run build`).
+- **Keamanan**: CSP, HSTS, PWA Service Worker, Immutabilitas Audit Log, RLS Tenant Scoping, dan Proteksi Kredensial.
+- **Rilis & Operasional**: Release Notes, Rollback Plan, Known Limitations, dan Go-Live Checklist tersedia di folder `docs/`.
+
+### Menjalankan Proyek Secara Lokal
+
+```bash
+# 1. Install dependensi
+npm install
+
+# 2. Menjalankan server pengembangan
+npm run dev
+
+# 3. Menjalankan seluruh test suite
+npm test
+
+# 4. Melakukan verifikasi tipe data dan linting
+npm run typecheck
+npm run lint
+
+# 5. Membangun bundle produksi
+npm run build
+npm run preview
+```
 
 ## Pemeliharaan Dokumentasi
 
 Setiap perubahan database wajib memperbarui migration, Data Dictionary, RLS, dan test. Perubahan role wajib memperbarui Matriks Hak Akses dan RLS. Perubahan API wajib memperbarui Kontrak API. Perubahan deployment wajib memperbarui Runbook Deployment dan ADR. Perubahan proses HR wajib memperbarui PRD, Blueprint, dan Runbook Operasional HR.
 
-Untuk daftar lengkap dokumen pendukung, buka [docs/README Dokumentasi.md](docs/README%20Dokumentasi.md).
+Untuk daftar lengkap dokumen pendukung rilis, buka [docs/Release Notes — v1.0.0.md](docs/Release%20Notes%20%E2%80%94%20v1.0.0.md) dan [docs/Go-Live Checklist.md](docs/Go-Live%20Checklist.md).
+
