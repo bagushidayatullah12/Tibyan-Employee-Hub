@@ -1,15 +1,22 @@
 // src/pages/admin/AttendancePage.tsx
-// Solution P208 Fingerprint Terminal, Gateway Health & Attendance Management
+// Work Schedules, Shifts, Daily & Monthly Attendance Reports, Overrides with Audit, and Solution P208 Gateway
 
 import React, { useState, useEffect } from 'react';
 import {
   FingerprintDevice,
   FingerprintMapping,
   RawFingerprintEvent,
-  AttendanceRecord,
 } from '@/types/fingerprint';
+import {
+  AttendanceDailyReportRow,
+  AttendanceMonthlyReportRow,
+  ShiftType,
+  AttendanceStatusExpanded,
+} from '@/types/schedule';
 import { fingerprintService } from '@/services/fingerprintService';
+import { scheduleService } from '@/services/scheduleService';
 import { DeviceMappingModal } from '@/components/fingerprint/DeviceMappingModal';
+import { AttendanceOverrideModal } from '@/components/attendance/AttendanceOverrideModal';
 import {
   Activity,
   AlertTriangle,
@@ -18,45 +25,65 @@ import {
   RefreshCw,
   Search,
   HardDrive,
-  Users,
-  ShieldCheck,
   Send,
   Zap,
+  Calendar,
+  FileSpreadsheet,
+  Edit3,
+  Moon,
+  Sun,
 } from 'lucide-react';
 
 export const AttendancePage: React.FC = () => {
+  // Navigation & Filter State
+  const [activeTab, setActiveTab] = useState<'daily' | 'monthly' | 'shifts' | 'gateway'>('daily');
+  const [selectedBranch, setSelectedBranch] = useState<'all' | 'ikhwan' | 'akhwat'>('all');
+  const [selectedDate, setSelectedDate] = useState('2026-10-22');
+  const [selectedMonth, setSelectedMonth] = useState('2026-10');
+  const [statusFilter, setStatusFilter] = useState<AttendanceStatusExpanded | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  // Data State
   const [devices, setDevices] = useState<FingerprintDevice[]>([]);
   const [quarantinedEvents, setQuarantinedEvents] = useState<RawFingerprintEvent[]>([]);
-  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [mappings, setMappings] = useState<FingerprintMapping[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedBranch, setSelectedBranch] = useState<'all' | 'ikhwan' | 'akhwat'>('all');
-  const [activeTab, setActiveTab] = useState<'attendance' | 'mappings' | 'gateway'>('attendance');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [dailyRows, setDailyRows] = useState<AttendanceDailyReportRow[]>([]);
+  const [monthlyRows, setMonthlyRows] = useState<AttendanceMonthlyReportRow[]>([]);
+  const [shifts, setShifts] = useState<ShiftType[]>([]);
 
-  // Modal State
+  // Modals
   const [mappingModalOpen, setMappingModalOpen] = useState(false);
   const [selectedQuarantineEvent, setSelectedQuarantineEvent] = useState<RawFingerprintEvent | null>(null);
+  const [overrideModalOpen, setOverrideModalOpen] = useState(false);
+  const [selectedRowForOverride, setSelectedRowForOverride] = useState<AttendanceDailyReportRow | null>(null);
 
-  // Simulation Feedback
+  // Toast / Feedback
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const loadData = async () => {
     try {
       setLoading(true);
-      const [devList, qEvents, attList, mapList] = await Promise.all([
+      const [devList, qEvents, mapList, shiftList, dailyList, monthlyList] = await Promise.all([
         fingerprintService.getDevices(),
         fingerprintService.getQuarantinedEvents(),
-        fingerprintService.getAttendanceRecords({ date: selectedDate }),
         fingerprintService.getMappings(),
+        scheduleService.getShiftTypes(),
+        scheduleService.getDailyAttendanceReport({
+          date: selectedDate,
+          statusFilter: statusFilter !== 'all' ? statusFilter : undefined,
+        }),
+        scheduleService.getMonthlyAttendanceReport({ month: selectedMonth }),
       ]);
+
       setDevices(devList);
       setQuarantinedEvents(qEvents);
-      setAttendanceRecords(attList);
       setMappings(mapList);
+      setShifts(shiftList);
+      setDailyRows(dailyList);
+      setMonthlyRows(monthlyList);
     } catch (err) {
-      console.error('Failed to load fingerprint data:', err);
+      console.error('Failed to load attendance & schedule data:', err);
     } finally {
       setLoading(false);
     }
@@ -64,9 +91,38 @@ export const AttendancePage: React.FC = () => {
 
   useEffect(() => {
     void loadData();
-  }, [selectedDate]);
+  }, [selectedDate, selectedMonth, statusFilter]);
 
-  // Simulate Normal Punch (Known Employee)
+  // Handle Manual Override Save
+  const handleSaveOverride = async (params: {
+    employeeId: string;
+    date: string;
+    institutionId: string;
+    newStatus: AttendanceStatusExpanded;
+    reason: string;
+    adjustedCheckIn?: string;
+    adjustedCheckOut?: string;
+  }) => {
+    const res = await scheduleService.applyAttendanceOverride({
+      employee_id: params.employeeId,
+      date: params.date,
+      institution_id: params.institutionId,
+      override_type: 'hadir_manual',
+      new_status: params.newStatus,
+      reason: params.reason,
+      adjusted_check_in: params.adjustedCheckIn,
+      adjusted_check_out: params.adjustedCheckOut,
+      approved_by: '00000000-0000-0000-0000-000000000001',
+    });
+
+    if (res.success) {
+      setActionMessage('Override presensi berhasil diterapkan dan dicatat di Audit Trail!');
+      void loadData();
+      setTimeout(() => setActionMessage(null), 4000);
+    }
+  };
+
+  // Simulate Known Employee Scan
   const handleSimulateKnownPunch = async (device: FingerprintDevice) => {
     try {
       const isIkhwan = device.local_identifier.includes('ikhwan');
@@ -99,7 +155,7 @@ export const AttendancePage: React.FC = () => {
     }
   };
 
-  // Simulate Unknown Punch (Quarantine Trigger)
+  // Simulate Unknown Enroll PIN (Quarantine trigger)
   const handleSimulateUnknownPunch = async (device: FingerprintDevice) => {
     try {
       const unknownId = String(Math.floor(100 + Math.random() * 800));
@@ -165,35 +221,106 @@ export const AttendancePage: React.FC = () => {
       employeeCode
     );
     if (res.success) {
-      setActionMessage(`Pemetaan PIN berhasil disimpan & presensi dinormalisasi!`);
+      setActionMessage('Pemetaan PIN berhasil disimpan & presensi dinormalisasi!');
       void loadData();
       setTimeout(() => setActionMessage(null), 4000);
     }
   };
 
-  const filteredAttendance = attendanceRecords.filter((rec) => {
-    if (selectedBranch !== 'all') {
-      const isIkhwan = rec.institution_id === '11111111-1111-1111-1111-111111111111';
-      if (selectedBranch === 'ikhwan' && !isIkhwan) return false;
-      if (selectedBranch === 'akhwat' && isIkhwan) return false;
+  // Export Monthly CSV
+  const handleExportMonthlyCsv = () => {
+    if (monthlyRows.length === 0) return;
+    const headers = [
+      'NIP',
+      'Nama Pegawai',
+      'Cabang',
+      'Unit',
+      'Jabatan',
+      'Bulan',
+      'Hari Kerja',
+      'Hadir',
+      'Tepat Waktu',
+      'Terlambat (Kali)',
+      'Total Menit Terlambat',
+      'Pulang Cepat (Kali)',
+      'Lupa Checkout',
+      'Cuti',
+      'Izin',
+      'Sakit',
+      'Dinas Luar',
+      'Alpa',
+      'Jam Lembur',
+    ];
+
+    const csvLines = [headers.join(',')];
+    for (const r of monthlyRows) {
+      csvLines.push(
+        [
+          r.employeeCode,
+          `"${r.employeeName}"`,
+          r.branch,
+          `"${r.unitName}"`,
+          `"${r.positionName}"`,
+          r.periodMonth,
+          r.totalWorkDays,
+          r.presentDays,
+          r.onTimeCount,
+          r.lateCount,
+          r.totalLateMinutes,
+          r.earlyLeaveCount,
+          r.missingCheckoutCount,
+          r.leaveDays,
+          r.permitDays,
+          r.sickDays,
+          r.businessTripDays,
+          r.absentDays,
+          r.overtimeHours,
+        ].join(',')
+      );
     }
+
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Rekap_Presensi_Bulanan_${selectedMonth}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Filtered Daily Rows
+  const filteredDailyRows = dailyRows.filter((row) => {
+    if (selectedBranch !== 'all' && row.branch !== selectedBranch) return false;
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
-      const matchName = rec.employee?.full_name.toLowerCase().includes(q);
-      const matchCode = rec.employee?.employee_code.toLowerCase().includes(q);
+      const matchName = row.employeeName.toLowerCase().includes(q);
+      const matchCode = row.employeeCode.toLowerCase().includes(q);
+      if (!matchName && !matchCode) return false;
+    }
+    return true;
+  });
+
+  // Filtered Monthly Rows
+  const filteredMonthlyRows = monthlyRows.filter((row) => {
+    if (selectedBranch !== 'all' && row.branch !== selectedBranch) return false;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      const matchName = row.employeeName.toLowerCase().includes(q);
+      const matchCode = row.employeeCode.toLowerCase().includes(q);
       if (!matchName && !matchCode) return false;
     }
     return true;
   });
 
   // KPI Calculations
-  const onTimeCount = attendanceRecords.filter((r) => r.status === 'on_time').length;
-  const lateCount = attendanceRecords.filter((r) => r.status === 'late').length;
-  const earlyLeaveCount = attendanceRecords.filter((r) => r.status === 'early_leave').length;
+  const onTimeCount = dailyRows.filter((r) => r.status === 'on_time').length;
+  const lateCount = dailyRows.filter((r) => r.status === 'late').length;
+  const missingCount = dailyRows.filter((r) => r.status === 'missing_checkout').length;
+  const leaveCount = dailyRows.filter((r) => ['leave', 'permit', 'sick', 'business_trip'].includes(r.status)).length;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-20">
-      {/* Page Header */}
+      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
@@ -202,16 +329,16 @@ export const AttendancePage: React.FC = () => {
             </span>
             <div>
               <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                Presensi & Gateway Solution P208
+                Presensi & Jadwal Kerja Yayasan
               </h1>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Integrasi mesin fingerprint lokal LAN cabang Ikhwan & Akhwat via Gateway Service
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Jadwal kantor tetap, jam mengajar, shift pagi/sore/malam, piket, dan laporan presensi harian/bulanan
               </p>
             </div>
           </div>
         </div>
 
-        {/* Global Controls */}
+        {/* Global Branch Filter & Refresh */}
         <div className="flex items-center gap-3">
           <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-medium">
             <button
@@ -264,262 +391,132 @@ export const AttendancePage: React.FC = () => {
         </div>
       )}
 
-      {/* KPI Overview Cards */}
+      {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Terminal LAN</span>
-            <HardDrive className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="text-2xl font-bold mt-2 text-slate-900 dark:text-white">
-            {devices.filter((d) => d.status === 'online').length} / {devices.length}
-          </div>
-          <div className="text-xs text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
-            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            Semua Mesin Online
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Tepat Waktu</span>
+            <span>Tepat Waktu (Hari Ini)</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-500" />
           </div>
           <div className="text-2xl font-bold mt-2 text-emerald-600 dark:text-emerald-400">
             {onTimeCount}
           </div>
-          <div className="text-xs text-slate-400 mt-1">Sesuai jam kerja yayasan</div>
+          <div className="text-[11px] text-slate-400 mt-1">Sesuai batas toleransi shift</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Terlambat / Pulang Awal</span>
+            <span>Terlambat</span>
             <Clock className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-2xl font-bold mt-2 text-amber-600 dark:text-amber-400">
-            {lateCount + earlyLeaveCount}
+            {lateCount}
           </div>
-          <div className="text-xs text-slate-400 mt-1">
-            {lateCount} terlambat, {earlyLeaveCount} pulang awal
-          </div>
+          <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">Melebihi toleransi menit</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Karantina Unknown ID</span>
+            <span>Lupa Check-out / Missing</span>
             <AlertTriangle className="w-4 h-4 text-rose-500" />
           </div>
           <div className="text-2xl font-bold mt-2 text-rose-600 dark:text-rose-400">
-            {quarantinedEvents.length}
+            {missingCount}
           </div>
-          <div className="text-xs text-rose-500 mt-1">Perlu pemetaan admin HR</div>
+          <div className="text-[11px] text-slate-400 mt-1">Tap masuk tanpa tap pulang</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Izin / Cuti / Sakit / Dinas</span>
+            <Calendar className="w-4 h-4 text-indigo-500" />
+          </div>
+          <div className="text-2xl font-bold mt-2 text-indigo-600 dark:text-indigo-400">
+            {leaveCount}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-1">Terverifikasi sistem</div>
         </div>
       </div>
 
-      {/* Terminal Device Status Cards (Solution P208 Cabang Ikhwan & Akhwat) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {devices.map((device) => {
-          const isIkhwan = device.local_identifier.includes('ikhwan');
-          return (
-            <div
-              key={device.id}
-              className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden"
-            >
-              <div
-                className={`absolute top-0 left-0 right-0 h-1 ${
-                  isIkhwan ? 'bg-emerald-500' : 'bg-purple-500'
-                }`}
-              />
-              <div className="flex items-start justify-between">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-slate-900 dark:text-white">{device.name}</h3>
-                    <span
-                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                        device.status === 'online'
-                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800'
-                          : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400'
-                      }`}
-                    >
-                      {device.status.toUpperCase()}
-                    </span>
-                  </div>
-                  <p className="text-xs font-mono text-slate-400 mt-0.5">
-                    Model: {device.vendor} {device.model} ({device.local_identifier})
-                  </p>
-                </div>
-                <div className="text-right text-xs text-slate-500">
-                  <div>LAN: {device.ip_address || '192.168.x.208'}</div>
-                  <div className="font-mono text-[11px] text-slate-400">{device.firmware_version}</div>
-                </div>
-              </div>
-
-              {/* Status details */}
-              <div className="grid grid-cols-3 gap-2 mt-4 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl text-xs border border-slate-100 dark:border-slate-800">
-                <div>
-                  <span className="text-slate-400 block">Heartbeat:</span>
-                  <span className="font-medium text-slate-700 dark:text-slate-300">
-                    {device.last_heartbeat ? 'Aktif (1m)' : 'Belum sync'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">Outbox Pending:</span>
-                  <span className="font-medium text-slate-700 dark:text-slate-300">
-                    {device.pending_outbox_count} item
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">Dead-Letter:</span>
-                  <span className="font-medium text-slate-700 dark:text-slate-300">
-                    {device.dead_letter_count} item
-                  </span>
-                </div>
-              </div>
-
-              {/* Quick Actions / Diagnostic Simulation */}
-              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => void handleSimulateKnownPunch(device)}
-                  className="px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 rounded-xl transition flex items-center gap-1.5"
-                >
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>Simulasi Scan Pegawai</span>
-                </button>
-                <button
-                  onClick={() => void handleSimulateUnknownPunch(device)}
-                  className="px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 rounded-xl transition flex items-center gap-1.5"
-                >
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>Simulasi ID Asing (Quarantine)</span>
-                </button>
-                <button
-                  onClick={() => void handleSimulateHeartbeat(device)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition flex items-center gap-1"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Heartbeat</span>
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Quarantined Raw Events Banner & Action */}
-      {quarantinedEvents.length > 0 && (
-        <div className="p-5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <div className="p-2 bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 rounded-xl">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-amber-900 dark:text-amber-200 text-sm">
-                  Peringatan Karantina Event Fingerprint ({quarantinedEvents.length} Unknown ID)
-                </h3>
-                <p className="text-xs text-amber-700 dark:text-amber-300">
-                  Mesin membaca PIN yang belum dipetakan ke profil pegawai. Event tidak otomatis membuat pegawai.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-300">
-                  <th className="py-2 px-3">Perangkat</th>
-                  <th className="py-2 px-3">PIN / Device User ID</th>
-                  <th className="py-2 px-3">Waktu Scan</th>
-                  <th className="py-2 px-3">Alasan Karantina</th>
-                  <th className="py-2 px-3 text-right">Aksi Resolusi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-amber-100 dark:divide-amber-900/40">
-                {quarantinedEvents.map((event) => (
-                  <tr key={event.id} className="hover:bg-amber-100/40 dark:hover:bg-amber-900/20">
-                    <td className="py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200">
-                      {event.device?.name || 'Solution P208'}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span className="font-bold font-mono text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-900/50 px-2 py-0.5 rounded">
-                        {event.device_user_id}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300">
-                      {new Date(event.occurred_at).toLocaleTimeString('id-ID')}
-                    </td>
-                    <td className="py-2.5 px-3 text-amber-700 dark:text-amber-400">
-                      {event.quarantine_reason || 'Unknown ID'}
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
-                      <button
-                        onClick={() => {
-                          setSelectedQuarantineEvent(event);
-                          setMappingModalOpen(true);
-                        }}
-                        className="px-3 py-1 bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white rounded-lg font-medium shadow-sm transition"
-                      >
-                        Petakan ke Pegawai
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Tabs & Controls */}
+      {/* Main Tab Container */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         {/* Tab Headers */}
         <div className="border-b border-slate-200 dark:border-slate-800 px-6 pt-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex gap-6">
+          <div className="flex gap-6 overflow-x-auto">
             <button
-              onClick={() => setActiveTab('attendance')}
-              className={`pb-4 text-sm font-semibold border-b-2 transition flex items-center gap-2 ${
-                activeTab === 'attendance'
+              onClick={() => setActiveTab('daily')}
+              className={`pb-4 text-xs md:text-sm font-semibold border-b-2 transition flex items-center gap-2 whitespace-nowrap ${
+                activeTab === 'daily'
                   ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400'
                   : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
               }`}
             >
               <Activity className="w-4 h-4" />
-              <span>Log Presensi Harian ({filteredAttendance.length})</span>
+              <span>Laporan Presensi Harian ({filteredDailyRows.length})</span>
             </button>
+
             <button
-              onClick={() => setActiveTab('mappings')}
-              className={`pb-4 text-sm font-semibold border-b-2 transition flex items-center gap-2 ${
-                activeTab === 'mappings'
+              onClick={() => setActiveTab('monthly')}
+              className={`pb-4 text-xs md:text-sm font-semibold border-b-2 transition flex items-center gap-2 whitespace-nowrap ${
+                activeTab === 'monthly'
                   ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400'
                   : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
               }`}
             >
-              <Users className="w-4 h-4" />
-              <span>Pemetaan PIN Mesin ({mappings.length})</span>
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Rekapitulasi Bulanan ({filteredMonthlyRows.length})</span>
             </button>
+
+            <button
+              onClick={() => setActiveTab('shifts')}
+              className={`pb-4 text-xs md:text-sm font-semibold border-b-2 transition flex items-center gap-2 whitespace-nowrap ${
+                activeTab === 'shifts'
+                  ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              }`}
+            >
+              <Clock className="w-4 h-4" />
+              <span>Konfigurasi Shift & Jadwal ({shifts.length})</span>
+            </button>
+
             <button
               onClick={() => setActiveTab('gateway')}
-              className={`pb-4 text-sm font-semibold border-b-2 transition flex items-center gap-2 ${
+              className={`pb-4 text-xs md:text-sm font-semibold border-b-2 transition flex items-center gap-2 whitespace-nowrap ${
                 activeTab === 'gateway'
                   ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400'
                   : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
               }`}
             >
-              <ShieldCheck className="w-4 h-4" />
-              <span>Spesifikasi Gateway & LAN</span>
+              <HardDrive className="w-4 h-4" />
+              <span>Terminal Solution P208 LAN ({mappings.length} PIN)</span>
             </button>
           </div>
 
-          {/* Date Picker & Search for Attendance */}
-          {activeTab === 'attendance' && (
-            <div className="pb-3 flex items-center gap-2">
+          {/* Action Tools based on active tab */}
+          {activeTab === 'daily' && (
+            <div className="pb-3 flex flex-wrap items-center gap-2">
               <input
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-200 outline-none"
               />
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as AttendanceStatusExpanded | 'all')}
+                className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-200 outline-none"
+              >
+                <option value="all">Semua Status</option>
+                <option value="on_time">Tepat Waktu</option>
+                <option value="late">Terlambat</option>
+                <option value="early_leave">Pulang Cepat</option>
+                <option value="missing_checkout">Lupa Checkout</option>
+                <option value="permit">Izin</option>
+                <option value="sick">Sakit</option>
+                <option value="leave">Cuti</option>
+                <option value="business_trip">Dinas Luar</option>
+                <option value="absent">Alpa</option>
+              </select>
               <div className="relative">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -527,137 +524,123 @@ export const AttendancePage: React.FC = () => {
                   placeholder="Cari pegawai..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-200 outline-none w-44"
+                  className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-200 outline-none w-36"
                 />
               </div>
             </div>
           )}
+
+          {activeTab === 'monthly' && (
+            <div className="pb-3 flex items-center gap-2">
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-200 outline-none"
+              />
+              <button
+                onClick={handleExportMonthlyCsv}
+                className="px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800 rounded-xl transition flex items-center gap-1.5 shadow-sm"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Ekspor CSV</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Tab 1: Attendance Table */}
-        {activeTab === 'attendance' && (
-          <div className="overflow-x-auto">
-            {filteredAttendance.length === 0 ? (
-              <div className="p-12 text-center text-slate-400">
-                <Clock className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
-                <p className="text-sm font-medium">Belum ada rekaman presensi pada tanggal ini.</p>
-                <p className="text-xs mt-1">
-                  Gunakan tombol "Simulasi Scan Pegawai" di atas untuk mencoba aliran presensi.
-                </p>
-              </div>
-            ) : (
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-slate-50/80 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                    <th className="py-3 px-6">Pegawai</th>
-                    <th className="py-3 px-6">Cabang</th>
-                    <th className="py-3 px-6">Tipe Check</th>
-                    <th className="py-3 px-6">Waktu Punch</th>
-                    <th className="py-3 px-6">Status</th>
-                    <th className="py-3 px-6">Keterlambatan</th>
-                    <th className="py-3 px-6">Sumber</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredAttendance.map((rec) => {
-                    const isIkhwan = rec.institution_id === '11111111-1111-1111-1111-111111111111';
-                    return (
-                      <tr key={rec.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                        <td className="py-3.5 px-6 font-medium text-slate-900 dark:text-white">
-                          <div className="font-semibold">{rec.employee?.full_name || 'Pegawai'}</div>
-                          <div className="text-[11px] text-slate-400 font-mono">
-                            {rec.employee?.employee_code || '-'}
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-6">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
-                              isIkhwan
-                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                : 'bg-purple-50 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300'
-                            }`}
-                          >
-                            {isIkhwan ? 'Ikhwan' : 'Akhwat'}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-6">
-                          <span className="font-medium text-slate-700 dark:text-slate-300 uppercase">
-                            {rec.check_type.replace('_', ' ')}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-6 font-mono font-medium text-slate-800 dark:text-slate-200">
-                          {new Date(rec.occurred_at).toLocaleTimeString('id-ID')}
-                        </td>
-                        <td className="py-3.5 px-6">
-                          <span
-                            className={`px-2 py-0.5 rounded-md font-semibold text-[10px] ${
-                              rec.status === 'on_time'
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
-                                : rec.status === 'late'
-                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300'
-                                : 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300'
-                            }`}
-                          >
-                            {rec.status.toUpperCase()}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-6">
-                          {rec.minutes_late > 0 ? (
-                            <span className="text-amber-600 dark:text-amber-400 font-medium">
-                              +{rec.minutes_late} menit
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">-</span>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-6 text-slate-500 font-mono text-[11px]">
-                          {rec.source}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
-
-        {/* Tab 2: Fingerprint Mappings Table */}
-        {activeTab === 'mappings' && (
+        {/* TAB 1: DAILY ATTENDANCE REPORT */}
+        {activeTab === 'daily' && (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="bg-slate-50/80 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                  <th className="py-3 px-6">Mesin P208</th>
-                  <th className="py-3 px-6">PIN / Enroll ID</th>
-                  <th className="py-3 px-6">Pegawai Terdaftar</th>
-                  <th className="py-3 px-6">Tanggal Verifikasi</th>
-                  <th className="py-3 px-6">Catatan</th>
+                  <th className="py-3 px-6">Pegawai</th>
+                  <th className="py-3 px-4">Cabang & Unit</th>
+                  <th className="py-3 px-4">Jadwal / Shift</th>
+                  <th className="py-3 px-4">Jam Masuk</th>
+                  <th className="py-3 px-4">Jam Pulang</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Keterlambatan</th>
+                  <th className="py-3 px-4">Lembur</th>
+                  <th className="py-3 px-6 text-right">Aksi HR</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {mappings.map((map) => (
-                  <tr key={map.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                {filteredDailyRows.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
                     <td className="py-3.5 px-6 font-medium text-slate-900 dark:text-white">
-                      {map.device?.name || 'Solution P208'}
+                      <div className="font-semibold">{row.employeeName}</div>
+                      <div className="text-[11px] text-slate-400 font-mono">{row.employeeCode}</div>
                     </td>
-                    <td className="py-3.5 px-6">
-                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-800">
-                        {map.device_user_id}
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-medium mr-1.5 ${
+                          row.branch === 'ikhwan'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : 'bg-purple-50 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300'
+                        }`}
+                      >
+                        {row.branch.toUpperCase()}
+                      </span>
+                      <span className="text-slate-600 dark:text-slate-300">{row.unitName}</span>
+                    </td>
+                    <td className="py-3.5 px-4 font-medium text-slate-700 dark:text-slate-300">
+                      {row.shiftName}
+                    </td>
+                    <td className="py-3.5 px-4 font-mono font-medium text-slate-800 dark:text-slate-200">
+                      {row.checkInTime ? new Date(row.checkInTime).toLocaleTimeString('id-ID') : '-'}
+                    </td>
+                    <td className="py-3.5 px-4 font-mono font-medium text-slate-800 dark:text-slate-200">
+                      {row.checkOutTime ? new Date(row.checkOutTime).toLocaleTimeString('id-ID') : '-'}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`px-2 py-0.5 rounded-md font-semibold text-[10px] ${
+                          row.status === 'on_time'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
+                            : row.status === 'late'
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300'
+                            : row.status === 'missing_checkout'
+                            ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300'
+                            : row.status === 'leave' || row.status === 'permit'
+                            ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/80 dark:text-indigo-300'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {row.status.replace('_', ' ').toUpperCase()}
                       </span>
                     </td>
-                    <td className="py-3.5 px-6">
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">
-                        {map.employee?.full_name}
-                      </div>
-                      <div className="text-[11px] text-slate-400 font-mono">
-                        {map.employee?.employee_code}
-                      </div>
+                    <td className="py-3.5 px-4">
+                      {row.lateMinutes > 0 ? (
+                        <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                          +{row.lateMinutes} menit
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
                     </td>
-                    <td className="py-3.5 px-6 text-slate-500 font-mono">
-                      {new Date(map.verified_at).toLocaleDateString('id-ID')}
+                    <td className="py-3.5 px-4">
+                      {row.overtimeMinutes > 0 ? (
+                        <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
+                          +{row.overtimeMinutes} m
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
                     </td>
-                    <td className="py-3.5 px-6 text-slate-400">{map.notes || '-'}</td>
+                    <td className="py-3.5 px-6 text-right">
+                      <button
+                        onClick={() => {
+                          setSelectedRowForOverride(row);
+                          setOverrideModalOpen(true);
+                        }}
+                        className="px-2.5 py-1 text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 rounded-lg border border-indigo-200 dark:border-indigo-800 transition flex items-center gap-1 ml-auto"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>Koreksi / Override</span>
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -665,52 +648,289 @@ export const AttendancePage: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 3: Gateway Architecture & Specifications */}
-        {activeTab === 'gateway' && (
-          <div className="p-6 space-y-4 text-xs text-slate-600 dark:text-slate-300">
-            <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
-              <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                Arsitektur Adapter-First Solution P208
-              </h4>
-              <p>
-                Sesuai dokumen arsitektur Yayasan Ponpes At Tibyan, browser tidak boleh terhubung langsung ke mesin fingerprint Solution P208. Gateway lokal berjalan pada komputer always-on di LAN masing-masing cabang.
+        {/* TAB 2: MONTHLY ATTENDANCE RECAP */}
+        {activeTab === 'monthly' && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="bg-slate-50/80 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                  <th className="py-3 px-6">Pegawai</th>
+                  <th className="py-3 px-4">Cabang</th>
+                  <th className="py-3 px-4">Unit Kerja</th>
+                  <th className="py-3 px-4">Hari Kerja</th>
+                  <th className="py-3 px-4">Hadir</th>
+                  <th className="py-3 px-4">Tepat Waktu</th>
+                  <th className="py-3 px-4">Terlambat</th>
+                  <th className="py-3 px-4">Lupa Out</th>
+                  <th className="py-3 px-4">Cuti/Izin/Sakit</th>
+                  <th className="py-3 px-4">Alpa</th>
+                  <th className="py-3 px-6 text-right">Jam Lembur</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredMonthlyRows.map((row) => (
+                  <tr key={row.employeeId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                    <td className="py-3.5 px-6 font-medium text-slate-900 dark:text-white">
+                      <div className="font-semibold">{row.employeeName}</div>
+                      <div className="text-[11px] text-slate-400 font-mono">{row.employeeCode}</div>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                          row.branch === 'ikhwan'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : 'bg-purple-50 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300'
+                        }`}
+                      >
+                        {row.branch.toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
+                      <div>{row.unitName}</div>
+                      <div className="text-[10px] text-slate-400">{row.positionName}</div>
+                    </td>
+                    <td className="py-3.5 px-4 font-mono font-medium text-slate-700 dark:text-slate-300">
+                      {row.totalWorkDays} hari
+                    </td>
+                    <td className="py-3.5 px-4 font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                      {row.presentDays} hari
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-slate-700 dark:text-slate-300">
+                      {row.onTimeCount}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      {row.lateCount > 0 ? (
+                        <div>
+                          <span className="font-bold text-amber-600">{row.lateCount}x</span>
+                          <span className="text-[10px] text-slate-400 block">({row.totalLateMinutes} m)</span>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">0</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      {row.missingCheckoutCount > 0 ? (
+                        <span className="font-bold text-rose-600">{row.missingCheckoutCount}x</span>
+                      ) : (
+                        <span className="text-slate-400">0</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
+                      {row.leaveDays + row.permitDays + row.sickDays + row.businessTripDays > 0 ? (
+                        <span>
+                          {row.leaveDays} cuti / {row.permitDays} izin / {row.sickDays} sakit
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">0</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      {row.absentDays > 0 ? (
+                        <span className="font-bold text-rose-600">{row.absentDays} hari</span>
+                      ) : (
+                        <span className="text-slate-400">0</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-6 text-right font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                      {row.overtimeHours} jam
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* TAB 3: SHIFTS & SCHEDULE CONFIGURATION */}
+        {activeTab === 'shifts' && (
+          <div className="p-6 space-y-6">
+            <div>
+              <h3 className="font-bold text-slate-900 dark:text-white text-sm">
+                Master Jadwal & Shift Kerja (Ponpes At Tibyan)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Mendukung kantor tetap, jam mengajar, shift pagi/sore/malam, piket asrama, dan jadwal fleksibel
               </p>
-              <div className="font-mono text-[11px] bg-slate-900 text-slate-100 p-3 rounded-lg overflow-x-auto">
-                P208 (LAN) &rarr; Mock/Vendor Adapter &rarr; Normalizer &rarr; Local SQLite Outbox &rarr; Retry Worker &rarr; HTTPS Ingestion &rarr; PostgreSQL (Supabase)
-              </div>
             </div>
 
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {shifts.map((shift) => (
+                <div
+                  key={shift.id}
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-3"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                        {shift.schedule_category.replace('_', ' ')}
+                      </span>
+                      <h4 className="font-bold text-slate-900 dark:text-white text-sm mt-1.5">
+                        {shift.name}
+                      </h4>
+                    </div>
+                    {shift.is_overnight ? (
+                      <span className="p-1.5 rounded-lg bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-400" title="Overnight Shift">
+                        <Moon className="w-4 h-4" />
+                      </span>
+                    ) : (
+                      <span className="p-1.5 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400">
+                        <Sun className="w-4 h-4" />
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{shift.description}</p>
+
+                  <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 text-xs space-y-1">
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Jam Kerja:</span>
+                      <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                        {shift.start_time && shift.end_time
+                          ? `${shift.start_time.slice(0, 5)} - ${shift.end_time.slice(0, 5)} WIB`
+                          : 'Fleksibel (Min 8 Jam)'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Toleransi Terlambat:</span>
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                        {shift.tolerance_late_minutes} menit
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Istirahat:</span>
+                      <span className="text-slate-700 dark:text-slate-300">
+                        {shift.break_duration_minutes} menit
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: GATEWAY & SOLUTION P208 HARDWARE STATUS */}
+        {activeTab === 'gateway' && (
+          <div className="p-6 space-y-6">
+            {/* Terminal Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 border border-slate-200 dark:border-slate-800 rounded-xl">
-                <h5 className="font-semibold text-slate-900 dark:text-white mb-2">
-                  Aturan Keamanan & Karantina:
-                </h5>
-                <ul className="list-disc pl-4 space-y-1 text-slate-500 dark:text-slate-400">
-                  <li>ID asing tidak otomatis dibuat menjadi pegawai baru.</li>
-                  <li>Event unknown otomatis masuk antrean karantina.</li>
-                  <li>Deduplikasi berbasis transaction_id mencegah presensi ganda.</li>
-                  <li>Token gateway diisolasi dari frontend client.</li>
-                </ul>
-              </div>
+              {devices.map((device) => {
+                const isIkhwan = device.local_identifier.includes('ikhwan');
+                return (
+                  <div
+                    key={device.id}
+                    className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden"
+                  >
+                    <div
+                      className={`absolute top-0 left-0 right-0 h-1 ${
+                        isIkhwan ? 'bg-emerald-500' : 'bg-purple-500'
+                      }`}
+                    />
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-bold text-slate-900 dark:text-white">{device.name}</h3>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                              device.status === 'online'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800'
+                                : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400'
+                            }`}
+                          >
+                            {device.status.toUpperCase()}
+                          </span>
+                        </div>
+                        <p className="text-xs font-mono text-slate-400 mt-0.5">
+                          Model: {device.vendor} {device.model} ({device.local_identifier})
+                        </p>
+                      </div>
+                      <div className="text-right text-xs text-slate-500">
+                        <div>LAN: {device.ip_address || '192.168.x.208'}</div>
+                        <div className="font-mono text-[11px] text-slate-400">{device.firmware_version}</div>
+                      </div>
+                    </div>
 
-              <div className="p-4 border border-slate-200 dark:border-slate-800 rounded-xl">
-                <h5 className="font-semibold text-slate-900 dark:text-white mb-2">
-                  Status Adapter Vendor Nyata:
-                </h5>
-                <p className="text-amber-600 dark:text-amber-400 font-semibold mb-1">
-                  BLOCKED_AWAITING_VENDOR_SDK
-                </p>
-                <p className="text-slate-500 dark:text-slate-400">
-                  Protokol dan port Solution P208 tidak ditebak. Adapter fisik akan diaktifkan setelah dokumentasi SDK/API vendor resmi diterima teknisi yayasan.
-                </p>
-              </div>
+                    {/* Quick Simulation Actions */}
+                    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => void handleSimulateKnownPunch(device)}
+                        className="px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800 rounded-xl transition flex items-center gap-1.5"
+                      >
+                        <Zap className="w-3.5 h-3.5" />
+                        <span>Simulasi Scan Pegawai</span>
+                      </button>
+                      <button
+                        onClick={() => void handleSimulateUnknownPunch(device)}
+                        className="px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 border border-amber-200 dark:border-amber-800 rounded-xl transition flex items-center gap-1.5"
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <span>Simulasi ID Asing (Quarantine)</span>
+                      </button>
+                      <button
+                        onClick={() => void handleSimulateHeartbeat(device)}
+                        className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition flex items-center gap-1"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Heartbeat</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
+
+            {/* Quarantined Events Alert & Table */}
+            {quarantinedEvents.length > 0 && (
+              <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-5 h-5 text-amber-600" />
+                    <h4 className="font-bold text-amber-900 dark:text-amber-200 text-xs">
+                      Peringatan Karantina Event Fingerprint ({quarantinedEvents.length} Unknown ID)
+                    </h4>
+                  </div>
+                </div>
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-300">
+                      <th className="py-2 px-3">Perangkat</th>
+                      <th className="py-2 px-3">PIN / Device User ID</th>
+                      <th className="py-2 px-3">Waktu Scan</th>
+                      <th className="py-2 px-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-amber-100 dark:divide-amber-900/40">
+                    {quarantinedEvents.map((event) => (
+                      <tr key={event.id}>
+                        <td className="py-2 px-3">{event.device?.name || 'Solution P208'}</td>
+                        <td className="py-2 px-3 font-mono font-bold text-amber-700">
+                          {event.device_user_id}
+                        </td>
+                        <td className="py-2 px-3 font-mono">
+                          {new Date(event.occurred_at).toLocaleTimeString('id-ID')}
+                        </td>
+                        <td className="py-2 px-3 text-right">
+                          <button
+                            onClick={() => {
+                              setSelectedQuarantineEvent(event);
+                              setMappingModalOpen(true);
+                            }}
+                            className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-medium text-xs"
+                          >
+                            Petakan ke Pegawai
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* Mapping Modal */}
+      {/* Quarantined ID Mapping Modal */}
       <DeviceMappingModal
         event={selectedQuarantineEvent}
         isOpen={mappingModalOpen}
@@ -719,6 +939,18 @@ export const AttendancePage: React.FC = () => {
           setSelectedQuarantineEvent(null);
         }}
         onResolve={handleResolveQuarantine}
+      />
+
+      {/* Attendance Override Modal */}
+      <AttendanceOverrideModal
+        row={selectedRowForOverride}
+        isOpen={overrideModalOpen}
+        onClose={() => {
+          setOverrideModalOpen(false);
+          setSelectedRowForOverride(null);
+        }}
+        onSuccess={() => void loadData()}
+        onSaveOverride={handleSaveOverride}
       />
     </div>
   );
