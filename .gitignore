@@ -44,12 +44,14 @@ dist/
 dist-ssr/
 *.local
 
-# Environment variables
+# Environment variables & Secrets (NEVER commit secrets or real credentials!)
 .env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+*.pfx
 
 # Editor directories and files
 .vscode/*
@@ -62,5 +64,7 @@ dist-ssr/
 *.sln
 *.sw?
 
-# Supabase local generated
+# Supabase local generated & runtime artifacts
 .supabase/
+supabase/.temp/
+supabase/.branches/

@@ -6,6 +6,7 @@ import { EmployeeShell } from './EmployeeShell';
 import { MandatoryAnnouncementModal } from '../announcements/MandatoryAnnouncementModal';
 import { PushNotificationBanner } from '../notifications/PushNotificationBanner';
 import { PwaUpdateToast } from '../feedback/PwaUpdateToast';
+import { DevRoleFixtureModal } from '../dev/DevRoleFixtureModal';
 
 export function AppShell() {
   const { roles, shellKind } = useAuthStore();
@@ -25,6 +26,7 @@ export function AppShell() {
       <PwaUpdateToast />
       <PushNotificationBanner />
       <MandatoryAnnouncementModal />
+      <DevRoleFixtureModal />
       {effectiveShell === 'employee' ? <EmployeeShell /> : <AdminShell />}
     </>
   );
