@@ -1,4 +1,4 @@
--- Migration: 20261022000009_performance_management.sql
+-- Migration: 009_performance_management.sql
 -- Description: Performance management, division/position rubrics, cycles, reviews, release workflow, objections, and decision support
 
 -- 1. PERFORMANCE CYCLES TABLE (Monthly, Quarterly, Semi-Annual, Annual)

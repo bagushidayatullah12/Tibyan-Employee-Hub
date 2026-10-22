@@ -1,4 +1,4 @@
--- Migration: 20261022000003_documents_and_contracts.sql
+-- Migration: 003_documents_and_contracts.sql
 -- Description: Private storage, document categories, employee documents, verification workflow, employment contracts, expiry reminders, RLS, and audit triggers
 
 -- 1. HELPER: current_employee_id()

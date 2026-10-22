@@ -1,4 +1,4 @@
--- Migration: 20261022000006_reports_dashboard_audit.sql
+-- Migration: 006_reports_dashboard_audit.sql
 -- Description: Enhanced RLS policies for audit logs and report scopes across roles
 
 -- 1. ENHANCED AUDIT LOGS SELECT POLICY FOR ROLE MATRIX

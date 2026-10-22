@@ -1,4 +1,4 @@
--- supabase/migrations/20261022000011_announcements_and_push_notifications.sql
+-- supabase/migrations/011_announcements_and_push_notifications.sql
 -- Announcements & PWA Push Notifications Module for Yayasan Ponpes At Tibyan
 -- Supports:
 -- 1. Targeted announcements (Yayasan, Cabang, Divisi, Unit, Jabatan, Pegawai)

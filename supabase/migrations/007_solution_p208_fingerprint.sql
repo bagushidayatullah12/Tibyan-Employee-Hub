@@ -1,4 +1,4 @@
--- Migration: 20261022000007_solution_p208_fingerprint.sql
+-- Migration: 007_solution_p208_fingerprint.sql
 -- Description: Solution P208 Fingerprint Gateway, Device Config, Mappings, Raw Event Quarantine, and Attendance Normalization
 
 -- 1. FINGERPRINT DEVICES TABLE

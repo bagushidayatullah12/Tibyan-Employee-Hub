@@ -1,4 +1,4 @@
--- supabase/migrations/20261022000012_historical_migration_and_uat.sql
+-- supabase/migrations/012_historical_migration_and_uat.sql
 -- Migration schema for Historical Data Migration (7-8 years), Staging, Reconciliation, and UAT Sign-off
 
 -- 1. Source Archives (Immutable raw archive files with cryptographic checksum)

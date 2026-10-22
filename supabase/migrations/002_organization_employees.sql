@@ -1,4 +1,4 @@
--- Migration: 20261022000002_organization_employees.sql
+-- Migration: 002_organization_employees.sql
 -- Description: Divisions, units, positions, employees, assignments, history, and bulk import staging
 
 -- 1. DIVISIONS (extensible hierarchy per institution)

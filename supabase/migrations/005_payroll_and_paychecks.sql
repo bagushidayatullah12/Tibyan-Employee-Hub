@@ -1,4 +1,4 @@
--- Migration: 20261022000005_payroll_and_paychecks.sql
+-- Migration: 005_payroll_and_paychecks.sql
 -- Description: Hijri payroll periods, staging import, payroll rows, paychecks, items, lock/cancel/reissue, RLS, and audit triggers
 
 -- 1. PAYROLL PERIODS (Berbasis bulan Hijriah)

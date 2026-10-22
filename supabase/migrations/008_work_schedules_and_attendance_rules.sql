@@ -1,4 +1,4 @@
--- Migration: 20261022000008_work_schedules_and_attendance_rules.sql
+-- Migration: 008_work_schedules_and_attendance_rules.sql
 -- Description: Work schedules, shifts (kantor tetap, mengajar, pagi/sore/malam, piket, fleksibel), assignments, attendance overrides, and audit
 
 -- 1. SHIFT TYPES TABLE

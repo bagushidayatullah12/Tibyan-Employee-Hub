@@ -1,4 +1,4 @@
--- supabase/migrations/20261022000010_recruitment_and_candidate_conversion.sql
+-- supabase/migrations/010_recruitment_and_candidate_conversion.sql
 -- Recruitment & Public Careers Module for Yayasan Ponpes At Tibyan
 -- Supports:
 -- 1. Public job postings & career portal

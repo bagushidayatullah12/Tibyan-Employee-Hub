@@ -30,7 +30,7 @@ Dokumen ini memuat prosedur kontinjensi dan rencana penanganan insiden produksi 
 - **Tindakan**:
   1. Jangan jalankan perintah `DROP TABLE` atau `ROLLBACK` yang menghapus data operasional.
   2. Identifikasi file migrasi penyebab masalah.
-  3. Siapkan file migrasi kompensasi baru dengan nomor urut berikutnya, contoh: `20261022000013_fix_rls_policy.sql`.
+  3. Siapkan file migrasi kompensasi baru dengan nomor urut berikutnya, contoh: `013_fix_rls_policy.sql`.
   4. Uji migrasi kompensasi pada environment staging terlebih dahulu.
   5. Terapkan migrasi kompensasi ke database produksi.
   6. Catat tindakan perbaikan pada log insiden.

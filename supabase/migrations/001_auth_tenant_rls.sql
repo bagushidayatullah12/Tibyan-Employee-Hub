@@ -1,4 +1,4 @@
--- Migration: 20261022000001_auth_tenant_rls.sql
+-- Migration: 001_auth_tenant_rls.sql
 -- Description: Core authentication, institutions, roles, role assignments, audit logs, and RLS policies
 
 -- 1. EXTENSIONS

@@ -1,4 +1,4 @@
--- Migration: 20261022000004_leave_and_workflow.sql
+-- Migration: 004_leave_and_workflow.sql
 -- Description: Leave types, rules, balances, requests, configurable approval workflows, delegations, notifications, and RLS
 
 -- 1. LEAVE TYPES (Master tipe cuti & izin)
