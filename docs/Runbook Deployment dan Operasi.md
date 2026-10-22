@@ -1,33 +1,77 @@
-# Runbook Deployment dan Operasi
+# Runbook Deployment dan Operasi — Tibyan Employee Hub
 
-## Komponen
+## 1. Komponen Arsitektur
 
-Frontend di Vercel; Supabase untuk PostgreSQL, Auth, Realtime, Storage, Edge Functions; gateway pada komputer always-on tiap cabang. Gunakan staging dan production terpisah.
+- **Frontend**: Single Page Application (PWA) berbasis React 19, TypeScript, Vite, Tailwind CSS yang di-deploy ke Vercel.
+- **Backend & Database**: Supabase PostgreSQL dengan Row Level Security (RLS), Supabase Auth, Realtime, Storage, dan Edge Functions.
+- **Gateway Presensi Solution P208**: Layanan daemon auto-start pada jaringan LAN lokal kampus (Ikhwan & Akhwat) yang membaca log sidik jari dan melakukan ingest batch via HTTPS.
 
-## Pre-deploy
+---
 
-Jalankan `typecheck`, lint, unit/integration test, RLS test, migration check, build, dan smoke test. Pastikan environment variable client hanya URL dan anon key. Service role/gateway secret berada di secret manager.
+## 2. Pre-Deployment Quality Gates
 
-## Database
+Sebelum melakukan deployment, seluruh gate kualitas wajib dijalankan dari clean state melalui:
 
-Migration baru tidak mengedit migration lama. Backup sebelum migration production. Jalankan migration staging, verifikasi schema/types/RLS, lalu production dalam maintenance window. RLS failure harus menghentikan release.
+```bash
+npm run verify
+```
 
-## Frontend
+Perintah di atas mengeksekusi secara sekuensial:
+1. `npm run typecheck` (`tsc --noEmit`): Memastikan 0 kesalahan tipe TypeScript.
+2. `npm run lint` (`eslint src`): Memastikan 0 peringatan/pelanggaran lint.
+3. `npm test` (`vitest run`): Menjalankan 29 file pengujian (399 unit/integration/E2E smoke tests).
+4. `npm run build` (`vite build`): Memvalidasi pembentukan bundle produksi tanpa error.
 
-Build Vite, deploy ke Vercel, aktifkan SPA rewrite, security headers, immutable asset cache, dan no-cache service worker. Update PWA memakai prompt, bukan force reload saat user aktif.
+---
 
-## Gateway
+## 3. Deployment Database (Supabase)
 
-Install sebagai service auto-start. Set device config, institution, endpoint, secret reference, poll interval, local outbox path, dan log path. Uji LAN ke P208, test event, heartbeat, offline/reconnect, dan duplicate handling.
+1. **Aturan Migrasi**:
+   - Seluruh perubahan skema wajib menggunakan migration baru (misal: `013_rls_and_scope_hardening.sql`). Jangan pernah mengedit migration lama yang telah berjalan.
+   - Backup database production sebelum menerapkan migrasi:
+     ```bash
+     npx supabase db dump -f backup_pre_release.sql
+     ```
+2. **Penerapan Migrasi**:
+   ```bash
+   npx supabase link --project-ref <PROJECT_ID>
+   npx supabase db push
+   ```
+3. **Penyemaian Data (*Seed*)**:
+   - Skrip `supabase/seed.sql` dirancang idempotent dan hanya ditujukan untuk environment `development` atau `test`.
+   - **JANGAN** menjalankan `seed.sql` pada database production.
 
-## Rollback
+---
 
-Frontend rollback ke deployment Vercel sebelumnya. Migration memakai forward-fix; jangan menghapus data dengan rollback buta. Gateway dapat kembali ke adapter versi sebelumnya, tetapi outbox tetap dipertahankan. Paycheck yang sudah lock hanya dibatalkan melalui workflow, bukan direct database edit.
+## 4. Deployment Frontend (Vercel)
 
-## Monitoring
+1. **Konfigurasi Environment Variable di Vercel Dashboard**:
+   - `VITE_SUPABASE_URL`: URL resmi instance Supabase yayasan.
+   - `VITE_SUPABASE_ANON_KEY`: Public Anon Key (Bukan Service Role!).
+   - `VITE_APP_ENV`: `production` (otomatis mendisable modal fixture switcher developer).
+2. **Konfigurasi Build**:
+   - Build Command: `npm run build`
+   - Output Directory: `dist`
+3. **Security Headers & Caching**:
+   - SPA rewrite rule ke `/index.html`.
+   - Header `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
+   - Aset JS/CSS immutable dengan caching panjang; file `index.html` dan `sw.js` memakai `no-cache`.
 
-Pantau Supabase errors, auth failures, RLS violations, storage errors, Edge Function latency, gateway heartbeat, pending queue, unknown fingerprint IDs, import failures, push delivery, dan backup status.
+---
 
-## Insiden
+## 5. Prosedur Rollback Cepat
 
-Catat waktu, scope, request ID, gejala, dampak, tindakan containment, root cause, dan follow-up. Jangan menghapus audit/log untuk membersihkan insiden.
+1. **Frontend Rollback**:
+   - Buka Dashboard Vercel → Deployments → Pilih deployment stabil sebelumnya → Klik **Instant Rollback**.
+   - Melalui Git: `git revert HEAD -m "revert release" && git push origin main`.
+2. **Database Rollback**:
+   - Gunakan pendekatan *forward-fix* untuk skema data.
+   - Jangan menjalankan perintah `DROP TABLE` destruktif. Pulihkan policy RLS menggunakan skrip migrasi perbaikan yang diaudit.
+
+---
+
+## 6. Monitoring dan Penanganan Insiden
+
+- Pantau error Supabase Auth, pelanggaran RLS (`42501 permission denied`), dan latensi Edge Function.
+- Pantau heartbeat gateway Solution P208 di kedua kampus.
+- Catat setiap insiden keamanan ke dalam audit log dan jangan menghapus log audit untuk membersihkan jejak investigasi.
