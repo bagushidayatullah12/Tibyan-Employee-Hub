@@ -5,7 +5,7 @@ import { ProtectedRoute } from './ProtectedRoute';
 import { ScopeGuard } from './ScopeGuard';
 import { PageLoadingSkeleton } from '../components/feedback/LoadingSkeleton';
 import { useUIStore } from '../stores/useUIStore';
-import { Briefcase, Fingerprint, BarChart3, ShieldCheck } from 'lucide-react';
+import { Fingerprint, BarChart3, ShieldCheck } from 'lucide-react';
 
 // Lazy loaded page components
 const LoginPage = lazy(() =>
@@ -32,6 +32,12 @@ const EmployeePaycheckPage = lazy(() =>
 const EmployeeDocumentsPage = lazy(() =>
   import('../pages/employee/EmployeeDocumentsPage').then((m) => ({ default: m.EmployeeDocumentsPage }))
 );
+const AdminDocumentsPage = lazy(() =>
+  import('../pages/admin/AdminDocumentsPage').then((m) => ({ default: m.AdminDocumentsPage }))
+);
+const AdminContractsPage = lazy(() =>
+  import('../pages/admin/AdminContractsPage').then((m) => ({ default: m.AdminContractsPage }))
+);
 const EmployeeProfilePage = lazy(() =>
   import('../pages/employee/EmployeeProfilePage').then((m) => ({ default: m.EmployeeProfilePage }))
 );
@@ -45,6 +51,15 @@ const ModulePlaceholderPage = lazy(() =>
 function HomeDispatcher() {
   const { activeViewMode } = useUIStore();
   return activeViewMode === 'employee' ? <EmployeeHomePage /> : <AdminDashboardPage />;
+}
+
+function DocumentsDispatcher() {
+  const { activeViewMode } = useUIStore();
+  return activeViewMode === 'employee' ? <EmployeeDocumentsPage /> : <AdminDocumentsPage />;
+}
+
+function ContractsDispatcher() {
+  return <AdminContractsPage />;
 }
 
 export const router = createBrowserRouter([
@@ -96,7 +111,7 @@ export const router = createBrowserRouter([
         path: 'documents',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <EmployeeDocumentsPage />
+            <DocumentsDispatcher />
           </Suspense>
         ),
       },
@@ -104,12 +119,7 @@ export const router = createBrowserRouter([
         path: 'contracts',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <ModulePlaceholderPage
-              title="Manajemen Kontrak Kerja"
-              subtitle="Pelacak masa berlaku kontrak pegawai dengan sistem pengingat 3, 2, dan 1 bulan sebelum jatuh tempo."
-              phaseInfo="Siap Dibangun pada Sub-Fase 1D"
-              icon={Briefcase}
-            />
+            <ContractsDispatcher />
           </Suspense>
         ),
       },
