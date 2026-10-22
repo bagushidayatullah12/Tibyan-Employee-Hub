@@ -23,6 +23,7 @@ interface AuthState {
   primaryDashboard: DashboardKind;
   shellKind: ShellKind;
   isAuthenticated: boolean;
+  isDemoSession: boolean;
   isLoading: boolean;
   error: string | null;
 
@@ -77,6 +78,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   primaryDashboard: 'employee',
   shellKind: 'employee',
   isAuthenticated: false,
+  isDemoSession: false,
   isLoading: true,
   error: null,
 
@@ -147,6 +149,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           primaryDashboard,
           shellKind,
           isAuthenticated: true,
+          isDemoSession: false,
           isLoading: false,
           error: null,
         });
@@ -197,6 +200,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                 primaryDashboard,
                 shellKind,
                 isAuthenticated: true,
+                isDemoSession: true,
                 isLoading: false,
                 error: null,
               });
@@ -263,6 +267,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         primaryDashboard,
         shellKind,
         isAuthenticated: true,
+        isDemoSession: false,
         isLoading: false,
         error: null,
       });
@@ -316,6 +321,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       primaryDashboard: 'employee',
       shellKind: 'employee',
       isAuthenticated: false,
+      isDemoSession: false,
       isLoading: false,
       error: null,
     });
@@ -368,6 +374,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       primaryDashboard,
       shellKind,
       isAuthenticated: true,
+      isDemoSession: true,
       isLoading: false,
       error: null,
     });

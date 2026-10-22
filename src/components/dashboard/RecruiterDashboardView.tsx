@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   UserPlus,
@@ -6,65 +6,84 @@ import {
   Briefcase,
   CheckCircle2,
   ExternalLink,
-  Loader2,
-  AlertTriangle,
   ArrowRight,
   TrendingUp,
 } from 'lucide-react';
-import { dashboardService } from '../../modules/dashboard/dashboardService';
+import { recruiterMetricService } from '../../modules/dashboard/services/recruiterMetricService';
 import type { RecruiterDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
+import {
+  DashboardSkeleton,
+  DashboardErrorState,
+  DashboardEmptyState,
+  DashboardPartialErrorAlert,
+  DashboardMetaHeader,
+} from './common/DashboardStateWidgets';
 
 export function RecruiterDashboardView() {
   const navigate = useNavigate();
-  const { activeInstitution } = useAuthStore();
+  const { activeInstitution, isDemoSession } = useAuthStore();
   const { locale } = useUIStore();
   const isAr = locale === 'ar';
 
   const [metrics, setMetrics] = useState<RecruiterDashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [partialErrors, setPartialErrors] = useState<Record<string, string>>({});
+  const [isRealData, setIsRealData] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<string>('');
+
+  const loadData = useCallback(async () => {
+    setErrorMsg(null);
+    try {
+      const envelope = await recruiterMetricService.getMetrics(
+        activeInstitution?.id,
+        isDemoSession
+      );
+      setMetrics(envelope.data);
+      setIsRealData(envelope.isRealData);
+      setLastUpdated(envelope.lastUpdated);
+      setPartialErrors(envelope.partialErrors || {});
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat metrik rekrutmen.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [activeInstitution?.id, isDemoSession]);
 
   useEffect(() => {
-    let mounted = true;
     setLoading(true);
-    dashboardService
-      .getRecruiterMetrics()
-      .then((data) => {
-        if (mounted) {
-          setMetrics(data);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (mounted) {
-          setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat metrik rekrutmen.');
-          setLoading(false);
-        }
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    loadData();
+  }, [loadData]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    loadData();
+  };
 
   if (loading) {
-    return (
-      <div className="neu-surface p-12 text-center text-xs text-appText-muted flex flex-col items-center gap-2">
-        <Loader2 className="w-6 h-6 animate-spin text-primary" />
-        <span>Memuat data pipeline rekrutmen...</span>
-      </div>
-    );
+    return <DashboardSkeleton count={3} />;
+  }
+
+  if (errorMsg) {
+    return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
   return (
     <div className="space-y-6" data-testid="recruiter-dashboard">
-      {errorMsg && (
-        <div className="p-3 bg-feedback-danger/10 border border-feedback-danger/20 text-feedback-danger rounded-xl flex items-start gap-2 text-xs">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <div className="flex-1">{errorMsg}</div>
-        </div>
-      )}
+      {/* Meta Header */}
+      <DashboardMetaHeader
+        lastUpdated={lastUpdated}
+        isRealData={isRealData}
+        onRefresh={handleRefresh}
+        isRefreshing={refreshing}
+      />
+
+      {/* Partial Errors Banner */}
+      <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
 
       {/* Top Banner */}
       <div className="neu-surface p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -106,7 +125,14 @@ export function RecruiterDashboardView() {
         </div>
       </div>
 
-      {metrics && (
+      {!metrics || (metrics.activeJobsCount === 0 && metrics.totalApplicationsCount === 0) ? (
+        <DashboardEmptyState
+          title="Belum Ada Lowongan Aktif"
+          description="Saat ini belum ada lowongan kerja yang dibuka atau berkas pelamar masuk."
+          actionLabel="Buka Lowongan Baru"
+          onAction={() => navigate('/recruitment')}
+        />
+      ) : (
         <>
           {/* Main KPI Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

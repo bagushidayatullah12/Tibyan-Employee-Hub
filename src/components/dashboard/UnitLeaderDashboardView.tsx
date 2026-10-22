@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Users,
@@ -6,62 +6,81 @@ import {
   Clock,
   CheckCircle2,
   Fingerprint,
-  Loader2,
-  AlertTriangle,
   ArrowRight,
 } from 'lucide-react';
-import { dashboardService } from '../../modules/dashboard/dashboardService';
+import { unitMetricService } from '../../modules/dashboard/services/unitMetricService';
 import type { UnitDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
+import {
+  DashboardSkeleton,
+  DashboardErrorState,
+  DashboardEmptyState,
+  DashboardPartialErrorAlert,
+  DashboardMetaHeader,
+} from './common/DashboardStateWidgets';
 
 export function UnitLeaderDashboardView() {
   const navigate = useNavigate();
-  const { profile, activeInstitution } = useAuthStore();
-
+  const { profile, activeInstitution, isDemoSession } = useAuthStore();
 
   const [metrics, setMetrics] = useState<UnitDashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [partialErrors, setPartialErrors] = useState<Record<string, string>>({});
+  const [isRealData, setIsRealData] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<string>('');
+
+  const loadData = useCallback(async () => {
+    setErrorMsg(null);
+    try {
+      const envelope = await unitMetricService.getMetrics(
+        profile?.id || '',
+        undefined,
+        isDemoSession
+      );
+      setMetrics(envelope.data);
+      setIsRealData(envelope.isRealData);
+      setLastUpdated(envelope.lastUpdated);
+      setPartialErrors(envelope.partialErrors || {});
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat metrik kepala unit.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [profile?.id, isDemoSession]);
 
   useEffect(() => {
-    let mounted = true;
     setLoading(true);
-    dashboardService
-      .getUnitDashboardMetrics(profile?.id || '')
-      .then((data) => {
-        if (mounted) {
-          setMetrics(data);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (mounted) {
-          setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat metrik kepala unit.');
-          setLoading(false);
-        }
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [profile?.id]);
+    loadData();
+  }, [loadData]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    loadData();
+  };
 
   if (loading) {
-    return (
-      <div className="neu-surface p-12 text-center text-xs text-appText-muted flex flex-col items-center gap-2">
-        <Loader2 className="w-6 h-6 animate-spin text-primary" />
-        <span>Memuat data dashboard unit...</span>
-      </div>
-    );
+    return <DashboardSkeleton count={4} />;
+  }
+
+  if (errorMsg) {
+    return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
   return (
     <div className="space-y-6" data-testid="unit-dashboard">
-      {errorMsg && (
-        <div className="p-3 bg-feedback-danger/10 border border-feedback-danger/20 text-feedback-danger rounded-xl flex items-start gap-2 text-xs">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <div className="flex-1">{errorMsg}</div>
-        </div>
-      )}
+      {/* Meta Header */}
+      <DashboardMetaHeader
+        lastUpdated={lastUpdated}
+        isRealData={isRealData}
+        onRefresh={handleRefresh}
+        isRefreshing={refreshing}
+      />
+
+      {/* Partial Errors Banner */}
+      <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
 
       {/* Scope Banner */}
       <div className="neu-surface p-4 flex items-center justify-between">
@@ -87,7 +106,12 @@ export function UnitLeaderDashboardView() {
         </button>
       </div>
 
-      {metrics && (
+      {!metrics || metrics.unitMembersCount === 0 ? (
+        <DashboardEmptyState
+          title="Unit Belum Memiliki Anggota"
+          description="Belum ada pegawai atau asatidz yang ditugaskan ke unit kerja Anda."
+        />
+      ) : (
         <>
           {/* Main KPI Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

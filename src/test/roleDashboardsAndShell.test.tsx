@@ -15,93 +15,140 @@ import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
 
 import { AppShell } from '../components/layout/AppShell';
 
-// Mock dashboard service calls
-vi.mock('../modules/dashboard/dashboardService', () => ({
-  dashboardService: {
-    getSuperAdminMetrics: vi.fn().mockResolvedValue({
-      totalInstitutions: 2,
-      totalActiveUsers: 140,
-      totalEmployees: 140,
-      deviceGatewayStatus: 'online',
-      onlineDevicesCount: 2,
-      totalDevicesCount: 2,
-      recentAuditCount: 24,
-      databaseHealth: 'healthy',
-    }),
-    getPembinaDashboardMetrics: vi.fn().mockResolvedValue({
-      totalEmployees: 140,
-      ikhwanCount: 75,
-      akhwatCount: 65,
-      activeContractsCount: 138,
-      expiringContractsCount: 12,
-      pendingLeaveApprovals: 4,
-      verifiedDocumentsCount: 420,
-      pendingDocumentsCount: 15,
-      latestPayrollPeriod: 'Syawwal 1447 H',
-      totalMonthlyPayrollNet: 550000000,
-      recentAuditCount: 24,
-    }),
-    getHRDashboardMetrics: vi.fn().mockResolvedValue({
-      totalEmployees: 75,
-      incompleteDataCount: 2,
-      pendingDocumentVerifications: 5,
-      expiredDocumentsCount: 1,
-      expiringContracts1Month: 2,
-      expiringContracts2Months: 4,
-      expiringContracts3Months: 6,
-      pendingLeaveApprovals: 3,
-      resignedThisYear: 1,
-    }),
-    getPayrollDashboardMetrics: vi.fn().mockResolvedValue({
-      activePeriodName: 'Syawwal 1447 H',
-      activePeriodCode: '1447-10',
-      periodStatus: 'draft',
-      totalGross: 620000000,
-      totalDeductions: 70000000,
-      totalNet: 550000000,
-      paychecksCount: 140,
-      lockedPaychecksCount: 0,
-      reissuedPaychecksCount: 0,
-      stagedImportsCount: 2,
-    }),
-    getLeaderDashboardMetrics: vi.fn().mockResolvedValue({
-      subordinatesCount: 15,
-      pendingTeamApprovals: 2,
-      onLeaveTodayCount: 1,
-      expiringTeamContractsCount: 1,
-    }),
-    getBranchLeaderMetrics: vi.fn().mockResolvedValue({
-      branchEmployeesCount: 75,
-      pendingBranchApprovals: 3,
-      expiringContractsCount: 4,
-      attendanceRateToday: 96.5,
-      activeShiftsCount: 2,
-    }),
-    getUnitDashboardMetrics: vi.fn().mockResolvedValue({
-      unitName: 'Unit Tahfidz',
-      unitMembersCount: 8,
-      pendingUnitApprovals: 1,
-      onLeaveTodayCount: 1,
-      presentTodayCount: 7,
-      attendanceRateToday: 95.0,
-    }),
-    getRecruiterMetrics: vi.fn().mockResolvedValue({
-      activeJobsCount: 3,
-      totalApplicationsCount: 18,
-      pendingScreeningCount: 6,
-      interviewStageCount: 4,
-      offeredCount: 2,
-      hiredCount: 2,
-    }),
-    getEmployeeDashboardMetrics: vi.fn().mockResolvedValue({
-      profileCompletenessScore: 85,
-      pendingLeavesCount: 0,
-      remainingLeaveBalance: 12,
-      verifiedDocumentsCount: 3,
-      latestPaycheckNumber: 'PAY-1447-001',
-      latestPaycheckNet: 4500000,
-      latestPaycheckPeriod: 'Syawwal 1447 H',
-    }),
+// Mock modular dashboard metric services
+const { mockEnvelope } = vi.hoisted(() => ({
+  mockEnvelope: <T,>(data: T) => ({
+    data,
+    isRealData: false,
+    lastUpdated: '2026-10-22T08:00:00Z',
+    hasPartialError: false,
+    partialErrors: {},
+  }),
+}));
+
+vi.mock('../modules/dashboard/services/superAdminMetricService', () => ({
+  superAdminMetricService: {
+    getMetrics: vi.fn().mockResolvedValue(
+      mockEnvelope({
+        totalInstitutions: 2,
+        totalActiveUsers: 140,
+        totalEmployees: 140,
+        deviceGatewayStatus: 'online',
+        onlineDevicesCount: 2,
+        totalDevicesCount: 2,
+        recentAuditCount: 24,
+        databaseHealth: 'healthy',
+      })
+    ),
+  },
+}));
+
+vi.mock('../modules/dashboard/services/pembinaMetricService', () => ({
+  pembinaMetricService: {
+    getMetrics: vi.fn().mockResolvedValue(
+      mockEnvelope({
+        totalEmployees: 140,
+        ikhwanCount: 75,
+        akhwatCount: 65,
+        activeContractsCount: 138,
+        expiringContractsCount: 12,
+        pendingLeaveApprovals: 4,
+        verifiedDocumentsCount: 420,
+        pendingDocumentsCount: 15,
+        latestPayrollPeriod: 'Syawwal 1447 H',
+        totalMonthlyPayrollNet: 550000000,
+        recentAuditCount: 24,
+      })
+    ),
+  },
+}));
+
+vi.mock('../modules/dashboard/services/hrMetricService', () => ({
+  hrMetricService: {
+    getMetrics: vi.fn().mockResolvedValue(
+      mockEnvelope({
+        totalEmployees: 75,
+        incompleteDataCount: 2,
+        pendingDocumentVerifications: 5,
+        expiredDocumentsCount: 1,
+        expiringContracts1Month: 2,
+        expiringContracts2Months: 4,
+        expiringContracts3Months: 6,
+        pendingLeaveApprovals: 3,
+        resignedThisYear: 1,
+      })
+    ),
+  },
+}));
+
+vi.mock('../modules/dashboard/services/payrollMetricService', () => ({
+  payrollMetricService: {
+    getMetrics: vi.fn().mockResolvedValue(
+      mockEnvelope({
+        activePeriodName: 'Syawwal 1447 H',
+        activePeriodCode: '1447-10',
+        periodStatus: 'draft',
+        totalGross: 620000000,
+        totalDeductions: 70000000,
+        totalNet: 550000000,
+        paychecksCount: 140,
+        lockedPaychecksCount: 0,
+        reissuedPaychecksCount: 0,
+        stagedImportsCount: 2,
+      })
+    ),
+  },
+}));
+
+vi.mock('../modules/dashboard/services/leaderMetricService', () => ({
+  leaderMetricService: {
+    getLeaderMetrics: vi.fn().mockResolvedValue(
+      mockEnvelope({
+        subordinatesCount: 15,
+        pendingTeamApprovals: 2,
+        onLeaveTodayCount: 1,
+        expiringTeamContractsCount: 1,
+      })
+    ),
+    getBranchLeaderMetrics: vi.fn().mockResolvedValue(
+      mockEnvelope({
+        branchEmployeesCount: 75,
+        pendingBranchApprovals: 3,
+        expiringContractsCount: 4,
+        attendanceRateToday: 96.5,
+        activeShiftsCount: 2,
+      })
+    ),
+  },
+}));
+
+vi.mock('../modules/dashboard/services/unitMetricService', () => ({
+  unitMetricService: {
+    getMetrics: vi.fn().mockResolvedValue(
+      mockEnvelope({
+        unitName: 'Unit Tahfidz',
+        unitMembersCount: 8,
+        pendingUnitApprovals: 1,
+        onLeaveTodayCount: 1,
+        presentTodayCount: 7,
+        attendanceRateToday: 95.0,
+      })
+    ),
+  },
+}));
+
+vi.mock('../modules/dashboard/services/recruiterMetricService', () => ({
+  recruiterMetricService: {
+    getMetrics: vi.fn().mockResolvedValue(
+      mockEnvelope({
+        activeJobsCount: 3,
+        totalApplicationsCount: 18,
+        pendingScreeningCount: 6,
+        interviewStageCount: 4,
+        offeredCount: 2,
+        hiredCount: 2,
+      })
+    ),
   },
 }));
 

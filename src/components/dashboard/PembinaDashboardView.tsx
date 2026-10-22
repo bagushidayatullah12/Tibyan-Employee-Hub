@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Users,
@@ -9,62 +9,80 @@ import {
   FileBadge,
   ShieldCheck,
   Clock,
-  Loader2,
-  AlertTriangle,
 } from 'lucide-react';
-import { dashboardService } from '../../modules/dashboard/dashboardService';
+import { pembinaMetricService } from '../../modules/dashboard/services/pembinaMetricService';
 import type { PembinaDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
+import {
+  DashboardSkeleton,
+  DashboardErrorState,
+  DashboardEmptyState,
+  DashboardPartialErrorAlert,
+  DashboardMetaHeader,
+} from './common/DashboardStateWidgets';
 
 export function PembinaDashboardView() {
   const navigate = useNavigate();
-  const { institutions } = useAuthStore();
-
+  const { institutions, isDemoSession } = useAuthStore();
 
   const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>('');
   const [metrics, setMetrics] = useState<PembinaDashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [partialErrors, setPartialErrors] = useState<Record<string, string>>({});
+  const [isRealData, setIsRealData] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<string>('');
+
+  const loadData = useCallback(async () => {
+    setErrorMsg(null);
+    try {
+      const envelope = await pembinaMetricService.getMetrics(
+        selectedInstitutionId || undefined,
+        isDemoSession
+      );
+      setMetrics(envelope.data);
+      setIsRealData(envelope.isRealData);
+      setLastUpdated(envelope.lastUpdated);
+      setPartialErrors(envelope.partialErrors || {});
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat metrik Pembina Yayasan.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [selectedInstitutionId, isDemoSession]);
 
   useEffect(() => {
-    let mounted = true;
     setLoading(true);
-    dashboardService
-      .getPembinaDashboardMetrics(selectedInstitutionId || undefined)
-      .then((data) => {
-        if (mounted) {
-          setMetrics(data);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (mounted) {
-          setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat metrik Pembina Yayasan.');
-          setLoading(false);
-        }
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [selectedInstitutionId]);
+    loadData();
+  }, [loadData]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    loadData();
+  };
 
   if (loading) {
-    return (
-      <div className="neu-surface p-12 text-center text-xs text-appText-muted flex flex-col items-center gap-2">
-        <Loader2 className="w-6 h-6 animate-spin text-primary" />
-        <span>Memuat data konsolidasi yayasan...</span>
-      </div>
-    );
+    return <DashboardSkeleton count={4} />;
+  }
+
+  if (errorMsg) {
+    return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
   return (
     <div className="space-y-6" data-testid="pembina-dashboard">
-      {errorMsg && (
-        <div className="p-3 bg-feedback-danger/10 border border-feedback-danger/20 text-feedback-danger rounded-xl flex items-start gap-2 text-xs">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <div className="flex-1">{errorMsg}</div>
-        </div>
-      )}
+      {/* Meta Header */}
+      <DashboardMetaHeader
+        lastUpdated={lastUpdated}
+        isRealData={isRealData}
+        onRefresh={handleRefresh}
+        isRefreshing={refreshing}
+      />
+
+      {/* Partial Errors Banner */}
+      <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
 
       {/* Scope Selector */}
       <div className="neu-surface p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
@@ -101,7 +119,12 @@ export function PembinaDashboardView() {
         </div>
       </div>
 
-      {metrics && (
+      {!metrics || metrics.totalEmployees === 0 ? (
+        <DashboardEmptyState
+          title="Tidak Ada Pegawai dalam Lingkup Ini"
+          description="Belum ada data pegawai atau transaksi pada cabang yang dipilih."
+        />
+      ) : (
         <>
           {/* Main KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

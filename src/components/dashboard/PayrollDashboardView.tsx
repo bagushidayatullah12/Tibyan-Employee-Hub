@@ -1,62 +1,91 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Loader2 } from 'lucide-react';
-import { dashboardService } from '../../modules/dashboard/dashboardService';
+import { payrollMetricService } from '../../modules/dashboard/services/payrollMetricService';
 import type { PayrollDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
+import {
+  DashboardSkeleton,
+  DashboardErrorState,
+  DashboardEmptyState,
+  DashboardPartialErrorAlert,
+  DashboardMetaHeader,
+} from './common/DashboardStateWidgets';
 
 export function PayrollDashboardView() {
   const navigate = useNavigate();
-  const { activeInstitution, institutions } = useAuthStore();
-
+  const { activeInstitution, institutions, isDemoSession } = useAuthStore();
 
   const [metrics, setMetrics] = useState<PayrollDashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [partialErrors, setPartialErrors] = useState<Record<string, string>>({});
+  const [isRealData, setIsRealData] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<string>('');
 
   const currentInstId = activeInstitution?.id || institutions[0]?.id || '';
 
+  const loadData = useCallback(async () => {
+    if (!currentInstId) {
+      setErrorMsg('Pilih cabang pesantren terlebih dahulu untuk melihat dashboard payroll.');
+      setLoading(false);
+      return;
+    }
+
+    setErrorMsg(null);
+    try {
+      const envelope = await payrollMetricService.getMetrics(currentInstId, isDemoSession);
+      setMetrics(envelope.data);
+      setIsRealData(envelope.isRealData);
+      setLastUpdated(envelope.lastUpdated);
+      setPartialErrors(envelope.partialErrors || {});
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat metrik Admin Payroll.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [currentInstId, isDemoSession]);
+
   useEffect(() => {
-    let mounted = true;
     setLoading(true);
-    dashboardService
-      .getPayrollDashboardMetrics(currentInstId)
-      .then((data) => {
-        if (mounted) {
-          setMetrics(data);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (mounted) {
-          setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat metrik Admin Payroll.');
-          setLoading(false);
-        }
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [currentInstId]);
+    loadData();
+  }, [loadData]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    loadData();
+  };
 
   if (loading) {
-    return (
-      <div className="neu-surface p-12 text-center text-xs text-appText-muted flex flex-col items-center gap-2">
-        <Loader2 className="w-6 h-6 animate-spin text-primary" />
-        <span>Memuat data payroll & paycheck...</span>
-      </div>
-    );
+    return <DashboardSkeleton count={4} />;
+  }
+
+  if (errorMsg) {
+    return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
   return (
     <div className="space-y-6" data-testid="payroll-dashboard">
-      {errorMsg && (
-        <div className="p-3 bg-feedback-danger/10 border border-feedback-danger/20 text-feedback-danger rounded-xl flex items-start gap-2 text-xs">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <div className="flex-1">{errorMsg}</div>
-        </div>
-      )}
+      {/* Meta Header */}
+      <DashboardMetaHeader
+        lastUpdated={lastUpdated}
+        isRealData={isRealData}
+        onRefresh={handleRefresh}
+        isRefreshing={refreshing}
+      />
 
-      {metrics && (
+      {/* Partial Errors Banner */}
+      <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
+
+      {!metrics || metrics.periodStatus === 'none' ? (
+        <DashboardEmptyState
+          title="Belum Ada Periode Penggajian"
+          description={`Cabang ${activeInstitution?.name || 'ini'} belum memiliki periode penggajian aktif.`}
+          actionLabel="Buka Modul Payroll"
+          onAction={() => navigate('/payroll')}
+        />
+      ) : (
         <>
           {/* Active Period & Disbursement Cards */}
           <div className="neu-surface p-5 border border-primary/20 space-y-3">

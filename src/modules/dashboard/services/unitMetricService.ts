@@ -1,0 +1,125 @@
+import { supabase } from '../../../lib/supabase';
+import type { UnitDashboardMetrics } from '../../../types/dashboard';
+import {
+  executeDbQuery,
+  executeCountQuery,
+  type DashboardEnvelope,
+} from '../dashboardResult';
+
+export const unitMetricService = {
+  /**
+   * For Unit Heads (Kepala Unit): Strictly scoped to their single unit
+   */
+  async getMetrics(
+    profileId: string,
+    unitId?: string,
+    isDemoSession = false
+  ): Promise<DashboardEnvelope<UnitDashboardMetrics>> {
+    const partialErrors: Record<string, string> = {};
+    const lastUpdated = new Date().toISOString();
+    const today = new Date().toISOString().split('T')[0];
+
+    let resolvedUnitId = unitId;
+    let unitName = 'Unit Kerja';
+
+    // If unitId is not directly passed, derive it from user's active employee assignment or role assignment
+    if (!resolvedUnitId && profileId) {
+      try {
+        const profile = (await executeDbQuery(
+          supabase.from('profiles').select('employee_id').eq('id', profileId).maybeSingle(),
+          'profile'
+        )) as { employee_id?: string } | null;
+
+        if (profile?.employee_id) {
+          const assignment = (await executeDbQuery(
+            supabase
+              .from('employee_assignments')
+              .select('unit_id, units(name)')
+              .eq('employee_id', profile.employee_id)
+              .maybeSingle(),
+            'assignment'
+          )) as { unit_id?: string; units?: { name?: string } } | null;
+
+          if (assignment?.unit_id) {
+            resolvedUnitId = assignment.unit_id;
+            if (assignment.units?.name) unitName = assignment.units.name;
+          }
+        }
+      } catch (err) {
+        partialErrors.unitResolution = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    // 1. Fetch unit members count
+    let unitMembersCount = 0;
+    let memberIds: string[] = [];
+    try {
+      if (resolvedUnitId) {
+        const asgs = (await executeDbQuery(
+          supabase.from('employee_assignments').select('employee_id').eq('unit_id', resolvedUnitId),
+          'unit_assignments'
+        )) as Array<{ employee_id: string }>;
+        memberIds = [...new Set((asgs || []).map((a) => a.employee_id))];
+        unitMembersCount = memberIds.length;
+      }
+    } catch (err) {
+      partialErrors.unitMembers = err instanceof Error ? err.message : String(err);
+    }
+
+    // 2. Pending Unit Approvals (leaves submitted by unit members)
+    let pendingApprovals = 0;
+    try {
+      if (memberIds.length > 0) {
+        pendingApprovals = await executeCountQuery(
+          supabase
+            .from('leave_requests')
+            .select('*', { count: 'exact', head: true })
+            .in('employee_id', memberIds)
+            .in('status', ['submitted', 'in_review']),
+          'unit_leaves'
+        );
+      }
+    } catch (err) {
+      partialErrors.pendingApprovals = err instanceof Error ? err.message : String(err);
+    }
+
+    // 3. Subordinates on leave today
+    let onLeaveToday = 0;
+    try {
+      if (memberIds.length > 0) {
+        onLeaveToday = await executeCountQuery(
+          supabase
+            .from('leave_requests')
+            .select('*', { count: 'exact', head: true })
+            .in('employee_id', memberIds)
+            .eq('status', 'approved')
+            .lte('start_date', today)
+            .gte('end_date', today),
+          'today_leaves'
+        );
+      }
+    } catch (err) {
+      partialErrors.onLeaveToday = err instanceof Error ? err.message : String(err);
+    }
+
+    const presentToday = Math.max(0, unitMembersCount - onLeaveToday);
+    const attendanceRate = unitMembersCount > 0 ? Math.round((presentToday / unitMembersCount) * 100) : 100;
+
+    const data: UnitDashboardMetrics = {
+      unitName,
+      unitMembersCount,
+      pendingUnitApprovals: pendingApprovals,
+      onLeaveTodayCount: onLeaveToday,
+      presentTodayCount: presentToday,
+      attendanceRateToday: attendanceRate,
+    };
+
+    return {
+      data,
+      isRealData: !isDemoSession,
+      lastUpdated,
+      hasPartialError: Object.keys(partialErrors).length > 0,
+      partialErrors,
+    };
+  },
+};

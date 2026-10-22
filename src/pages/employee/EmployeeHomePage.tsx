@@ -1,56 +1,80 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Calendar,
   Banknote,
-  Clock,
   ArrowRight,
   ShieldCheck,
   ChevronRight,
   FileCheck,
 } from 'lucide-react';
-import { dashboardService } from '../../modules/dashboard/dashboardService';
+import { employeeMetricService } from '../../modules/dashboard/services/employeeMetricService';
 import type { EmployeeDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
+import {
+  DashboardSkeleton,
+  DashboardErrorState,
+  DashboardPartialErrorAlert,
+  DashboardMetaHeader,
+} from '../../components/dashboard/common/DashboardStateWidgets';
 
 export function EmployeeHomePage() {
   const navigate = useNavigate();
-  const { profile, activeInstitution } = useAuthStore();
+  const { profile, activeInstitution, isDemoSession } = useAuthStore();
   const { locale } = useUIStore();
   const isAr = locale === 'ar';
 
   const [metrics, setMetrics] = useState<EmployeeDashboardMetrics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [partialErrors, setPartialErrors] = useState<Record<string, string>>({});
+  const [isRealData, setIsRealData] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<string>('');
 
-  useEffect(() => {
-    if (profile?.employee_id) {
-      dashboardService
-        .getEmployeeDashboardMetrics(profile.employee_id)
-        .then(setMetrics)
-        .catch(() => {
-          // Graceful default fallback
-          setMetrics({
-            profileCompletenessScore: 85,
-            pendingLeavesCount: 0,
-            remainingLeaveBalance: 12,
-            verifiedDocumentsCount: 2,
-            latestPaycheckNumber: null,
-            latestPaycheckNet: null,
-            latestPaycheckPeriod: 'Syawwal 1447 H',
-          });
-        });
-    } else {
+  const loadData = useCallback(async () => {
+    if (!profile?.employee_id) {
       setMetrics({
-        profileCompletenessScore: 75,
+        profileCompletenessScore: 40,
         pendingLeavesCount: 0,
-        remainingLeaveBalance: 12,
-        verifiedDocumentsCount: 1,
+        remainingLeaveBalance: 0,
+        verifiedDocumentsCount: 0,
         latestPaycheckNumber: null,
         latestPaycheckNet: null,
-        latestPaycheckPeriod: 'Syawwal 1447 H',
+        latestPaycheckPeriod: null,
       });
+      setLoading(false);
+      return;
     }
-  }, [profile?.employee_id]);
+
+    setErrorMsg(null);
+    try {
+      const envelope = await employeeMetricService.getMetrics(
+        profile.employee_id,
+        isDemoSession
+      );
+      setMetrics(envelope.data);
+      setIsRealData(envelope.isRealData);
+      setLastUpdated(envelope.lastUpdated);
+      setPartialErrors(envelope.partialErrors || {});
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat data portal pegawai.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [profile?.employee_id, isDemoSession]);
+
+  useEffect(() => {
+    setLoading(true);
+    loadData();
+  }, [loadData]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    loadData();
+  };
 
   const initials = profile?.full_name
     ? profile.full_name
@@ -61,8 +85,27 @@ export function EmployeeHomePage() {
         .toUpperCase()
     : 'AT';
 
+  if (loading) {
+    return <DashboardSkeleton count={2} />;
+  }
+
+  if (errorMsg) {
+    return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
+  }
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-testid="employee-dashboard">
+      {/* Meta Header */}
+      <DashboardMetaHeader
+        lastUpdated={lastUpdated}
+        isRealData={isRealData}
+        onRefresh={handleRefresh}
+        isRefreshing={refreshing}
+      />
+
+      {/* Partial Errors Banner */}
+      <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
+
       {/* Profile Card Summary */}
       <div className="neu-surface p-5 space-y-3">
         <div className="flex items-center gap-3">
@@ -71,13 +114,13 @@ export function EmployeeHomePage() {
           </div>
           <div className="flex-1">
             <span className="text-[10px] uppercase font-bold text-primary tracking-wider">
-              {activeInstitution?.name || (isAr ? 'فرع الإخوان' : 'Cabang Ikhwan')}
+              {activeInstitution?.name || (isAr ? 'فرع المعهد' : 'Cabang Ponpes At Tibyan')}
             </span>
             <h2 className="text-sm font-bold text-appText dark:text-appText-dark">
               {profile?.full_name || 'Pegawai Ponpes'}
             </h2>
             <p className="text-[11px] text-appText-muted dark:text-appText-darkMuted">
-              {profile?.email || 'pegawai@attibyan.id'}
+              {profile?.email || '-'}
             </p>
           </div>
         </div>
@@ -101,21 +144,6 @@ export function EmployeeHomePage() {
             </div>
           </div>
         )}
-
-        {/* Live Attendance Banner */}
-        <div className="p-3 rounded-xl bg-feedback-success/10 border border-feedback-success/20 flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2 text-feedback-success font-medium">
-            <Clock className="w-4 h-4" />
-            <span>
-              {isAr
-                ? 'حضور اليوم: 06:55 بتوقit غرب إندونيسيا'
-                : 'Presensi Hari Ini: 06:55 WIB (Tepat Waktu)'}
-            </span>
-          </div>
-          <span className="text-[10px] font-bold text-feedback-success uppercase">
-            P208 OK
-          </span>
-        </div>
       </div>
 
       {/* Quick Action Cards Grid */}
@@ -133,7 +161,7 @@ export function EmployeeHomePage() {
           </div>
           <div className="mt-3">
             <div className="text-lg font-bold text-appText dark:text-appText-dark">
-              {metrics ? `${metrics.remainingLeaveBalance} Hari` : '12 Hari'}
+              {metrics ? `${metrics.remainingLeaveBalance} Hari` : '0 Hari'}
             </div>
             <div className="text-[11px] text-appText-muted dark:text-appText-darkMuted font-medium">
               {isAr ? 'رصيد الإجازة السنوية' : 'Sisa Cuti Tahunan'}
@@ -154,40 +182,40 @@ export function EmployeeHomePage() {
           </div>
           <div className="mt-3">
             <div className="text-sm font-bold text-appText dark:text-appText-dark truncate">
-              {metrics?.latestPaycheckPeriod || 'Syawwal 1447 H'}
+              {metrics?.latestPaycheckPeriod || 'Belum Ada Slip'}
             </div>
             <div className="text-[11px] text-appText-muted dark:text-appText-darkMuted font-medium">
-              {isAr ? 'آخر قسيمة راتب' : 'Slip Gaji Diterbitkan'}
+              {isAr ? 'آخر قسيمة راتب' : 'Slip Gaji Terakhir'}
             </div>
           </div>
         </div>
       </div>
 
       {/* Paycheck Notification Banner */}
-      <div className="neu-surface p-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center shrink-0">
-            <FileCheck className="w-5 h-5" />
+      {metrics?.latestPaycheckNumber ? (
+        <div className="neu-surface p-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary text-white flex items-center justify-center shrink-0">
+              <FileCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-appText dark:text-appText-dark">
+                {isAr ? 'قسيمة الراتب الرسمية متاحة' : 'Slip Gaji Resmi Tersedia'}
+              </h3>
+              <p className="text-[10px] text-appText-muted dark:text-appText-darkMuted">
+                Nomor: <span className="font-mono">{metrics.latestPaycheckNumber}</span> • Unduh Format A4
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="text-xs font-bold text-appText dark:text-appText-dark">
-              {isAr ? 'قسيمة الراتب الرسمية متاحة' : 'Slip Gaji Resmi Tersedia'}
-            </h3>
-            <p className="text-[10px] text-appText-muted dark:text-appText-darkMuted">
-              Nomor:{' '}
-              <span className="font-mono">{metrics?.latestPaycheckNumber || 'SLIP-TERVERIFIKASI'}</span> •
-              Unduh Format A4
-            </p>
-          </div>
+          <button
+            onClick={() => navigate('/payroll')}
+            className="btn-primary text-xs px-3 py-1.5 flex items-center gap-1"
+          >
+            <span>{isAr ? 'عرض' : 'Buka'}</span>
+            <ArrowRight className="w-3.5 h-3.5 ml-1" />
+          </button>
         </div>
-        <button
-          onClick={() => navigate('/payroll')}
-          className="btn-primary text-xs px-3 py-1.5 flex items-center gap-1"
-        >
-          <span>{isAr ? 'عرض' : 'Buka'}</span>
-          <ArrowRight className="w-3.5 h-3.5 ml-1" />
-        </button>
-      </div>
+      ) : null}
 
       {/* Recent Announcement */}
       <div 
@@ -209,10 +237,10 @@ export function EmployeeHomePage() {
             <span>Yayasan Ponpes At Tibyan</span>
           </div>
           <h4 className="font-bold text-appText dark:text-appText-dark">
-            Maklumat Semester Genap 1448 H & Kalender Akademik
+            Pusat Pengumuman & Informasi Pegawai
           </h4>
           <p className="text-[11px] text-appText-muted dark:text-appText-darkMuted line-clamp-2 leading-relaxed">
-            Diberitahukan kepada seluruh ustadz, ustadzah, dan tenaga kependidikan bahwa maklumat akademik semester genap telah diperbarui...
+            Klik di sini untuk melihat maklumat pondok pesantren, agenda kepegawaian, dan informasi resmi yayasan.
           </p>
         </div>
       </div>

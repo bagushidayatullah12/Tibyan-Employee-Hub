@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ShieldCheck,
@@ -9,55 +9,80 @@ import {
   Lock,
   ArrowRight,
   Database,
-  Loader2,
   CheckCircle2,
 } from 'lucide-react';
-
-import { dashboardService } from '../../modules/dashboard/dashboardService';
+import { superAdminMetricService } from '../../modules/dashboard/services/superAdminMetricService';
 import type { SuperAdminDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
+import {
+  DashboardSkeleton,
+  DashboardErrorState,
+  DashboardPartialErrorAlert,
+  DashboardMetaHeader,
+} from './common/DashboardStateWidgets';
 
 export function SuperAdminDashboardView() {
   const navigate = useNavigate();
-  const { institutions } = useAuthStore();
+  const { institutions, isDemoSession } = useAuthStore();
   const { locale } = useUIStore();
   const isAr = locale === 'ar';
 
   const [metrics, setMetrics] = useState<SuperAdminDashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [partialErrors, setPartialErrors] = useState<Record<string, string>>({});
+  const [isRealData, setIsRealData] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<string>('');
+
+  const loadData = useCallback(async () => {
+    setErrorMsg(null);
+    try {
+      const envelope = await superAdminMetricService.getMetrics(isDemoSession);
+      setMetrics(envelope.data);
+      setIsRealData(envelope.isRealData);
+      setLastUpdated(envelope.lastUpdated);
+      setPartialErrors(envelope.partialErrors || {});
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat metrik Super Admin.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [isDemoSession]);
 
   useEffect(() => {
-    let mounted = true;
-    dashboardService
-      .getSuperAdminMetrics()
-      .then((data) => {
-        if (mounted) {
-          setMetrics(data);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (mounted) {
-          setLoading(false);
-        }
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    setLoading(true);
+    loadData();
+  }, [loadData]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    loadData();
+  };
 
   if (loading) {
-    return (
-      <div className="neu-surface p-12 text-center text-xs text-appText-muted flex flex-col items-center gap-2">
-        <Loader2 className="w-6 h-6 animate-spin text-primary" />
-        <span>Memuat data administrasi sistem...</span>
-      </div>
-    );
+    return <DashboardSkeleton count={4} />;
+  }
+
+  if (errorMsg) {
+    return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
   return (
     <div className="space-y-6" data-testid="super-admin-dashboard">
+      {/* Meta Header */}
+      <DashboardMetaHeader
+        lastUpdated={lastUpdated}
+        isRealData={isRealData}
+        onRefresh={handleRefresh}
+        isRefreshing={refreshing}
+      />
+
+      {/* Partial Errors Banner */}
+      <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
+
       {/* System Status Banner */}
       <div className="neu-surface p-5 border border-primary/20 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -72,7 +97,7 @@ export function SuperAdminDashboardView() {
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-feedback-success/10 text-feedback-success flex items-center gap-1">
                   <CheckCircle2 className="w-3 h-3" />
-                  <span>PostgreSQL RLS Active</span>
+                  <span>PostgreSQL RLS Hardened</span>
                 </span>
               </div>
               <h2 className="text-base sm:text-lg font-bold text-appText dark:text-appText-dark mt-0.5">
@@ -112,7 +137,7 @@ export function SuperAdminDashboardView() {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold text-appText dark:text-appText-dark">
-              {metrics?.totalInstitutions || institutions.length || 2} Cabang
+              {metrics?.totalInstitutions ?? institutions.length} Cabang
             </div>
             <div className="text-[11px] text-appText-muted mt-0.5">
               Ikhwan & Akhwat Terisolasi RLS
@@ -130,10 +155,10 @@ export function SuperAdminDashboardView() {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold text-appText dark:text-appText-dark">
-              {metrics?.totalActiveUsers || 140} Pegawai
+              {metrics?.totalActiveUsers ?? 0} Pegawai
             </div>
             <div className="text-[11px] text-feedback-success font-medium mt-0.5">
-              100% Memiliki Role Assignment Valid
+              Role Assignment Terverifikasi
             </div>
           </div>
         </div>
@@ -148,8 +173,10 @@ export function SuperAdminDashboardView() {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold text-feedback-success flex items-center gap-1.5">
-              <span>{metrics?.onlineDevicesCount || 2} / {metrics?.totalDevicesCount || 2}</span>
-              <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-feedback-success/10">Online</span>
+              <span>{metrics?.onlineDevicesCount ?? 0} / {metrics?.totalDevicesCount ?? 0}</span>
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-feedback-success/10">
+                {metrics?.deviceGatewayStatus?.toUpperCase() || 'ONLINE'}
+              </span>
             </div>
             <div className="text-[11px] text-appText-muted mt-0.5">
               Heartbeat OK (Ikhwan & Akhwat)
@@ -167,7 +194,7 @@ export function SuperAdminDashboardView() {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold text-appText dark:text-appText-dark">
-              {metrics?.recentAuditCount || 24} Mutasi
+              {metrics?.recentAuditCount ?? 0} Mutasi
             </div>
             <div className="text-[11px] text-appText-muted mt-0.5">
               Append-Only Immutable
