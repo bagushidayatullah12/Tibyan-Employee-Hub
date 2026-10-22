@@ -11,6 +11,7 @@ describe('cn utility', () => {
   });
 
   it('menangani conditional class falsy', () => {
-    expect(cn('base-class', false && 'hidden', undefined, null)).toBe('base-class');
+    const isHidden = false;
+    expect(cn('base-class', isHidden && 'hidden', undefined, null)).toBe('base-class');
   });
 });
