@@ -15,6 +15,7 @@ import {
   Smartphone,
   Sparkles,
   Award,
+  UserPlus,
 } from 'lucide-react';
 import { useUIStore } from '../../stores/useUIStore';
 import { cn } from '../../utils/cn';
@@ -44,6 +45,7 @@ const navSections: { titleId: string; titleAr: string; items: NavItem[] }[] = [
       { labelId: 'Kontrak Kerja', labelAr: 'عقود العمل', path: '/contracts', icon: Briefcase },
       { labelId: 'Izin & Cuti', labelAr: 'الإجازات والاستئذان', path: '/leave', icon: CalendarDays },
       { labelId: 'Penilaian Kinerja', labelAr: 'تقييم الأداء', path: '/performance', icon: Award },
+      { labelId: 'Rekrutmen', labelAr: 'التوظيف', path: '/recruitment', icon: UserPlus },
     ],
   },
   {

@@ -64,6 +64,12 @@ const AdminPerformancePage = lazy(() =>
 const EmployeePerformancePage = lazy(() =>
   import('../pages/employee/EmployeePerformancePage').then((m) => ({ default: m.EmployeePerformancePage }))
 );
+const PublicCareersPage = lazy(() =>
+  import('../pages/public/PublicCareersPage').then((m) => ({ default: m.PublicCareersPage }))
+);
+const AdminRecruitmentPage = lazy(() =>
+  import('../pages/admin/AdminRecruitmentPage').then((m) => ({ default: m.AdminRecruitmentPage }))
+);
 
 function HomeDispatcher() {
   const { activeViewMode } = useUIStore();
@@ -100,6 +106,14 @@ export const router = createBrowserRouter([
     element: (
       <Suspense fallback={<PageLoadingSkeleton />}>
         <LoginPage />
+      </Suspense>
+    ),
+  },
+  {
+    path: '/careers',
+    element: (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <PublicCareersPage />
       </Suspense>
     ),
   },
@@ -184,6 +198,16 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
             <PerformanceDispatcher />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'recruitment',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <ScopeGuard requiredModule="recruitment">
+              <AdminRecruitmentPage />
+            </ScopeGuard>
           </Suspense>
         ),
       },

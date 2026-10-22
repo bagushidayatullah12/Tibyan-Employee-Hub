@@ -201,6 +201,16 @@ export function canAccessModule(
         isAdminHR(actorRoles, institutionId)
       );
 
+    case 'recruitment':
+      return (
+        isSuperAdmin(actorRoles) ||
+        isPembinaYayasan(actorRoles) ||
+        isAdminHR(actorRoles, institutionId) ||
+        actorRoles.some((r) =>
+          ['kepala_cabang', 'kepala_divisi'].includes(r.role_code)
+        )
+      );
+
     default:
       return true;
   }
