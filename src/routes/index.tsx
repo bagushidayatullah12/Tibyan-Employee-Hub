@@ -29,6 +29,9 @@ const EmployeeLeavePage = lazy(() =>
 const AdminLeaveApprovalsPage = lazy(() =>
   import('../pages/admin/AdminLeaveApprovalsPage').then((m) => ({ default: m.AdminLeaveApprovalsPage }))
 );
+const AdminPayrollPage = lazy(() =>
+  import('../pages/admin/AdminPayrollPage').then((m) => ({ default: m.AdminPayrollPage }))
+);
 const EmployeePaycheckPage = lazy(() =>
   import('../pages/employee/EmployeePaycheckPage').then((m) => ({ default: m.EmployeePaycheckPage }))
 );
@@ -68,6 +71,11 @@ function ContractsDispatcher() {
 function LeaveDispatcher() {
   const { activeViewMode } = useUIStore();
   return activeViewMode === 'employee' ? <EmployeeLeavePage /> : <AdminLeaveApprovalsPage />;
+}
+
+function PayrollDispatcher() {
+  const { activeViewMode } = useUIStore();
+  return activeViewMode === 'employee' ? <EmployeePaycheckPage /> : <AdminPayrollPage />;
 }
 
 export const router = createBrowserRouter([
@@ -143,7 +151,7 @@ export const router = createBrowserRouter([
         path: 'payroll',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <EmployeePaycheckPage />
+            <PayrollDispatcher />
           </Suspense>
         ),
       },
