@@ -5,7 +5,7 @@ import { ProtectedRoute } from './ProtectedRoute';
 import { ScopeGuard } from './ScopeGuard';
 import { PageLoadingSkeleton } from '../components/feedback/LoadingSkeleton';
 import { useUIStore } from '../stores/useUIStore';
-import { Users, Building2, Briefcase, Fingerprint, BarChart3, ShieldCheck } from 'lucide-react';
+import { Briefcase, Fingerprint, BarChart3, ShieldCheck } from 'lucide-react';
 
 // Lazy loaded page components
 const LoginPage = lazy(() =>
@@ -16,6 +16,12 @@ const AdminDashboardPage = lazy(() =>
 );
 const EmployeeHomePage = lazy(() =>
   import('../pages/employee/EmployeeHomePage').then((m) => ({ default: m.EmployeeHomePage }))
+);
+const AdminEmployeesPage = lazy(() =>
+  import('../pages/admin/AdminEmployeesPage').then((m) => ({ default: m.AdminEmployeesPage }))
+);
+const AdminOrganizationPage = lazy(() =>
+  import('../pages/admin/AdminOrganizationPage').then((m) => ({ default: m.AdminOrganizationPage }))
 );
 const EmployeeLeavePage = lazy(() =>
   import('../pages/employee/EmployeeLeavePage').then((m) => ({ default: m.EmployeeLeavePage }))
@@ -71,12 +77,7 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
             <ScopeGuard requiredModule="employees">
-              <ModulePlaceholderPage
-                title="Data & Direktori Pegawai"
-                subtitle="Master canonical pegawai, penugasan unit, dan histori mutasi dua cabang."
-                phaseInfo="Siap Dibangun pada Sub-Fase 1C"
-                icon={Users}
-              />
+              <AdminEmployeesPage />
             </ScopeGuard>
           </Suspense>
         ),
@@ -86,12 +87,7 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
             <ScopeGuard requiredModule="organization">
-              <ModulePlaceholderPage
-                title="Struktur Organisasi Yayasan"
-                subtitle="Hierarki 5 divisi awal (Administrasi, Akademik, Pendidikan, Humas, Sarpras), unit kerja, dan jabatan."
-                phaseInfo="Siap Dibangun pada Sub-Fase 1C"
-                icon={Building2}
-              />
+              <AdminOrganizationPage />
             </ScopeGuard>
           </Suspense>
         ),

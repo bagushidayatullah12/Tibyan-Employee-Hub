@@ -17,6 +17,7 @@ export default defineConfig({
           vendor: ['react', 'react-dom', 'react-router-dom', 'zustand'],
           supabase: ['@supabase/supabase-js'],
           icons: ['lucide-react'],
+          excel: ['xlsx'],
         },
       },
     },
