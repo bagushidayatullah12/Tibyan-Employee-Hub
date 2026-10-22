@@ -3,9 +3,16 @@ import { RouterProvider } from 'react-router-dom';
 import { router } from './routes';
 import { ErrorBoundary } from './components/feedback/ErrorBoundary';
 import { useUIStore } from './stores/useUIStore';
+import { useAuthStore } from './stores/useAuthStore';
 
 export function App() {
   const { theme, locale } = useUIStore();
+  const { initializeAuth } = useAuthStore();
+
+  // Initialize Auth on startup
+  useEffect(() => {
+    initializeAuth();
+  }, [initializeAuth]);
 
   // Sync theme with DOM
   useEffect(() => {

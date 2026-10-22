@@ -1,9 +1,9 @@
 import { NavLink, Outlet } from 'react-router-dom';
-import { Home, CalendarPlus, Banknote, FileText, User, Monitor } from 'lucide-react';
+import { Home, CalendarPlus, Banknote, FileText, User, Monitor, LogOut } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle';
 import { LocaleToggle } from './LocaleToggle';
 import { useUIStore } from '../../stores/useUIStore';
-import { mockCurrentUser } from '../../data/mockData';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { cn } from '../../utils/cn';
 
 interface MobileNavItem {
@@ -23,7 +23,12 @@ const mobileNavItems: MobileNavItem[] = [
 
 export function EmployeeShell() {
   const { locale, activeViewMode, setActiveViewMode } = useUIStore();
+  const { profile, activeInstitution, logout } = useAuthStore();
   const isAr = locale === 'ar';
+
+  const displayName = profile?.full_name || 'Ustadz Ahmad Fauzi, M.Pd.';
+  const initial = displayName.charAt(0).toUpperCase();
+  const branchName = activeInstitution?.name || 'Cabang Ikhwan';
 
   return (
     <div className="min-h-screen flex flex-col bg-background dark:bg-background-dark max-w-md mx-auto md:max-w-none">
@@ -31,19 +36,19 @@ export function EmployeeShell() {
       <header className="sticky top-0 z-30 bg-surface/90 dark:bg-surface-dark/90 backdrop-blur-md border-b border-gray-200/70 dark:border-surface-darkElevated/60 px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-primary text-white flex items-center justify-center font-bold text-sm shadow-md">
-            AF
+            {initial}
           </div>
           <div>
             <h1 className="text-xs font-bold text-appText dark:text-appText-dark leading-snug">
-              {mockCurrentUser.fullName}
+              {displayName}
             </h1>
             <span className="text-[10px] text-primary dark:text-primary-light font-medium">
-              {mockCurrentUser.employeeCode}
+              {branchName}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {/* Switch to Admin View Button */}
           <button
             onClick={() => setActiveViewMode(activeViewMode === 'employee' ? 'admin' : 'employee')}
@@ -54,6 +59,13 @@ export function EmployeeShell() {
           </button>
           <LocaleToggle />
           <ThemeToggle />
+          <button
+            onClick={() => logout()}
+            className="p-2 rounded-xl bg-surface dark:bg-surface-dark border border-gray-200/80 dark:border-surface-darkElevated text-appText-muted hover:text-feedback-danger transition-colors shadow-sm"
+            title="Keluar"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </header>
 

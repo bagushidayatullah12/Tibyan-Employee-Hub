@@ -1,11 +1,16 @@
 import { lazy, Suspense } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell';
+import { ProtectedRoute } from './ProtectedRoute';
+import { ScopeGuard } from './ScopeGuard';
 import { PageLoadingSkeleton } from '../components/feedback/LoadingSkeleton';
 import { useUIStore } from '../stores/useUIStore';
 import { Users, Building2, Briefcase, Fingerprint, BarChart3, ShieldCheck } from 'lucide-react';
 
 // Lazy loaded page components
+const LoginPage = lazy(() =>
+  import('../pages/auth/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
 const AdminDashboardPage = lazy(() =>
   import('../pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
 );
@@ -38,8 +43,20 @@ function HomeDispatcher() {
 
 export const router = createBrowserRouter([
   {
+    path: '/login',
+    element: (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <LoginPage />
+      </Suspense>
+    ),
+  },
+  {
     path: '/',
-    element: <AppShell />,
+    element: (
+      <ProtectedRoute>
+        <AppShell />
+      </ProtectedRoute>
+    ),
     children: [
       {
         index: true,
@@ -53,12 +70,14 @@ export const router = createBrowserRouter([
         path: 'employees',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <ModulePlaceholderPage
-              title="Data & Direktori Pegawai"
-              subtitle="Master canonical pegawai, penugasan unit, dan histori mutasi dua cabang."
-              phaseInfo="Siap Dibangun pada Sub-Fase 1C"
-              icon={Users}
-            />
+            <ScopeGuard requiredModule="employees">
+              <ModulePlaceholderPage
+                title="Data & Direktori Pegawai"
+                subtitle="Master canonical pegawai, penugasan unit, dan histori mutasi dua cabang."
+                phaseInfo="Siap Dibangun pada Sub-Fase 1C"
+                icon={Users}
+              />
+            </ScopeGuard>
           </Suspense>
         ),
       },
@@ -66,12 +85,14 @@ export const router = createBrowserRouter([
         path: 'organization',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <ModulePlaceholderPage
-              title="Struktur Organisasi Yayasan"
-              subtitle="Hierarki 5 divisi awal (Administrasi, Akademik, Pendidikan, Humas, Sarpras), unit kerja, dan jabatan."
-              phaseInfo="Siap Dibangun pada Sub-Fase 1C"
-              icon={Building2}
-            />
+            <ScopeGuard requiredModule="organization">
+              <ModulePlaceholderPage
+                title="Struktur Organisasi Yayasan"
+                subtitle="Hierarki 5 divisi awal (Administrasi, Akademik, Pendidikan, Humas, Sarpras), unit kerja, dan jabatan."
+                phaseInfo="Siap Dibangun pada Sub-Fase 1C"
+                icon={Building2}
+              />
+            </ScopeGuard>
           </Suspense>
         ),
       },
@@ -142,12 +163,14 @@ export const router = createBrowserRouter([
         path: 'audit',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <ModulePlaceholderPage
-              title="Audit Trail & Keamanan"
-              subtitle="Log append-only immutable untuk setiap mutasi data sensitif, perubahan role, dan akses dokumen."
-              phaseInfo="Siap Dibangun pada Sub-Fase 1G"
-              icon={ShieldCheck}
-            />
+            <ScopeGuard requiredModule="audit_logs">
+              <ModulePlaceholderPage
+                title="Audit Trail & Keamanan"
+                subtitle="Log append-only immutable untuk setiap mutasi data sensitif, perubahan role, dan akses dokumen."
+                phaseInfo="Siap Dibangun pada Sub-Fase 1G"
+                icon={ShieldCheck}
+              />
+            </ScopeGuard>
           </Suspense>
         ),
       },
