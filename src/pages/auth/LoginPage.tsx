@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Lock, Mail, Shield, AlertCircle, ArrowRight, UserCheck } from 'lucide-react';
-import { useAuthStore, DEFAULT_INSTITUTIONS } from '../../stores/useAuthStore';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
 import { LocaleToggle } from '../../components/layout/LocaleToggle';
-import type { Profile, RoleAssignment } from '../../types/auth';
+import { DEMO_USERS, type DemoUserFixture } from '../../modules/auth/demoUsers';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -39,136 +39,8 @@ export function LoginPage() {
     }
   };
 
-  // Demo Presets for Quick Testing & Role Matrix Evaluation
-  const demoUsers: {
-    label: string;
-    role: string;
-    branch: 'ikhwan' | 'akhwat';
-    profile: Profile;
-    roles: RoleAssignment[];
-  }[] = [
-    {
-      label: 'Super Admin (Lintas Cabang)',
-      role: 'super_admin',
-      branch: 'ikhwan',
-      profile: {
-        id: 'usr-super-admin-01',
-        auth_user_id: 'auth-super-admin',
-        institution_id: DEFAULT_INSTITUTIONS[0].id,
-        full_name: 'Dr. H. Muhammad Ilyas, M.A.',
-        email: 'superadmin@tibyan.sch.id',
-        status: 'active',
-        preferred_language: 'id',
-        preferred_theme: 'system',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      roles: [
-        {
-          id: 'ra-super-01',
-          profile_id: 'usr-super-admin-01',
-          role_id: 'role-super-admin',
-          role_code: 'super_admin',
-          role_name: 'Super Admin',
-          institution_id: null,
-          scope_type: 'global',
-          created_at: new Date().toISOString(),
-        },
-      ],
-    },
-    {
-      label: 'Admin HR — Cabang Ikhwan',
-      role: 'admin_hr',
-      branch: 'ikhwan',
-      profile: {
-        id: 'usr-admin-hr-ikhwan',
-        auth_user_id: 'auth-admin-hr-ikhwan',
-        institution_id: DEFAULT_INSTITUTIONS[0].id,
-        full_name: 'Ustadz Ahmad Fauzi, M.Pd.',
-        email: 'ahmad.fauzi@tibyan.sch.id',
-        status: 'active',
-        preferred_language: 'id',
-        preferred_theme: 'system',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      roles: [
-        {
-          id: 'ra-hr-ikhwan-01',
-          profile_id: 'usr-admin-hr-ikhwan',
-          role_id: 'role-admin-hr',
-          role_code: 'admin_hr',
-          role_name: 'Admin HR',
-          institution_id: DEFAULT_INSTITUTIONS[0].id,
-          scope_type: 'institution',
-          created_at: new Date().toISOString(),
-        },
-      ],
-    },
-    {
-      label: 'Admin HR — Cabang Akhwat',
-      role: 'admin_hr',
-      branch: 'akhwat',
-      profile: {
-        id: 'usr-admin-hr-akhwat',
-        auth_user_id: 'auth-admin-hr-akhwat',
-        institution_id: DEFAULT_INSTITUTIONS[1].id,
-        full_name: 'Ustadzah Siti Maryam, S.Pd.I',
-        email: 'siti.maryam@tibyan.sch.id',
-        status: 'active',
-        preferred_language: 'id',
-        preferred_theme: 'system',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      roles: [
-        {
-          id: 'ra-hr-akhwat-01',
-          profile_id: 'usr-admin-hr-akhwat',
-          role_id: 'role-admin-hr',
-          role_code: 'admin_hr',
-          role_name: 'Admin HR',
-          institution_id: DEFAULT_INSTITUTIONS[1].id,
-          scope_type: 'institution',
-          created_at: new Date().toISOString(),
-        },
-      ],
-    },
-    {
-      label: 'Pegawai Biasa (Guru Ikhwan)',
-      role: 'pegawai',
-      branch: 'ikhwan',
-      profile: {
-        id: 'usr-pegawai-01',
-        auth_user_id: 'auth-pegawai-01',
-        institution_id: DEFAULT_INSTITUTIONS[0].id,
-        full_name: 'Ustadz Abdullah Halim, S.Ag.',
-        email: 'abdullah.halim@tibyan.sch.id',
-        status: 'active',
-        preferred_language: 'id',
-        preferred_theme: 'system',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      roles: [
-        {
-          id: 'ra-pegawai-01',
-          profile_id: 'usr-pegawai-01',
-          role_id: 'role-pegawai',
-          role_code: 'pegawai',
-          role_name: 'Pegawai',
-          institution_id: DEFAULT_INSTITUTIONS[0].id,
-          scope_type: 'institution',
-          created_at: new Date().toISOString(),
-        },
-      ],
-    },
-  ];
-
-  const handleQuickLogin = (preset: (typeof demoUsers)[0]) => {
-    const targetInst =
-      DEFAULT_INSTITUTIONS.find((i) => i.branch_type === preset.branch) || DEFAULT_INSTITUTIONS[0];
-    setMockSession(preset.profile, preset.roles, targetInst);
+  const handleQuickLogin = (preset: DemoUserFixture) => {
+    setMockSession(preset.profile, preset.roles, preset.targetInstitution);
     navigate(redirectPath, { replace: true });
   };
 
@@ -272,36 +144,43 @@ export function LoginPage() {
           </button>
         </form>
 
-        {/* Demo Preset Quick-Login Buttons for Matrix Testing */}
-        <div className="pt-4 border-t border-gray-200/70 dark:border-surface-darkElevated/70 space-y-2.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-appText-muted dark:text-appText-darkMuted uppercase">
-            <UserCheck className="w-3.5 h-3.5 text-primary" />
-            <span>{isAr ? 'الدخول السريع للتجربة (Fase 1B)' : 'Uji Cepat Role & Tenant (Fase 1B)'}</span>
-          </div>
+        {/* Demo Preset Quick-Login Buttons for Matrix Testing (Development & Test Only) */}
+        {(import.meta.env.DEV || import.meta.env.MODE === 'test') && (
+          <div className="pt-4 border-t border-gray-200/70 dark:border-surface-darkElevated/70 space-y-2.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-appText-muted dark:text-appText-darkMuted uppercase">
+              <div className="flex items-center gap-1.5">
+                <UserCheck className="w-3.5 h-3.5 text-primary" />
+                <span>{isAr ? 'الدخول السريع للتجربة (10 Roles)' : 'Uji Cepat Role & Tenant (10 Roles)'}</span>
+              </div>
+              <span className="text-[9px] text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 rounded font-mono">
+                DEV ONLY
+              </span>
+            </div>
 
-          <div className="grid grid-cols-1 gap-2">
-            {demoUsers.map((preset, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => handleQuickLogin(preset)}
-                className="w-full text-left p-2.5 rounded-xl bg-black/5 dark:bg-white/5 hover:bg-primary/10 hover:border-primary/30 border border-transparent transition-all flex items-center justify-between text-xs"
-              >
-                <div>
-                  <div className="font-semibold text-appText dark:text-appText-dark">
-                    {preset.label}
+            <div className="grid grid-cols-1 gap-1.5 max-h-56 overflow-y-auto pr-1">
+              {DEMO_USERS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleQuickLogin(preset)}
+                  className="w-full text-left p-2 rounded-xl bg-black/5 dark:bg-white/5 hover:bg-primary/10 hover:border-primary/30 border border-transparent transition-all flex items-center justify-between text-xs"
+                >
+                  <div className="truncate mr-2">
+                    <div className="font-semibold text-appText dark:text-appText-dark leading-tight">
+                      {preset.label}
+                    </div>
+                    <div className="text-[10px] text-appText-muted dark:text-appText-darkMuted truncate">
+                      {preset.profile.full_name} • {preset.description}
+                    </div>
                   </div>
-                  <div className="text-[10px] text-appText-muted dark:text-appText-darkMuted">
-                    {preset.profile.full_name}
-                  </div>
-                </div>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-primary/10 text-primary uppercase">
-                  {preset.branch}
-                </span>
-              </button>
-            ))}
+                  <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold bg-primary/10 text-primary uppercase shrink-0">
+                    {preset.branch}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Security Notice */}
         <div className="text-[10px] text-center text-appText-muted dark:text-appText-darkMuted flex items-center justify-center gap-1">

@@ -1,14 +1,27 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
 import { authService } from '../modules/auth/authService';
-import { canAccessInstitution } from '../modules/auth/scopeResolver';
-import type { Profile, RoleAssignment, Institution } from '../types/auth';
+import {
+  canAccessInstitution,
+  getPrimaryDashboard,
+  getShellForRoles,
+} from '../modules/auth/scopeResolver';
+import { useUIStore } from './useUIStore';
+import type {
+  Profile,
+  RoleAssignment,
+  Institution,
+  DashboardKind,
+  ShellKind,
+} from '../types/auth';
 
 interface AuthState {
   profile: Profile | null;
   roles: RoleAssignment[];
   institutions: Institution[];
   activeInstitution: Institution | null;
+  primaryDashboard: DashboardKind;
+  shellKind: ShellKind;
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
@@ -33,32 +46,36 @@ export const DEFAULT_INSTITUTIONS: Institution[] = [
     name: 'Ponpes At Tibyan Ikhwan',
     slug: 'ikhwan',
     branch_type: 'ikhwan',
-    address: 'Jl. Pesantren No. 1, Kampus Ikhwan',
+    address: 'Jl. Pesantren No. 1, Kampus Ikhwan At Tibyan',
     phone: '+62 812-1111-2222',
     email: 'ikhwan@tibyan.sch.id',
     active: true,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
   },
   {
     id: '22222222-2222-2222-2222-222222222222',
     name: 'Ponpes At Tibyan Akhwat',
     slug: 'akhwat',
     branch_type: 'akhwat',
-    address: 'Jl. Pesantren No. 2, Kampus Akhwat',
+    address: 'Jl. Pesantren No. 2, Kampus Akhwat At Tibyan',
     phone: '+62 812-3333-4444',
     email: 'akhwat@tibyan.sch.id',
     active: true,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
   },
 ];
+
+const DEMO_STORAGE_KEY = 'tibyan_demo_session';
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   profile: null,
   roles: [],
   institutions: DEFAULT_INSTITUTIONS,
   activeInstitution: DEFAULT_INSTITUTIONS[0],
+  primaryDashboard: 'employee',
+  shellKind: 'employee',
   isAuthenticated: false,
   isLoading: true,
   error: null,
@@ -66,7 +83,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   initializeAuth: async () => {
     set({ isLoading: true, error: null });
     try {
-      // 1. Fetch institutions
+      // 1. Fetch active institutions
       let institutions = DEFAULT_INSTITUTIONS;
       try {
         const fetchedInstitutions = await authService.getInstitutions();
@@ -77,57 +94,130 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         // Fallback to default institutions if offline/local
       }
 
-      // 2. Check Supabase session
-      const session = await authService.getSession();
-      if (!session?.user) {
-        set({
-          profile: null,
-          roles: [],
-          institutions,
-          activeInstitution: institutions[0],
-          isAuthenticated: false,
-          isLoading: false,
-        });
-        return;
+      // 2. Check real Supabase Auth session
+      let session = null;
+      try {
+        session = await authService.getSession();
+      } catch {
+        // Supabase might not be reachable or configured
       }
 
-      // 3. Load profile & roles
-      const profile = await authService.getProfileByAuthId(session.user.id);
-      if (!profile) {
-        set({
-          profile: null,
-          roles: [],
-          institutions,
-          activeInstitution: institutions[0],
-          isAuthenticated: false,
-          isLoading: false,
-        });
-        return;
-      }
-
-      const roles = await authService.getRoleAssignments(profile.id);
-      const activeInst =
-        institutions.find((i) => i.id === profile.institution_id) || institutions[0];
-
-      set({
-        profile,
-        roles,
-        institutions,
-        activeInstitution: activeInst,
-        isAuthenticated: true,
-        isLoading: false,
-      });
-
-      // 4. Setup Auth State Listener
-      supabase.auth.onAuthStateChange((_event, newSession) => {
-        if (!newSession) {
+      // 3. Process Supabase user session
+      if (session?.user) {
+        const profile = await authService.getProfileByAuthId(session.user.id);
+        
+        // Inactive / suspended defense
+        if (!profile || profile.status !== 'active') {
+          try {
+            await authService.signOut();
+          } catch {
+            // ignore
+          }
           set({
             profile: null,
             roles: [],
+            institutions,
+            activeInstitution: institutions[0],
+            primaryDashboard: 'employee',
+            shellKind: 'employee',
             isAuthenticated: false,
             isLoading: false,
+            error: profile
+              ? 'Akun Anda sedang dinonaktifkan. Hubungi Admin HR.'
+              : 'Profil pegawai tidak ditemukan.',
           });
+          return;
         }
+
+        const roles = await authService.getRoleAssignments(profile.id);
+        const activeInst =
+          institutions.find((i) => i.id === profile.institution_id) || institutions[0];
+        
+        const primaryDashboard = getPrimaryDashboard(roles, profile);
+        const shellKind = getShellForRoles(roles);
+
+        // Sync UI presentation mode with user's verified role
+        useUIStore.getState().setActiveViewMode(shellKind === 'employee' ? 'employee' : 'admin');
+
+        set({
+          profile,
+          roles,
+          institutions,
+          activeInstitution: activeInst,
+          primaryDashboard,
+          shellKind,
+          isAuthenticated: true,
+          isLoading: false,
+          error: null,
+        });
+
+        // Setup Auth State Change Listener
+        supabase.auth.onAuthStateChange((_event, newSession) => {
+          if (!newSession) {
+            if (typeof window !== 'undefined') {
+              sessionStorage.removeItem(DEMO_STORAGE_KEY);
+            }
+            useUIStore.getState().setActiveViewMode('employee');
+            set({
+              profile: null,
+              roles: [],
+              primaryDashboard: 'employee',
+              shellKind: 'employee',
+              isAuthenticated: false,
+              isLoading: false,
+            });
+          }
+        });
+
+        return;
+      }
+
+      // 4. In development or test: check persistent demo session
+      if (typeof window !== 'undefined' && (import.meta.env.DEV || import.meta.env.MODE === 'test')) {
+        const stored = sessionStorage.getItem(DEMO_STORAGE_KEY);
+        if (stored) {
+          try {
+            const parsed = JSON.parse(stored) as {
+              profile: Profile;
+              roles: RoleAssignment[];
+              activeInstitution: Institution;
+            };
+
+            if (parsed.profile && parsed.profile.status === 'active' && parsed.roles) {
+              const primaryDashboard = getPrimaryDashboard(parsed.roles, parsed.profile);
+              const shellKind = getShellForRoles(parsed.roles);
+
+              useUIStore.getState().setActiveViewMode(shellKind === 'employee' ? 'employee' : 'admin');
+
+              set({
+                profile: parsed.profile,
+                roles: parsed.roles,
+                institutions,
+                activeInstitution: parsed.activeInstitution || institutions[0],
+                primaryDashboard,
+                shellKind,
+                isAuthenticated: true,
+                isLoading: false,
+                error: null,
+              });
+              return;
+            }
+          } catch {
+            sessionStorage.removeItem(DEMO_STORAGE_KEY);
+          }
+        }
+      }
+
+      // 5. Unauthenticated fallback
+      set({
+        profile: null,
+        roles: [],
+        institutions,
+        activeInstitution: institutions[0],
+        primaryDashboard: 'employee',
+        shellKind: 'employee',
+        isAuthenticated: false,
+        isLoading: false,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Gagal memuat sesi autentikasi';
@@ -149,6 +239,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         throw new Error('Profil pegawai belum terdaftar di sistem HR.');
       }
 
+      // Reject inactive or suspended accounts
       if (profile.status !== 'active') {
         await authService.signOut();
         throw new Error('Akun Anda sedang dinonaktifkan. Hubungi Admin HR.');
@@ -159,10 +250,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const activeInst =
         institutions.find((i) => i.id === profile.institution_id) || institutions[0];
 
+      const primaryDashboard = getPrimaryDashboard(roles, profile);
+      const shellKind = getShellForRoles(roles);
+
+      // Clean presentation mode and sync with verified role
+      useUIStore.getState().setActiveViewMode(shellKind === 'employee' ? 'employee' : 'admin');
+
       set({
         profile,
         roles,
         activeInstitution: activeInst,
+        primaryDashboard,
+        shellKind,
         isAuthenticated: true,
         isLoading: false,
         error: null,
@@ -205,9 +304,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // Ignore network errors during signout
     }
 
+    // Clean session storage and reset preview mode
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem(DEMO_STORAGE_KEY);
+    }
+    useUIStore.getState().setActiveViewMode('employee');
+
     set({
       profile: null,
       roles: [],
+      primaryDashboard: 'employee',
+      shellKind: 'employee',
       isAuthenticated: false,
       isLoading: false,
       error: null,
@@ -234,10 +341,32 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   setMockSession: (profile, roles, activeInstitution) => {
+    // Defense: Validate profile status
+    if (profile.status !== 'active') {
+      set({ error: 'Akun fixture demo sedang tidak aktif.' });
+      return;
+    }
+
+    const primaryDashboard = getPrimaryDashboard(roles, profile);
+    const shellKind = getShellForRoles(roles);
+
+    // Sync presentation view mode with user's verified role
+    useUIStore.getState().setActiveViewMode(shellKind === 'employee' ? 'employee' : 'admin');
+
+    // Store in sessionStorage for seamless refresh during development
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem(
+        DEMO_STORAGE_KEY,
+        JSON.stringify({ profile, roles, activeInstitution })
+      );
+    }
+
     set({
       profile,
       roles,
       activeInstitution,
+      primaryDashboard,
+      shellKind,
       isAuthenticated: true,
       isLoading: false,
       error: null,
