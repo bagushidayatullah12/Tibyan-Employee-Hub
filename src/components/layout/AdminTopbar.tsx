@@ -1,6 +1,7 @@
-import { Search, Bell, Shield, MapPin, LogOut } from 'lucide-react';
+import { Search, Shield, MapPin, LogOut } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle';
 import { LocaleToggle } from './LocaleToggle';
+import { NotificationBell } from './NotificationBell';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { isSuperAdmin, isPembinaYayasan } from '../../modules/auth/scopeResolver';
@@ -57,13 +58,7 @@ export function AdminTopbar() {
         <ThemeToggle />
 
         {/* Notifications Button */}
-        <button
-          className="relative p-2.5 rounded-xl bg-surface dark:bg-surface-dark border border-gray-200/80 dark:border-surface-darkElevated text-appText dark:text-appText-dark hover:scale-105 active:scale-95 transition-all shadow-sm"
-          title="Notifikasi"
-        >
-          <Bell className="w-4 h-4" />
-          <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-primary ring-2 ring-surface dark:ring-surface-dark" />
-        </button>
+        <NotificationBell />
 
         {/* User Profile Pill */}
         <div className="flex items-center gap-3 pl-2 border-l border-gray-200/70 dark:border-surface-darkElevated/60">

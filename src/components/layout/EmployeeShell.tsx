@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { Home, CalendarPlus, Banknote, FileText, User, Monitor, LogOut } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle';
 import { LocaleToggle } from './LocaleToggle';
+import { NotificationBell } from './NotificationBell';
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { cn } from '../../utils/cn';
@@ -57,6 +58,7 @@ export function EmployeeShell() {
           >
             <Monitor className="w-4 h-4 text-primary" />
           </button>
+          <NotificationBell />
           <LocaleToggle />
           <ThemeToggle />
           <button

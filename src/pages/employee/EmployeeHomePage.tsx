@@ -190,13 +190,16 @@ export function EmployeeHomePage() {
       </div>
 
       {/* Recent Announcement */}
-      <div className="neu-surface p-5 space-y-3">
+      <div 
+        onClick={() => navigate('/announcements')}
+        className="neu-surface p-5 space-y-3 cursor-pointer hover:border-primary/40 transition-all"
+      >
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold text-appText dark:text-appText-dark">
             {isAr ? 'إعلانات المعهد' : 'Pengumuman Ponpes'}
           </h3>
-          <span className="text-[10px] text-primary font-semibold cursor-pointer">
-            {isAr ? 'المزيد' : 'Arsip'}
+          <span className="text-[10px] text-primary font-semibold">
+            {isAr ? 'عرض الكل' : 'Buka Semua'}
           </span>
         </div>
 
@@ -206,11 +209,10 @@ export function EmployeeHomePage() {
             <span>Yayasan Ponpes At Tibyan</span>
           </div>
           <h4 className="font-bold text-appText dark:text-appText-dark">
-            Jadwal Libur Awal Semester & Jam Mengajar Baru
+            Maklumat Semester Genap 1448 H & Kalender Akademik
           </h4>
           <p className="text-[11px] text-appText-muted dark:text-appText-darkMuted line-clamp-2 leading-relaxed">
-            Diberitahukan kepada seluruh ustadz, ustadzah, dan tenaga kependidikan bahwa kalender
-            akademik semester genap telah diperbarui...
+            Diberitahukan kepada seluruh ustadz, ustadzah, dan tenaga kependidikan bahwa maklumat akademik semester genap telah diperbarui...
           </p>
         </div>
       </div>

@@ -16,6 +16,7 @@ import {
   Sparkles,
   Award,
   UserPlus,
+  Megaphone,
 } from 'lucide-react';
 import { useUIStore } from '../../stores/useUIStore';
 import { cn } from '../../utils/cn';
@@ -46,6 +47,7 @@ const navSections: { titleId: string; titleAr: string; items: NavItem[] }[] = [
       { labelId: 'Izin & Cuti', labelAr: 'الإجازات والاستئذان', path: '/leave', icon: CalendarDays },
       { labelId: 'Penilaian Kinerja', labelAr: 'تقييم الأداء', path: '/performance', icon: Award },
       { labelId: 'Rekrutmen', labelAr: 'التوظيف', path: '/recruitment', icon: UserPlus },
+      { labelId: 'Pengumuman', labelAr: 'الإعلانات', path: '/announcements', icon: Megaphone },
     ],
   },
   {

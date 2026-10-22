@@ -70,6 +70,9 @@ const PublicCareersPage = lazy(() =>
 const AdminRecruitmentPage = lazy(() =>
   import('../pages/admin/AdminRecruitmentPage').then((m) => ({ default: m.AdminRecruitmentPage }))
 );
+const AnnouncementsPage = lazy(() =>
+  import('../pages/announcements/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage }))
+);
 
 function HomeDispatcher() {
   const { activeViewMode } = useUIStore();
@@ -226,6 +229,14 @@ export const router = createBrowserRouter([
             <ScopeGuard requiredModule="audit_logs">
               <AuditPage />
             </ScopeGuard>
+          </Suspense>
+        ),
+      },
+      {
+        path: 'announcements',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <AnnouncementsPage />
           </Suspense>
         ),
       },
