@@ -24,12 +24,18 @@ const mobileNavItems: MobileNavItem[] = [
 
 export function EmployeeShell() {
   const { locale, activeViewMode, setActiveViewMode } = useUIStore();
-  const { profile, activeInstitution, logout } = useAuthStore();
+  const { profile, activeInstitution, roles, logout } = useAuthStore();
   const isAr = locale === 'ar';
 
-  const displayName = profile?.full_name || 'Ustadz Ahmad Fauzi, M.Pd.';
+  const displayName = profile?.full_name || (isAr ? 'موظف التبيان' : 'Pegawai Ponpes');
   const initial = displayName.charAt(0).toUpperCase();
-  const branchName = activeInstitution?.name || 'Cabang Ikhwan';
+  const branchName = activeInstitution?.name || (isAr ? 'معهد التبيan' : 'Ponpes At Tibyan');
+
+  // Preview toggle button only visible for Super Admin in development mode
+  const canSwitchToAdmin = Boolean(
+    (import.meta.env.DEV || import.meta.env.MODE === 'test') &&
+      roles.some((r) => r.role_code === 'super_admin')
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-background dark:bg-background-dark max-w-md mx-auto md:max-w-none">
@@ -50,14 +56,16 @@ export function EmployeeShell() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          {/* Switch to Admin View Button */}
-          <button
-            onClick={() => setActiveViewMode(activeViewMode === 'employee' ? 'admin' : 'employee')}
-            className="p-2 rounded-xl bg-surface dark:bg-surface-dark border border-gray-200/80 dark:border-surface-darkElevated text-appText dark:text-appText-dark hover:scale-105 active:scale-95 transition-all shadow-sm"
-            title="Kembali ke Tampilan Admin"
-          >
-            <Monitor className="w-4 h-4 text-primary" />
-          </button>
+          {/* Switch to Admin View Button (Strictly Developer / Super Admin Only) */}
+          {canSwitchToAdmin && (
+            <button
+              onClick={() => setActiveViewMode(activeViewMode === 'employee' ? 'admin' : 'employee')}
+              className="p-2 rounded-xl bg-surface dark:bg-surface-dark border border-gray-200/80 dark:border-surface-darkElevated text-appText dark:text-appText-dark hover:scale-105 active:scale-95 transition-all shadow-sm"
+              title="Kembali ke Tampilan Admin (Super Admin Dev Preview)"
+            >
+              <Monitor className="w-4 h-4 text-primary" />
+            </button>
+          )}
           <NotificationBell />
           <LocaleToggle />
           <ThemeToggle />

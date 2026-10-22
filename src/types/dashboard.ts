@@ -44,6 +44,44 @@ export interface LeaderDashboardMetrics {
   expiringTeamContractsCount: number;
 }
 
+export interface BranchLeaderDashboardMetrics {
+  branchEmployeesCount: number;
+  pendingBranchApprovals: number;
+  expiringContractsCount: number;
+  attendanceRateToday: number;
+  activeShiftsCount: number;
+}
+
+export interface UnitDashboardMetrics {
+  unitName?: string;
+  unitMembersCount: number;
+  pendingUnitApprovals: number;
+  onLeaveTodayCount: number;
+  presentTodayCount: number;
+  attendanceRateToday: number;
+}
+
+
+export interface RecruiterDashboardMetrics {
+  activeJobsCount: number;
+  totalApplicationsCount: number;
+  pendingScreeningCount: number;
+  interviewStageCount: number;
+  offeredCount: number;
+  hiredCount: number;
+}
+
+export interface SuperAdminDashboardMetrics {
+  totalInstitutions: number;
+  totalActiveUsers: number;
+  totalEmployees: number;
+  deviceGatewayStatus: 'online' | 'degraded' | 'offline';
+  onlineDevicesCount: number;
+  totalDevicesCount: number;
+  recentAuditCount: number;
+  databaseHealth: 'healthy' | 'warning';
+}
+
 export interface EmployeeDashboardMetrics {
   profileCompletenessScore: number;
   pendingLeavesCount: number;
@@ -53,3 +91,4 @@ export interface EmployeeDashboardMetrics {
   latestPaycheckNet: number | null;
   latestPaycheckPeriod: string | null;
 }
+

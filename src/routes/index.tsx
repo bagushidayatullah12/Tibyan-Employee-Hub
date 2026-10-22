@@ -77,14 +77,29 @@ const MigrationAndUATPage = lazy(() =>
   import('../pages/admin/MigrationAndUATPage').then((m) => ({ default: m.MigrationAndUATPage }))
 );
 
-function HomeDispatcher() {
+import { useAuthStore } from '../stores/useAuthStore';
+import { getShellForRoles, isSuperAdmin } from '../modules/auth/scopeResolver';
+
+function useEffectiveShell() {
+  const { roles, shellKind } = useAuthStore();
   const { activeViewMode } = useUIStore();
-  return activeViewMode === 'employee' ? <EmployeeHomePage /> : <AdminDashboardPage />;
+
+  const verifiedShell = shellKind || getShellForRoles(roles);
+  const canPreview = Boolean(
+    (import.meta.env.DEV || import.meta.env.MODE === 'test') && isSuperAdmin(roles)
+  );
+
+  return canPreview ? activeViewMode : verifiedShell;
+}
+
+function HomeDispatcher() {
+  const effectiveShell = useEffectiveShell();
+  return effectiveShell === 'employee' ? <EmployeeHomePage /> : <AdminDashboardPage />;
 }
 
 function DocumentsDispatcher() {
-  const { activeViewMode } = useUIStore();
-  return activeViewMode === 'employee' ? <EmployeeDocumentsPage /> : <AdminDocumentsPage />;
+  const effectiveShell = useEffectiveShell();
+  return effectiveShell === 'employee' ? <EmployeeDocumentsPage /> : <AdminDocumentsPage />;
 }
 
 function ContractsDispatcher() {
@@ -92,19 +107,20 @@ function ContractsDispatcher() {
 }
 
 function LeaveDispatcher() {
-  const { activeViewMode } = useUIStore();
-  return activeViewMode === 'employee' ? <EmployeeLeavePage /> : <AdminLeaveApprovalsPage />;
+  const effectiveShell = useEffectiveShell();
+  return effectiveShell === 'employee' ? <EmployeeLeavePage /> : <AdminLeaveApprovalsPage />;
 }
 
 function PayrollDispatcher() {
-  const { activeViewMode } = useUIStore();
-  return activeViewMode === 'employee' ? <EmployeePaycheckPage /> : <AdminPayrollPage />;
+  const effectiveShell = useEffectiveShell();
+  return effectiveShell === 'employee' ? <EmployeePaycheckPage /> : <AdminPayrollPage />;
 }
 
 function PerformanceDispatcher() {
-  const { activeViewMode } = useUIStore();
-  return activeViewMode === 'employee' ? <EmployeePerformancePage /> : <AdminPerformancePage />;
+  const effectiveShell = useEffectiveShell();
+  return effectiveShell === 'employee' ? <EmployeePerformancePage /> : <AdminPerformancePage />;
 }
+
 
 export const router = createBrowserRouter([
   {
