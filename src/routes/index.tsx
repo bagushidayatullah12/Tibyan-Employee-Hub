@@ -5,7 +5,6 @@ import { ProtectedRoute } from './ProtectedRoute';
 import { ScopeGuard } from './ScopeGuard';
 import { PageLoadingSkeleton } from '../components/feedback/LoadingSkeleton';
 import { useUIStore } from '../stores/useUIStore';
-import { Fingerprint } from 'lucide-react';
 
 // Lazy loaded page components
 const LoginPage = lazy(() =>
@@ -56,8 +55,8 @@ const ReportsPage = lazy(() =>
 const AuditPage = lazy(() =>
   import('../pages/audit/AuditPage').then((m) => ({ default: m.AuditPage }))
 );
-const ModulePlaceholderPage = lazy(() =>
-  import('../pages/common/ModulePlaceholderPage').then((m) => ({ default: m.ModulePlaceholderPage }))
+const AttendancePage = lazy(() =>
+  import('../pages/admin/AttendancePage').then((m) => ({ default: m.AttendancePage }))
 );
 
 function HomeDispatcher() {
@@ -165,12 +164,7 @@ export const router = createBrowserRouter([
         path: 'attendance',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <ModulePlaceholderPage
-              title="Presensi Solution P208"
-              subtitle="Integrasi gateway LAN lokal, normalisasi check-in/out, dan monitoring perangkat cabang Ikhwan & Akhwat."
-              phaseInfo="Siap Dibangun pada Fase 2"
-              icon={Fingerprint}
-            />
+            <AttendancePage />
           </Suspense>
         ),
       },
