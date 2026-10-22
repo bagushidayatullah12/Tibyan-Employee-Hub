@@ -58,6 +58,12 @@ const AuditPage = lazy(() =>
 const AttendancePage = lazy(() =>
   import('../pages/admin/AttendancePage').then((m) => ({ default: m.AttendancePage }))
 );
+const AdminPerformancePage = lazy(() =>
+  import('../pages/admin/AdminPerformancePage').then((m) => ({ default: m.AdminPerformancePage }))
+);
+const EmployeePerformancePage = lazy(() =>
+  import('../pages/employee/EmployeePerformancePage').then((m) => ({ default: m.EmployeePerformancePage }))
+);
 
 function HomeDispatcher() {
   const { activeViewMode } = useUIStore();
@@ -81,6 +87,11 @@ function LeaveDispatcher() {
 function PayrollDispatcher() {
   const { activeViewMode } = useUIStore();
   return activeViewMode === 'employee' ? <EmployeePaycheckPage /> : <AdminPayrollPage />;
+}
+
+function PerformanceDispatcher() {
+  const { activeViewMode } = useUIStore();
+  return activeViewMode === 'employee' ? <EmployeePerformancePage /> : <AdminPerformancePage />;
 }
 
 export const router = createBrowserRouter([
@@ -165,6 +176,14 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
             <AttendancePage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'performance',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <PerformanceDispatcher />
           </Suspense>
         ),
       },

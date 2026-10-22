@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Smartphone,
   Sparkles,
+  Award,
 } from 'lucide-react';
 import { useUIStore } from '../../stores/useUIStore';
 import { cn } from '../../utils/cn';
@@ -42,6 +43,7 @@ const navSections: { titleId: string; titleAr: string; items: NavItem[] }[] = [
       { labelId: 'Pusat Dokumen', labelAr: 'مركز الوثائق', path: '/documents', icon: FileText },
       { labelId: 'Kontrak Kerja', labelAr: 'عقود العمل', path: '/contracts', icon: Briefcase },
       { labelId: 'Izin & Cuti', labelAr: 'الإجازات والاستئذان', path: '/leave', icon: CalendarDays },
+      { labelId: 'Penilaian Kinerja', labelAr: 'تقييم الأداء', path: '/performance', icon: Award },
     ],
   },
   {
