@@ -14,6 +14,39 @@ export type RoleCode =
 
 export type ScopeType = 'global' | 'institution' | 'division' | 'unit';
 
+export type DashboardKind =
+  | 'super_admin'
+  | 'pembina'
+  | 'hr'
+  | 'payroll'
+  | 'leader'
+  | 'unit'
+  | 'recruiter'
+  | 'employee';
+
+export type ShellKind = 'admin' | 'employee';
+
+export type AppModule =
+  | 'dashboard'
+  | 'tenant_config'
+  | 'organization'
+  | 'employees'
+  | 'documents'
+  | 'contracts'
+  | 'leave_request'
+  | 'leave_approval'
+  | 'payroll_import'
+  | 'payroll_publish'
+  | 'paycheck_view'
+  | 'attendance'
+  | 'performance'
+  | 'recruitment'
+  | 'announcements'
+  | 'audit_logs'
+  | 'migration'
+  | 'reports'
+  | 'profile';
+
 export type ProfileStatus = 'active' | 'inactive' | 'suspended';
 
 export interface Institution {

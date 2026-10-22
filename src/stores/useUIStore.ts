@@ -4,6 +4,11 @@ import type { ThemeMode, Locale, AppViewMode } from '../types/common';
 interface UIState {
   theme: ThemeMode;
   locale: Locale;
+  /**
+   * Presentation/Developer preview mode only.
+   * WARNING: Never use activeViewMode for authorization or access control!
+   * Authorization must always be derived from useAuthStore.roles and scopeResolver.
+   */
   activeViewMode: AppViewMode;
   isSidebarOpen: boolean;
   setTheme: (theme: ThemeMode) => void;
