@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  :root.dark {
+    color-scheme: dark;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  html[dir="rtl"] {
+    font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    @apply transition-colors duration-200;
+  }
+}
+
+@layer components {
+  /* Controlled Neumorphism for cards & surfaces */
+  .neu-surface {
+    @apply bg-surface text-appText shadow-neu-flat rounded-2xl border border-white/60 transition-all duration-200;
+  }
+
+  .dark .neu-surface {
+    @apply bg-surface-dark text-appText-dark shadow-neu-dark-flat border border-surface-darkElevated/40;
+  }
+
+  .neu-card {
+    @apply bg-surface p-5 rounded-2xl shadow-neu-flat border border-white/60 transition-all duration-200 hover:shadow-lg;
+  }
+
+  .dark .neu-card {
+    @apply bg-surface-dark p-5 rounded-2xl shadow-neu-dark-flat border border-surface-darkElevated/50;
+  }
+
+  /* High contrast primary CTA button */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-medium text-white bg-primary hover:bg-primary-dark active:scale-[0.98] transition-all duration-150 shadow-md hover:shadow-lg disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-medium text-appText bg-surface hover:bg-white active:scale-[0.98] transition-all duration-150 border border-gray-200/80 shadow-sm dark:bg-surface-dark dark:text-appText-dark dark:border-surface-darkElevated dark:hover:bg-surface-darkElevated;
+  }
+}

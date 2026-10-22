@@ -1,0 +1,172 @@
+import { lazy, Suspense } from 'react';
+import { createBrowserRouter } from 'react-router-dom';
+import { AppShell } from '../components/layout/AppShell';
+import { PageLoadingSkeleton } from '../components/feedback/LoadingSkeleton';
+import { useUIStore } from '../stores/useUIStore';
+import { Users, Building2, Briefcase, Fingerprint, BarChart3, ShieldCheck } from 'lucide-react';
+
+// Lazy loaded page components
+const AdminDashboardPage = lazy(() =>
+  import('../pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const EmployeeHomePage = lazy(() =>
+  import('../pages/employee/EmployeeHomePage').then((m) => ({ default: m.EmployeeHomePage }))
+);
+const EmployeeLeavePage = lazy(() =>
+  import('../pages/employee/EmployeeLeavePage').then((m) => ({ default: m.EmployeeLeavePage }))
+);
+const EmployeePaycheckPage = lazy(() =>
+  import('../pages/employee/EmployeePaycheckPage').then((m) => ({ default: m.EmployeePaycheckPage }))
+);
+const EmployeeDocumentsPage = lazy(() =>
+  import('../pages/employee/EmployeeDocumentsPage').then((m) => ({ default: m.EmployeeDocumentsPage }))
+);
+const EmployeeProfilePage = lazy(() =>
+  import('../pages/employee/EmployeeProfilePage').then((m) => ({ default: m.EmployeeProfilePage }))
+);
+const NotFoundPage = lazy(() =>
+  import('../pages/common/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
+);
+const ModulePlaceholderPage = lazy(() =>
+  import('../pages/common/ModulePlaceholderPage').then((m) => ({ default: m.ModulePlaceholderPage }))
+);
+
+function HomeDispatcher() {
+  const { activeViewMode } = useUIStore();
+  return activeViewMode === 'employee' ? <EmployeeHomePage /> : <AdminDashboardPage />;
+}
+
+export const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <AppShell />,
+    children: [
+      {
+        index: true,
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <HomeDispatcher />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'employees',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <ModulePlaceholderPage
+              title="Data & Direktori Pegawai"
+              subtitle="Master canonical pegawai, penugasan unit, dan histori mutasi dua cabang."
+              phaseInfo="Siap Dibangun pada Sub-Fase 1C"
+              icon={Users}
+            />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'organization',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <ModulePlaceholderPage
+              title="Struktur Organisasi Yayasan"
+              subtitle="Hierarki 5 divisi awal (Administrasi, Akademik, Pendidikan, Humas, Sarpras), unit kerja, dan jabatan."
+              phaseInfo="Siap Dibangun pada Sub-Fase 1C"
+              icon={Building2}
+            />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'documents',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <EmployeeDocumentsPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'contracts',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <ModulePlaceholderPage
+              title="Manajemen Kontrak Kerja"
+              subtitle="Pelacak masa berlaku kontrak pegawai dengan sistem pengingat 3, 2, dan 1 bulan sebelum jatuh tempo."
+              phaseInfo="Siap Dibangun pada Sub-Fase 1D"
+              icon={Briefcase}
+            />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'leave',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <EmployeeLeavePage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'payroll',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <EmployeePaycheckPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'attendance',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <ModulePlaceholderPage
+              title="Presensi Solution P208"
+              subtitle="Integrasi gateway LAN lokal, normalisasi check-in/out, dan monitoring perangkat cabang Ikhwan & Akhwat."
+              phaseInfo="Siap Dibangun pada Fase 2"
+              icon={Fingerprint}
+            />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'reports',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <ModulePlaceholderPage
+              title="Laporan & Eksekutif Analytics"
+              subtitle="Laporan pegawai, presensi, cuti, dan kompensasi dalam format PDF, Excel, dan Print A4."
+              phaseInfo="Siap Dibangun pada Sub-Fase 1G"
+              icon={BarChart3}
+            />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'audit',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <ModulePlaceholderPage
+              title="Audit Trail & Keamanan"
+              subtitle="Log append-only immutable untuk setiap mutasi data sensitif, perubahan role, dan akses dokumen."
+              phaseInfo="Siap Dibangun pada Sub-Fase 1G"
+              icon={ShieldCheck}
+            />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'profile',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <EmployeeProfilePage />
+          </Suspense>
+        ),
+      },
+    ],
+  },
+  {
+    path: '*',
+    element: (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <NotFoundPage />
+      </Suspense>
+    ),
+  },
+]);
