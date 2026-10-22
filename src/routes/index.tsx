@@ -5,7 +5,7 @@ import { ProtectedRoute } from './ProtectedRoute';
 import { ScopeGuard } from './ScopeGuard';
 import { PageLoadingSkeleton } from '../components/feedback/LoadingSkeleton';
 import { useUIStore } from '../stores/useUIStore';
-import { Fingerprint, BarChart3, ShieldCheck } from 'lucide-react';
+import { Fingerprint } from 'lucide-react';
 
 // Lazy loaded page components
 const LoginPage = lazy(() =>
@@ -49,6 +49,12 @@ const EmployeeProfilePage = lazy(() =>
 );
 const NotFoundPage = lazy(() =>
   import('../pages/common/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
+);
+const ReportsPage = lazy(() =>
+  import('../pages/reports/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const AuditPage = lazy(() =>
+  import('../pages/audit/AuditPage').then((m) => ({ default: m.AuditPage }))
 );
 const ModulePlaceholderPage = lazy(() =>
   import('../pages/common/ModulePlaceholderPage').then((m) => ({ default: m.ModulePlaceholderPage }))
@@ -172,12 +178,7 @@ export const router = createBrowserRouter([
         path: 'reports',
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
-            <ModulePlaceholderPage
-              title="Laporan & Eksekutif Analytics"
-              subtitle="Laporan pegawai, presensi, cuti, dan kompensasi dalam format PDF, Excel, dan Print A4."
-              phaseInfo="Siap Dibangun pada Sub-Fase 1G"
-              icon={BarChart3}
-            />
+            <ReportsPage />
           </Suspense>
         ),
       },
@@ -186,12 +187,7 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
             <ScopeGuard requiredModule="audit_logs">
-              <ModulePlaceholderPage
-                title="Audit Trail & Keamanan"
-                subtitle="Log append-only immutable untuk setiap mutasi data sensitif, perubahan role, dan akses dokumen."
-                phaseInfo="Siap Dibangun pada Sub-Fase 1G"
-                icon={ShieldCheck}
-              />
+              <AuditPage />
             </ScopeGuard>
           </Suspense>
         ),

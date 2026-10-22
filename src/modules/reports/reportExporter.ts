@@ -1,0 +1,116 @@
+import * as XLSX from 'xlsx';
+
+/**
+ * Masks sensitive Indonesian NIK (Nomor Induk Kependudukan - 16 digits)
+ * Example: 3201012345670001 -> 3201**********01
+ */
+export function maskNik(nik?: string | null): string {
+  if (!nik) return '-';
+  const clean = String(nik).trim();
+  if (clean.length < 8) return '****';
+  const prefix = clean.slice(0, 4);
+  const suffix = clean.slice(-2);
+  const maskedLength = Math.max(0, clean.length - 6);
+  return `${prefix}${'*'.repeat(maskedLength)}${suffix}`;
+}
+
+/**
+ * Masks bank account number
+ * Example: 7123456789 -> ****-****-6789
+ */
+export function maskBankAccount(accountNo?: string | null): string {
+  if (!accountNo) return '-';
+  const clean = String(accountNo).trim();
+  if (clean.length <= 4) return '****';
+  const suffix = clean.slice(-4);
+  return `****-****-${suffix}`;
+}
+
+/**
+ * Generates official Excel (.xlsx) file buffer from headers and data rows
+ */
+export function exportToExcel(
+  sheetTitle: string,
+  headers: string[],
+  dataRows: (string | number)[][]
+): Uint8Array {
+  const wb = XLSX.utils.book_new();
+
+  // Combine headers and rows
+  const aoaData = [headers, ...dataRows];
+  const ws = XLSX.utils.aoa_to_sheet(aoaData);
+
+  // Auto-estimate column widths based on maximum character length
+  const colWidths = headers.map((header, colIdx) => {
+    let maxLen = header.length;
+    dataRows.forEach((row) => {
+      const cellVal = row[colIdx];
+      if (cellVal !== undefined && cellVal !== null) {
+        maxLen = Math.max(maxLen, String(cellVal).length);
+      }
+    });
+    return { wch: Math.min(50, Math.max(12, maxLen + 2)) };
+  });
+
+  ws['!cols'] = colWidths;
+
+  const cleanSheetName = sheetTitle.slice(0, 31).replace(/[:\\/?*[\]]/g, '');
+  XLSX.utils.book_append_sheet(wb, ws, cleanSheetName || 'Laporan');
+
+  const buffer = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  return new Uint8Array(buffer);
+}
+
+/**
+ * Generates RFC 4180 compliant CSV string with UTF-8 BOM for perfect Excel compatibility
+ */
+export function exportToCsv(
+  headers: string[],
+  dataRows: (string | number)[][]
+): string {
+  const escapeCell = (val: string | number | null | undefined): string => {
+    if (val === null || val === undefined) return '';
+    const str = String(val);
+    // If contains quote, comma, or newline, escape and quote
+    if (str.includes('"') || str.includes(',') || str.includes('\n') || str.includes('\r')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const lines: string[] = [];
+
+  // Header line
+  lines.push(headers.map(escapeCell).join(','));
+
+  // Data lines
+  dataRows.forEach((row) => {
+    lines.push(row.map(escapeCell).join(','));
+  });
+
+  // \uFEFF is UTF-8 Byte Order Mark for Excel
+  return '\uFEFF' + lines.join('\r\n');
+}
+
+/**
+ * Triggers native browser download for generated file
+ */
+export function triggerBrowserDownload(
+  content: Uint8Array | string,
+  fileName: string,
+  mimeType: string
+): void {
+  const blob =
+    content instanceof Uint8Array
+      ? new Blob([content.buffer as ArrayBuffer], { type: mimeType })
+      : new Blob([content], { type: `${mimeType};charset=utf-8` });
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
