@@ -66,7 +66,12 @@ export function DevRoleFixtureModal() {
 
       {/* Modal Dialog */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dev-role-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+        >
           <div className="neu-surface max-w-3xl w-full max-h-[90vh] flex flex-col rounded-2xl border border-amber-500/30 shadow-2xl overflow-hidden bg-background dark:bg-background-dark">
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-gray-200/70 dark:border-surface-darkElevated/70 flex items-center justify-between bg-amber-500/5">
@@ -76,7 +81,7 @@ export function DevRoleFixtureModal() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-appText dark:text-appText-dark">
+                    <h2 id="dev-role-modal-title" className="text-base font-bold text-appText dark:text-appText-dark">
                       {isAr ? 'مصفوفة أدوار التطوير' : 'Dev Role & Scope Matrix Selector'}
                     </h2>
                     <span className="text-[10px] font-mono font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-full uppercase">

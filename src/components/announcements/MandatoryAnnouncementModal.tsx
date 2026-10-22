@@ -63,7 +63,12 @@ export const MandatoryAnnouncementModal: React.FC = () => {
   if (!mandatoryAnnouncement) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mandatory-announcement-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in duration-200"
+    >
       <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-xl w-full border-2 border-amber-500 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="p-5 bg-gradient-to-r from-amber-600 to-orange-600 text-white flex items-center gap-3">
@@ -74,7 +79,7 @@ export const MandatoryAnnouncementModal: React.FC = () => {
             <span className="text-[10px] font-bold uppercase tracking-widest bg-white/20 px-2 py-0.5 rounded-full">
               Maklumat Wajib Baca (Mandatory Compliance)
             </span>
-            <h2 className="text-lg font-bold text-white mt-1 leading-snug">
+            <h2 id="mandatory-announcement-title" className="text-lg font-bold text-white mt-1 leading-snug">
               {mandatoryAnnouncement.title}
             </h2>
           </div>

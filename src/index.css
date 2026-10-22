@@ -71,7 +71,7 @@
   header,
   .no-print,
   button,
-  [role="dialog"] {
+  [role="dialog"]:not(.printable-modal) {
     display: none !important;
   }
 

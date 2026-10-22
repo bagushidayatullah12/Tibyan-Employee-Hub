@@ -111,12 +111,17 @@ export function PaycheckDetailModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in print:p-0 print:bg-white print:static">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="paycheck-modal-title"
+      className="printable-modal fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in print:p-0 print:bg-white print:static"
+    >
       <div className="bg-white dark:bg-surface-dark border border-gray-200 dark:border-surface-darkElevated rounded-2xl w-full max-w-2xl max-h-[94vh] flex flex-col shadow-2xl animate-scale-in print:border-none print:shadow-none print:w-full print:max-w-none print:rounded-none">
         {/* Modal Toolbar (Hidden during print) */}
         <div className="flex items-center justify-between p-3.5 border-b border-gray-100 dark:border-surface-darkElevated print:hidden">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-appText dark:text-appText-dark">
+            <span id="paycheck-modal-title" className="text-xs font-bold text-appText dark:text-appText-dark">
               {isAr ? 'تفاصيل قسيمة الراتب' : 'Detail Slip Gaji Resmi'}
             </span>
             <span className="font-mono text-[10px] bg-gray-100 dark:bg-surface-darkElevated px-2 py-0.5 rounded text-appText-muted">
