@@ -17,6 +17,7 @@ import {
   Award,
   UserPlus,
   Megaphone,
+  Database,
 } from 'lucide-react';
 import { useUIStore } from '../../stores/useUIStore';
 import { cn } from '../../utils/cn';
@@ -64,6 +65,7 @@ const navSections: { titleId: string; titleAr: string; items: NavItem[] }[] = [
     items: [
       { labelId: 'Laporan', labelAr: 'التقارير', path: '/reports', icon: BarChart3 },
       { labelId: 'Audit Trail', labelAr: 'سجل التدقيق', path: '/audit', icon: ShieldCheck },
+      { labelId: 'Migrasi & UAT', labelAr: 'الهجرة و UAT', path: '/migration', icon: Database },
     ],
   },
 ];

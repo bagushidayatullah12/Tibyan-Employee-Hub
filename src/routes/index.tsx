@@ -73,6 +73,9 @@ const AdminRecruitmentPage = lazy(() =>
 const AnnouncementsPage = lazy(() =>
   import('../pages/announcements/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage }))
 );
+const MigrationAndUATPage = lazy(() =>
+  import('../pages/admin/MigrationAndUATPage').then((m) => ({ default: m.MigrationAndUATPage }))
+);
 
 function HomeDispatcher() {
   const { activeViewMode } = useUIStore();
@@ -237,6 +240,14 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoadingSkeleton />}>
             <AnnouncementsPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'migration',
+        element: (
+          <Suspense fallback={<PageLoadingSkeleton />}>
+            <MigrationAndUATPage />
           </Suspense>
         ),
       },
