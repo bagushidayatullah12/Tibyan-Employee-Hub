@@ -281,7 +281,7 @@ export function getNextPrayerStatus(now: Date = new Date()): NextPrayerStatus {
 
   const currentMinutes = safeNow.getHours() * 60 + safeNow.getMinutes();
 
-  let nextIdx = mainPrayers.findIndex((p) => p.minutesFromMidnight > currentMinutes);
+  const nextIdx = mainPrayers.findIndex((p) => p.minutesFromMidnight > currentMinutes);
   let nextPrayer: PrayerTimeEntry;
   let previousPrayer: PrayerTimeEntry;
   let remainingMinutes: number;

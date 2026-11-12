@@ -91,11 +91,18 @@ Sistem token didefinisikan dalam [src/index.css](file:///d:/Tibyan%20Employee%20
 - 5 item navigasi simetris: **Home**, **Izin/Cuti**, **Gaji**, **Profil**, dan **Menu**.
 - **Indikator Aktif Heksagon Emas:** Item aktif dilingkupi bentuk heksagon geometris emas 40×40 (`--nx-gold`) dengan ikon berwarna ink pekat untuk kontras aksesibilitas tinggi $\ge 9:1$.
 
-### 3.5 Beranda Pegawai (HeroHeader)
-- Banner pembuka berwarna hijau zamrud hangat (`--nx-brand`) dengan pola halus.
-- Menyediakan indikator Dynamic Island / safe-area padding: `padding-top: calc(var(--safe-top) + 12px)`.
-- Menggunakan `IntersectionObserver` untuk memunculkan compact header bar saat halaman digulir ke bawah, tanpa animasi berat per piksel scroll.
-- Busur kelengkapan data (*ProgressArc*) dengan lintasan halus dan titik emas (`--nx-gold-2`).
+### 3.5 Dashboard Hero Banner Terpadu & Widget Jadwal Sholat / Hijriyah (`HeroHeader` & `PrayerScheduleModal`)
+- **Seragam di Seluruh 8 Portal Peran:** Digunakan secara konsisten pada Portal **Pegawai (`employee`)**, **Super Admin (`super_admin`)**, **Pembina Yayasan (`pembina`)**, **Admin HR (`hr`)**, **Admin Payroll (`payroll`)**, **Pimpinan & Kepala Divisi (`leader`)**, **Kepala Unit (`unit`)**, dan **Rekruter (`recruiter`)**.
+- **Estetika `.nx-hero`:** Banner zamrud gelap dengan pola geometris bintang halus dan sudut melengkung (`rounded-[32px]` pada desktop, `rounded-b-[32px]` pada mobile beranda pegawai, serta `rounded-[28px]` pada mobile portal admin).
+- **Dynamic Island / Safe-Area Clearance:** Menyediakan `padding-top: calc(var(--safe-top) + 12px)` dan menggunakan `IntersectionObserver` untuk memunculkan *compact sticky header bar* saat halaman digulir ke bawah tanpa animasi tinggi (*zero layout thrashing*).
+- **Penanda Tanggal Hijriyah & Waktu Sholat Berjalan:**
+  - Menampilkan tanggal Hijriyah (`hero-hijri-badge`) di samping nama cabang berdasarkan konversi kalender Islam tabular deterministik (`src/utils/prayerTimes.ts`).
+  - Menampilkan waktu sholat berikutnya beserta hitung mundur (`hero-prayer-widget`) untuk koordinat Pondok Pesantren At Tibyan (Deli Serdang / Medan, WIB).
+- **Busur Setengah Lingkaran Ganda (`ProgressArc`):**
+  - Mendukung mode **Indikator Portal / Kelengkapan Profil** (`%`) dan mode **Busur Waktu Sholat** (menampilkan lencana Ka'bah di puncak atas, jam sholat berikutnya di tengah busur, dan sisa waktu hitung mundur di atasnya).
+- **Modal Jadwal Sholat 5 Waktu + Syuruq & Kompas Kiblat (`PrayerScheduleModal`):**
+  - Bagian atas berlatar pendar emas hangat (`nx-wash-gold-strong`) dengan **Gauge Kompas Kiblat Radial** (`293° BBL`, `6.666 km ke Ka'bah`, `27 m di atas permukaan laut`) dan penanggalan ganda Masehi + Hijriyah.
+  - Waktu sholat berikutnya dibungkus dalam **kapsul pil putih bersih** (`bg-[var(--nx-surface)] rounded-full border border-[var(--nx-gold)]`) dengan tombol pengingat suara (`Volume2`/`VolumeX`), disertai akordeon **Waktu Sunnah Pondok** (`Qiyamul Lail`, `Imsak`, `Dhuha`).
 
 ---
 
