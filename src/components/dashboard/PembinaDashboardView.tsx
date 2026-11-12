@@ -13,6 +13,8 @@ import {
 import { pembinaMetricService } from '../../modules/dashboard/services/pembinaMetricService';
 import type { PembinaDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { useUIStore } from '../../stores/useUIStore';
+import { HeroHeader } from '../layout/HeroHeader';
 import {
   DashboardSkeleton,
   DashboardErrorState,
@@ -24,6 +26,8 @@ import {
 export function PembinaDashboardView() {
   const navigate = useNavigate();
   const { institutions, isDemoSession } = useAuthStore();
+  const { locale } = useUIStore();
+  const isAr = locale === 'ar';
 
   const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>('');
   const [metrics, setMetrics] = useState<PembinaDashboardMetrics | null>(null);
@@ -71,8 +75,70 @@ export function PembinaDashboardView() {
     return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
+  const contractComplianceRatio =
+    metrics && metrics.totalEmployees > 0
+      ? Math.min(100, Math.round((metrics.activeContractsCount / metrics.totalEmployees) * 100))
+      : 100;
+
   return (
     <div className="space-y-6" data-testid="pembina-dashboard">
+      {/* Unified Dashboard Hero Banner with Prayer & Hijriyah Widget */}
+      <HeroHeader
+        portalKind="pembina"
+        roleTitleId="Pembina Yayasan Hub"
+        roleTitleAr="مركز مجلس الأمناء"
+        branchLabel={isAr ? 'مؤسسة التبيان (موحد)' : 'Konsolidasi Yayasan'}
+        profileCompleteness={contractComplianceRatio}
+        arcLabelId="Kepatuhan Kontrak"
+        arcLabelAr="الالتزام بالعقود"
+        customStatusPrimary={
+          isAr ? (
+            <>
+              إجمالي <strong className="font-semibold nx-tabular">{metrics?.totalEmployees ?? 0} موظف</strong>
+            </>
+          ) : (
+            <>
+              Total <strong className="font-semibold nx-tabular">{metrics?.totalEmployees ?? 0} pegawai</strong>
+            </>
+          )
+        }
+        customStatusSub={
+          isAr
+            ? `${metrics?.ikhwanCount ?? 0} بنين • ${metrics?.akhwatCount ?? 0} بنات • ${metrics?.pendingLeaveApprovals ?? 0} إجازات معلقة`
+            : `${metrics?.ikhwanCount ?? 0} Ikhwan • ${metrics?.akhwatCount ?? 0} Akhwat • ${metrics?.pendingLeaveApprovals ?? 0} cuti menunggu`
+        }
+        customQuickActions={[
+          {
+            id: 'employees',
+            path: '/employees',
+            labelId: 'Master Pegawai',
+            labelAr: 'بيانات الموظفين',
+            icon: Users,
+          },
+          {
+            id: 'leave',
+            path: '/leave',
+            labelId: 'Approval Cuti',
+            labelAr: 'اعتماد الإجازات',
+            icon: CalendarClock,
+          },
+          {
+            id: 'reports',
+            path: '/reports',
+            labelId: 'Pusat Laporan',
+            labelAr: 'مركز التقارير',
+            icon: FileBadge,
+          },
+          {
+            id: 'audit',
+            path: '/audit',
+            labelId: 'Audit Trail',
+            labelAr: 'سجل المراجعة',
+            icon: ShieldCheck,
+          },
+        ]}
+      />
+
       {/* Meta Header */}
       <DashboardMetaHeader
         lastUpdated={lastUpdated}

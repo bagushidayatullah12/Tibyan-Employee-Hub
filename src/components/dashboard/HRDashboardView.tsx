@@ -10,6 +10,8 @@ import {
 import { hrMetricService } from '../../modules/dashboard/services/hrMetricService';
 import type { HRDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { useUIStore } from '../../stores/useUIStore';
+import { HeroHeader } from '../layout/HeroHeader';
 import {
   DashboardSkeleton,
   DashboardErrorState,
@@ -22,6 +24,8 @@ import { Card } from '../ui';
 export function HRDashboardView() {
   const navigate = useNavigate();
   const { activeInstitution, institutions, isDemoSession } = useAuthStore();
+  const { locale } = useUIStore();
+  const isAr = locale === 'ar';
 
   const [metrics, setMetrics] = useState<HRDashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,9 +77,83 @@ export function HRDashboardView() {
     return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
+  const hrCompletenessRatio =
+    metrics && metrics.totalEmployees > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(
+              ((metrics.totalEmployees - metrics.incompleteDataCount) /
+                metrics.totalEmployees) *
+                100
+            )
+          )
+        )
+      : 100;
+
+  const hrHeroNode = (
+    <HeroHeader
+      portalKind="hr"
+      roleTitleId="Admin HR Hub"
+      roleTitleAr="مركز الموارد البشرية"
+      branchLabel={activeInstitution?.name}
+      profileCompleteness={hrCompletenessRatio}
+      arcLabelId="Kelengkapan SDM"
+      arcLabelAr="اكتمال بيانات الموظفين"
+      customStatusPrimary={
+        isAr ? (
+          <>
+            نشط <strong className="font-semibold nx-tabular">{metrics?.totalEmployees ?? 0} موظف</strong>
+          </>
+        ) : (
+          <>
+            Aktif <strong className="font-semibold nx-tabular">{metrics?.totalEmployees ?? 0} pegawai</strong>
+          </>
+        )
+      }
+      customStatusSub={
+        isAr
+          ? `${metrics?.pendingLeaveApprovals ?? 0} إجازات • ${metrics?.pendingDocumentVerifications ?? 0} وثائق بانتظار التحقق`
+          : `${metrics?.pendingLeaveApprovals ?? 0} cuti • ${metrics?.pendingDocumentVerifications ?? 0} dokumen menunggu verifikasi`
+      }
+      customQuickActions={[
+        {
+          id: 'employees',
+          path: '/employees',
+          labelId: 'Data Pegawai',
+          labelAr: 'بيانات الموظفين',
+          icon: Users,
+        },
+        {
+          id: 'leave',
+          path: '/leave',
+          labelId: 'Approval Cuti',
+          labelAr: 'اعتماد الإجازات',
+          icon: CalendarClock,
+        },
+        {
+          id: 'contracts',
+          path: '/contracts',
+          labelId: 'Kontrak & SK',
+          labelAr: 'العقود والقرارات',
+          icon: FileBadge,
+        },
+        {
+          id: 'documents',
+          path: '/documents',
+          labelId: 'Dokumen',
+          labelAr: 'الوثائق',
+          icon: FileCheck,
+        },
+      ]}
+    />
+  );
+
   if (!metrics || metrics.totalEmployees === 0) {
     return (
       <div className="space-y-4" data-testid="hr-dashboard">
+        {hrHeroNode}
         <DashboardMetaHeader
           lastUpdated={lastUpdated}
           isRealData={isRealData}
@@ -94,6 +172,8 @@ export function HRDashboardView() {
 
   return (
     <div className="space-y-6" data-testid="hr-dashboard">
+      {hrHeroNode}
+
       {/* Meta Header */}
       <DashboardMetaHeader
         lastUpdated={lastUpdated}

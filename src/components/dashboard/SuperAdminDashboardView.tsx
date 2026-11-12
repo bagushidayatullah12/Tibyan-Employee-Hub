@@ -15,6 +15,7 @@ import { superAdminMetricService } from '../../modules/dashboard/services/superA
 import type { SuperAdminDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
+import { HeroHeader } from '../layout/HeroHeader';
 import {
   DashboardSkeleton,
   DashboardErrorState,
@@ -70,8 +71,70 @@ export function SuperAdminDashboardView() {
     return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
+  const systemHealthScore =
+    metrics && metrics.totalDevicesCount > 0
+      ? Math.round((metrics.onlineDevicesCount / metrics.totalDevicesCount) * 100)
+      : 100;
+
   return (
     <div className="space-y-6 pb-6 sm:pb-8" data-testid="super-admin-dashboard">
+      {/* Unified Dashboard Hero Banner with Prayer & Hijriyah Widget */}
+      <HeroHeader
+        portalKind="super_admin"
+        roleTitleId="Super Admin Hub"
+        roleTitleAr="مركز مدير النظام"
+        branchLabel={isAr ? 'جميع الفروع' : 'Seluruh Cabang Yayasan'}
+        profileCompleteness={systemHealthScore}
+        arcLabelId="Kesiapan Sistem"
+        arcLabelAr="جاهزية النظام"
+        customStatusPrimary={
+          isAr ? (
+            <>
+              إجمالي <strong className="font-semibold nx-tabular">{metrics?.totalEmployees ?? 0} موظف</strong>
+            </>
+          ) : (
+            <>
+              Total <strong className="font-semibold nx-tabular">{metrics?.totalEmployees ?? 0} pegawai</strong>
+            </>
+          )
+        }
+        customStatusSub={
+          isAr
+            ? `${metrics?.onlineDevicesCount ?? 0}/${metrics?.totalDevicesCount ?? 0} أجهزة حضور متصلة • ${metrics?.totalInstitutions ?? 2} فروع`
+            : `${metrics?.onlineDevicesCount ?? 0}/${metrics?.totalDevicesCount ?? 0} mesin presensi online • ${metrics?.totalInstitutions ?? 2} cabang`
+        }
+        customQuickActions={[
+          {
+            id: 'users',
+            path: '/users',
+            labelId: 'Manajemen Akun',
+            labelAr: 'إدارة الحسابات',
+            icon: Lock,
+          },
+          {
+            id: 'employees',
+            path: '/employees',
+            labelId: 'Master Pegawai',
+            labelAr: 'بيانات الموظفين',
+            icon: Users,
+          },
+          {
+            id: 'attendance',
+            path: '/attendance',
+            labelId: 'Mesin Presensi',
+            labelAr: 'أجهزة الحضور',
+            icon: HardDrive,
+          },
+          {
+            id: 'audit',
+            path: '/audit',
+            labelId: 'Audit Trail',
+            labelAr: 'سجل المراجعة',
+            icon: Activity,
+          },
+        ]}
+      />
+
       {/* Meta Header */}
       <DashboardMetaHeader
         lastUpdated={lastUpdated}
@@ -83,7 +146,7 @@ export function SuperAdminDashboardView() {
       {/* Partial Errors Banner */}
       <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
 
-      {/* Executive Overview Summary Card (Calm Admin - NO .nx-hero gradient banner) */}
+      {/* Executive Overview Summary Card */}
       <div className="bg-[var(--nx-surface)] p-5 sm:p-6 rounded-[20px] border border-[var(--nx-hairline)] space-y-4">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5">
           <div className="flex items-start gap-4">

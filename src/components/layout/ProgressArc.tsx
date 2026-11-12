@@ -5,6 +5,7 @@ export interface ProgressArcProps {
   value: number;
   label: string;
   sublabel?: string;
+  centerValueText?: string;
   variant?: 'on-hero' | 'on-canvas';
   size?: number;
   strokeWidth?: number;
@@ -32,6 +33,7 @@ export function ProgressArc({
   value,
   label,
   sublabel,
+  centerValueText,
   variant = 'on-hero',
   size = 196,
   strokeWidth = 6,
@@ -123,19 +125,24 @@ export function ProgressArc({
       )}
 
       {/* Horizontal centered value & label (D7) */}
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pt-3 pointer-events-none">
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 pt-3 pointer-events-none">
         {sublabel && (
           <span
             className={cn(
-              'text-xs font-normal leading-tight mb-1 truncate max-w-[14ch]',
+              'text-[11px] font-normal leading-tight mb-1 truncate max-w-[20ch]',
               onHero ? 'text-[var(--nx-hero-text)]/85' : 'text-[var(--nx-text-2)]'
             )}
           >
             {sublabel}
           </span>
         )}
-        <span className="text-[30px] leading-[1.1] font-medium nx-tabular tracking-tight">
-          {roundedValue}%
+        <span
+          className={cn(
+            'leading-[1.15] font-medium nx-tabular tracking-tight',
+            centerValueText ? 'text-[22px] sm:text-[24px]' : 'text-[30px]'
+          )}
+        >
+          {centerValueText ?? `${roundedValue}%`}
         </span>
         <span
           className={cn(

@@ -1,8 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Banknote, Users, CalendarClock, FileText } from 'lucide-react';
 import { payrollMetricService } from '../../modules/dashboard/services/payrollMetricService';
 import type { PayrollDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { useUIStore } from '../../stores/useUIStore';
+import { HeroHeader } from '../layout/HeroHeader';
 import {
   DashboardSkeleton,
   DashboardErrorState,
@@ -14,6 +17,8 @@ import {
 export function PayrollDashboardView() {
   const navigate = useNavigate();
   const { activeInstitution, institutions, isDemoSession } = useAuthStore();
+  const { locale } = useUIStore();
+  const isAr = locale === 'ar';
 
   const [metrics, setMetrics] = useState<PayrollDashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -65,8 +70,70 @@ export function PayrollDashboardView() {
     return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
+  const payrollProgressRatio =
+    metrics && metrics.paychecksCount > 0
+      ? Math.min(100, Math.round((metrics.lockedPaychecksCount / metrics.paychecksCount) * 100))
+      : 100;
+
   return (
     <div className="space-y-6" data-testid="payroll-dashboard">
+      {/* Unified Dashboard Hero Banner with Prayer & Hijriyah Widget */}
+      <HeroHeader
+        portalKind="payroll"
+        roleTitleId="Admin Payroll Hub"
+        roleTitleAr="مركز كشف الرواتب"
+        branchLabel={activeInstitution?.name}
+        profileCompleteness={payrollProgressRatio}
+        arcLabelId="Finalisasi Slip"
+        arcLabelAr="اعتماد القسائم"
+        customStatusPrimary={
+          isAr ? (
+            <>
+              قسائم <strong className="font-semibold nx-tabular">{metrics?.paychecksCount ?? 0} راتب</strong>
+            </>
+          ) : (
+            <>
+              Terbit <strong className="font-semibold nx-tabular">{metrics?.paychecksCount ?? 0} slip gaji</strong>
+            </>
+          )
+        }
+        customStatusSub={
+          isAr
+            ? `الفترة: ${metrics?.activePeriodName || 'غير محددة'} • ${metrics?.lockedPaychecksCount ?? 0} مقفلة`
+            : `Periode: ${metrics?.activePeriodName || 'Belum Aktif'} • ${metrics?.lockedPaychecksCount ?? 0} terkunci`
+        }
+        customQuickActions={[
+          {
+            id: 'payroll',
+            path: '/payroll',
+            labelId: 'Periode Payroll',
+            labelAr: 'فترات الرواتب',
+            icon: Banknote,
+          },
+          {
+            id: 'employees',
+            path: '/employees',
+            labelId: 'Data Pegawai',
+            labelAr: 'بيانات الموظفين',
+            icon: Users,
+          },
+          {
+            id: 'attendance',
+            path: '/attendance',
+            labelId: 'Rekap Presensi',
+            labelAr: 'سجل الحضور',
+            icon: CalendarClock,
+          },
+          {
+            id: 'reports',
+            path: '/reports',
+            labelId: 'Laporan Gaji',
+            labelAr: 'تقارير الرواتب',
+            icon: FileText,
+          },
+        ]}
+      />
+
       {/* Meta Header */}
       <DashboardMetaHeader
         lastUpdated={lastUpdated}
