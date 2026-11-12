@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronLeft, Volume2, VolumeX, Waves, X } from 'lucide-react';
 import {
   getHijriDateInfo,

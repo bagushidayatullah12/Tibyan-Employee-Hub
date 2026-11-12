@@ -7,10 +7,13 @@ import {
   CheckCircle2,
   Fingerprint,
   ArrowRight,
+  BookOpen,
 } from 'lucide-react';
 import { unitMetricService } from '../../modules/dashboard/services/unitMetricService';
 import type { UnitDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { useUIStore } from '../../stores/useUIStore';
+import { HeroHeader } from '../layout/HeroHeader';
 import {
   DashboardSkeleton,
   DashboardErrorState,
@@ -22,6 +25,8 @@ import {
 export function UnitLeaderDashboardView() {
   const navigate = useNavigate();
   const { profile, activeInstitution, isDemoSession } = useAuthStore();
+  const { locale } = useUIStore();
+  const isAr = locale === 'ar';
 
   const [metrics, setMetrics] = useState<UnitDashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,8 +74,67 @@ export function UnitLeaderDashboardView() {
     return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
+  const unitAttendanceScore = Math.round(metrics?.attendanceRateToday ?? 95);
+
   return (
     <div className="space-y-6" data-testid="unit-dashboard">
+      {/* Unified Dashboard Hero Banner with Prayer & Hijriyah Widget */}
+      <HeroHeader
+        portalKind="unit"
+        roleTitleId="Kepala Unit Hub"
+        roleTitleAr="مركز رئيس الوحدة"
+        branchLabel={metrics?.unitName || activeInstitution?.name}
+        profileCompleteness={unitAttendanceScore}
+        arcLabelId="Kehadiran Unit"
+        arcLabelAr="حضور الوحدة"
+        customStatusPrimary={
+          isAr ? (
+            <>
+              وحدة <strong className="font-semibold nx-tabular">{metrics?.unitMembersCount ?? 0} عضو</strong>
+            </>
+          ) : (
+            <>
+              Unit <strong className="font-semibold nx-tabular">{metrics?.unitMembersCount ?? 0} anggota</strong>
+            </>
+          )
+        }
+        customStatusSub={
+          isAr
+            ? `${metrics?.presentTodayCount ?? 0} حاضر اليوم • ${metrics?.pendingUnitApprovals ?? 0} بانتظار الاعتماد`
+            : `${metrics?.presentTodayCount ?? 0} hadir hari ini • ${metrics?.pendingUnitApprovals ?? 0} menunggu approval`
+        }
+        customQuickActions={[
+          {
+            id: 'leave',
+            path: '/leave',
+            labelId: 'Approval Cuti',
+            labelAr: 'اعتماد الإجازات',
+            icon: CalendarClock,
+          },
+          {
+            id: 'permissions',
+            path: '/permissions',
+            labelId: 'Approval Izin',
+            labelAr: 'اعتماد الاستئذان',
+            icon: Clock,
+          },
+          {
+            id: 'attendance',
+            path: '/attendance',
+            labelId: 'Presensi Unit',
+            labelAr: 'حضور الوحدة',
+            icon: Fingerprint,
+          },
+          {
+            id: 'sop',
+            path: '/sop',
+            labelId: 'SOP Kerja',
+            labelAr: 'إجراءات العمل',
+            icon: BookOpen,
+          },
+        ]}
+      />
+
       {/* Meta Header */}
       <DashboardMetaHeader
         lastUpdated={lastUpdated}

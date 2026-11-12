@@ -15,6 +15,12 @@ import { NotificationBell } from '@/components/layout/NotificationBell';
 import { RoleSwitcher } from '@/components/layout/RoleSwitcher';
 import { PortalJumperBanner } from '@/components/layout/PortalJumperBanner';
 import { syncStatusBarForSurface, syncStatusBarWithTheme } from '@/utils/statusBar';
+import {
+  getDailyPrayerSchedule,
+  getHijriDateInfo,
+  getNextPrayerStatus,
+  getTibyanQiblaInfo,
+} from '@/utils/prayerTimes';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { DEMO_INSTITUTIONS, DEMO_USERS } from '@/modules/auth/demoUsers';
@@ -627,6 +633,8 @@ describe('Fase 3 — Nusuk Shell, Navigation & Collapsible HeroHeader', () => {
       const targetFiles = [
         'src/components/layout/HeroHeader.tsx',
         'src/components/layout/ProgressArc.tsx',
+        'src/components/layout/PrayerScheduleModal.tsx',
+        'src/utils/prayerTimes.ts',
         'src/components/layout/NavGeoIcon.tsx',
         'src/components/layout/EmployeeHeroContext.tsx',
         'src/components/layout/EmployeeShell.tsx',
@@ -652,6 +660,98 @@ describe('Fase 3 — Nusuk Shell, Navigation & Collapsible HeroHeader', () => {
         expect(codeWithoutComments, `${relPath} must not use backdrop-blur`).not.toContain('backdrop-blur');
         expect(codeWithoutComments, `${relPath} must not contain Nusuk brand string`).not.toMatch(/nusuk/i);
       }
+    });
+  });
+
+  describe('5. Prayer Schedule, Hijriyah Date & Qibla Compass Integration (Screenshot 3 & 4)', () => {
+    it('computes 6 daily prayers + 3 sunnah times, next prayer countdown, Hijriyah date, and Qibla metadata deterministically', () => {
+      // Morning reference: 2026-11-12 at 08:30 WIB -> next prayer is Dzuhur
+      const refMorning = new Date(2026, 10, 12, 8, 30, 0);
+      const schedule = getDailyPrayerSchedule(refMorning);
+      expect(schedule.mainPrayers).toHaveLength(6);
+      expect(schedule.sunnahPrayers).toHaveLength(3);
+      expect(schedule.mainPrayers.map((p) => p.id)).toEqual([
+        'subuh',
+        'syuruq',
+        'dzuhur',
+        'ashar',
+        'maghrib',
+        'isya',
+      ]);
+
+      const nextStatus = getNextPrayerStatus(refMorning);
+      expect(nextStatus.nextPrayer.id).toBe('dzuhur');
+      expect(nextStatus.previousPrayer.id).toBe('syuruq');
+      expect(nextStatus.remainingTextId).toMatch(/Tersisa \d+ jam \d+ menit/);
+      expect(nextStatus.progressPercent).toBeGreaterThanOrEqual(12);
+      expect(nextStatus.progressPercent).toBeLessThanOrEqual(95);
+
+      // Late night reference: 2026-11-12 at 22:15 WIB -> after Isya, next is Subuh
+      const refNight = new Date(2026, 10, 12, 22, 15, 0);
+      const nightStatus = getNextPrayerStatus(refNight);
+      expect(nightStatus.nextPrayer.id).toBe('subuh');
+      expect(nightStatus.previousPrayer.id).toBe('isya');
+
+      // Hijri date conversion
+      const hijri = getHijriDateInfo(refMorning);
+      expect(hijri.year).toBe(1448);
+      expect(hijri.formattedId).toContain('1448 H');
+      expect(hijri.formattedGregorianId).toBe('12 November 2026');
+
+      // Qibla metadata
+      const qibla = getTibyanQiblaInfo();
+      expect(qibla.bearingDegrees).toBe(293);
+      expect(qibla.distanceLabelId).toContain('6.666 km');
+    });
+
+    it('renders Hijriyah badge, Prayer widget, switches to Prayer Arc mode (Screenshot 4), and opens Qibla & Prayer Schedule Modal (Screenshot 3)', () => {
+      const refDate = new Date(2026, 10, 12, 8, 30, 0);
+
+      render(
+        <MemoryRouter>
+          <HeroHeader
+            variant="mobile"
+            referenceDate={refDate}
+            metrics={{
+              remainingLeaveBalance: 9,
+              pendingLeavesCount: 1,
+              profileCompletenessScore: 82,
+            }}
+          />
+        </MemoryRouter>
+      );
+
+      // Hijri badge and Prayer widget are visible on HeroHeader
+      expect(screen.getByTestId('hero-hijri-badge')).toHaveTextContent('1448 H');
+      const prayerWidget = screen.getByTestId('hero-prayer-widget');
+      expect(prayerWidget).toHaveTextContent('Dzuhur');
+      expect(prayerWidget).toHaveTextContent('Tersisa');
+
+      // Expand hero and switch arc mode to Prayer (Screenshot 4)
+      fireEvent.click(screen.getByTestId('hero-expand-handle'));
+      const prayerArcBtn = screen.getByTestId('hero-arc-mode-prayer');
+      fireEvent.click(prayerArcBtn);
+
+      expect(screen.getByRole('img', { name: /Dzuhur/i })).toBeInTheDocument();
+
+      // Open PrayerScheduleModal (Screenshot 3)
+      fireEvent.click(screen.getByTestId('hero-open-prayer-modal-btn'));
+      const modal = screen.getByTestId('prayer-schedule-modal');
+      expect(modal).toBeInTheDocument();
+      expect(screen.getByTestId('qibla-compass-gauge')).toBeInTheDocument();
+      expect(screen.getByTestId('active-prayer-pill')).toHaveTextContent('Dzuhur');
+      expect(screen.getByTestId('active-prayer-pill')).toHaveTextContent('Berikutnya');
+
+      // Expand Additional Sunnah Times
+      const toggleSunnah = screen.getByTestId('toggle-sunnah-times');
+      fireEvent.click(toggleSunnah);
+      expect(screen.getByTestId('sunnah-times-panel')).toHaveTextContent('Qiyamul Lail');
+      expect(screen.getByTestId('sunnah-times-panel')).toHaveTextContent('Imsak');
+      expect(screen.getByTestId('sunnah-times-panel')).toHaveTextContent('Dhuha');
+
+      // Close modal
+      fireEvent.click(screen.getByTestId('close-prayer-modal-btn'));
+      expect(screen.queryByTestId('prayer-schedule-modal')).not.toBeInTheDocument();
     });
   });
 });

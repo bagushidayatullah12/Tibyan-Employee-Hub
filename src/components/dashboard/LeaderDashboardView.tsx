@@ -7,11 +7,14 @@ import {
   FileBadge,
   Award,
   Building,
+  Target,
 } from 'lucide-react';
 import { leaderMetricService } from '../../modules/dashboard/services/leaderMetricService';
 import type { LeaderDashboardMetrics, BranchLeaderDashboardMetrics } from '../../types/dashboard';
 import type { RoleCode } from '../../types/auth';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { useUIStore } from '../../stores/useUIStore';
+import { HeroHeader } from '../layout/HeroHeader';
 import {
   DashboardSkeleton,
   DashboardErrorState,
@@ -27,6 +30,8 @@ export interface LeaderDashboardViewProps {
 export function LeaderDashboardView({ roleOverride }: LeaderDashboardViewProps = {}) {
   const navigate = useNavigate();
   const { profile, roles, activeInstitution, isDemoSession } = useAuthStore();
+  const { locale } = useUIStore();
+  const isAr = locale === 'ar';
 
   const isBranchLeader = roleOverride
     ? roleOverride === 'pimpinan_pesantren'
@@ -94,8 +99,73 @@ export function LeaderDashboardView({ roleOverride }: LeaderDashboardViewProps =
     return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
+  const teamMembersCount = isBranchLeader
+    ? branchMetrics?.branchEmployeesCount ?? leaderMetrics?.subordinatesCount ?? 0
+    : leaderMetrics?.subordinatesCount ?? 0;
+  const pendingApprovalTotal = isBranchLeader
+    ? (branchMetrics?.pendingBranchApprovals ?? 0) + (leaderMetrics?.pendingTeamApprovals ?? 0)
+    : leaderMetrics?.pendingTeamApprovals ?? 0;
+  const attendanceScore = Math.round(branchMetrics?.attendanceRateToday ?? 96);
+
   return (
     <div className="space-y-6" data-testid="leader-dashboard">
+      {/* Unified Dashboard Hero Banner with Prayer & Hijriyah Widget */}
+      <HeroHeader
+        portalKind="leader"
+        roleTitleId={isBranchLeader ? 'Pimpinan Pesantren Hub' : 'Kepala Divisi Hub'}
+        roleTitleAr={isBranchLeader ? 'مركز قيادة المعهد' : 'مركز رئيس القسم'}
+        branchLabel={activeInstitution?.name}
+        profileCompleteness={attendanceScore}
+        arcLabelId="Kehadiran Tim"
+        arcLabelAr="حضور الفريق"
+        customStatusPrimary={
+          isAr ? (
+            <>
+              فريق <strong className="font-semibold nx-tabular">{teamMembersCount} عضو</strong>
+            </>
+          ) : (
+            <>
+              Tim <strong className="font-semibold nx-tabular">{teamMembersCount} anggota</strong>
+            </>
+          )
+        }
+        customStatusSub={
+          isAr
+            ? `${pendingApprovalTotal} طلبات بانتظار الاعتماد • ${leaderMetrics?.onLeaveTodayCount ?? 0} في إجازة اليوم`
+            : `${pendingApprovalTotal} menunggu approval • ${leaderMetrics?.onLeaveTodayCount ?? 0} cuti hari ini`
+        }
+        customQuickActions={[
+          {
+            id: 'leave',
+            path: '/leave',
+            labelId: 'Approval Cuti',
+            labelAr: 'اعتماد الإجازات',
+            icon: CalendarClock,
+          },
+          {
+            id: 'permissions',
+            path: '/permissions',
+            labelId: 'Approval Izin',
+            labelAr: 'اعتماد الاستئذان',
+            icon: Clock,
+          },
+          {
+            id: 'kpi',
+            path: '/kpi',
+            labelId: 'Penilaian KPI',
+            labelAr: 'تقييم مؤشرات الأداء',
+            icon: Target,
+          },
+          {
+            id: 'performance',
+            path: '/performance',
+            labelId: 'Evaluasi Kinerja',
+            labelAr: 'تقييم الأداء',
+            icon: Award,
+          },
+        ]}
+      />
+
       {/* Meta Header */}
       <DashboardMetaHeader
         lastUpdated={lastUpdated}

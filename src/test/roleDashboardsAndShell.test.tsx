@@ -483,6 +483,84 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
       expect(screen.getByText('Dashboard')).toBeInTheDocument();
     });
   });
+
+  describe('5. Unified Dashboard HeroHeader Across All Role Portals', () => {
+    it('renders HeroHeader with Prayer & Hijriyah widget on super_admin, pembina, hr, payroll, leader, unit, and recruiter portals', async () => {
+      const portals: Array<{
+        roleCode: RoleCode;
+        dashboardTestId: string;
+        expectedPortalKind: string;
+      }> = [
+        {
+          roleCode: 'super_admin',
+          dashboardTestId: 'super-admin-dashboard',
+          expectedPortalKind: 'super_admin',
+        },
+        {
+          roleCode: 'pembina_yayasan',
+          dashboardTestId: 'pembina-dashboard',
+          expectedPortalKind: 'pembina',
+        },
+        {
+          roleCode: 'admin_hr',
+          dashboardTestId: 'hr-dashboard',
+          expectedPortalKind: 'hr',
+        },
+        {
+          roleCode: 'admin_payroll',
+          dashboardTestId: 'payroll-dashboard',
+          expectedPortalKind: 'payroll',
+        },
+        {
+          roleCode: 'kepala_divisi',
+          dashboardTestId: 'leader-dashboard',
+          expectedPortalKind: 'leader',
+        },
+        {
+          roleCode: 'kepala_unit',
+          dashboardTestId: 'unit-dashboard',
+          expectedPortalKind: 'unit',
+        },
+        {
+          roleCode: 'recruiter',
+          dashboardTestId: 'recruiter-dashboard',
+          expectedPortalKind: 'recruiter',
+        },
+      ];
+
+      for (const { roleCode, dashboardTestId, expectedPortalKind } of portals) {
+        const demo = getDemoUser(roleCode);
+        useAuthStore.setState({
+          profile: demo.profile,
+          roles: demo.roles,
+          assignedRoles: demo.roles,
+          activeRoleCode: demo.roleCode,
+          primaryDashboard: getPrimaryDashboard(demo.roles, demo.profile),
+          shellKind: 'admin',
+          activeInstitution: demo.targetInstitution || DEMO_INSTITUTIONS[0],
+          institutions: DEMO_INSTITUTIONS,
+        });
+
+        render(
+          <MemoryRouter>
+            <AdminDashboardPage />
+          </MemoryRouter>
+        );
+
+        const dashEl = await screen.findByTestId(dashboardTestId);
+        expect(dashEl).toBeInTheDocument();
+
+        const hero = screen.getByTestId('employee-hero-header');
+        expect(hero).toBeInTheDocument();
+        expect(hero).toHaveAttribute('data-portal-kind', expectedPortalKind);
+        expect(screen.getByTestId('hero-hijri-badge')).toBeInTheDocument();
+        expect(screen.getByTestId('hero-prayer-widget')).toBeInTheDocument();
+        expect(screen.getByTestId('hero-quick-actions')).toBeInTheDocument();
+
+        cleanup();
+      }
+    });
+  });
 });
 
 

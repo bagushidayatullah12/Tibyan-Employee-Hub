@@ -8,11 +8,13 @@ import {
   ExternalLink,
   ArrowRight,
   TrendingUp,
+  Megaphone,
 } from 'lucide-react';
 import { recruiterMetricService } from '../../modules/dashboard/services/recruiterMetricService';
 import type { RecruiterDashboardMetrics } from '../../types/dashboard';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
+import { HeroHeader } from '../layout/HeroHeader';
 import {
   DashboardSkeleton,
   DashboardErrorState,
@@ -72,8 +74,77 @@ export function RecruiterDashboardView() {
     return <DashboardErrorState message={errorMsg} onRetry={loadData} />;
   }
 
+  const recruitmentProgressScore =
+    metrics && metrics.totalApplicationsCount > 0
+      ? Math.min(
+          100,
+          Math.round(
+            ((metrics.totalApplicationsCount - metrics.pendingScreeningCount) /
+              metrics.totalApplicationsCount) *
+              100
+          )
+        )
+      : 100;
+
   return (
     <div className="space-y-6" data-testid="recruiter-dashboard">
+      {/* Unified Dashboard Hero Banner with Prayer & Hijriyah Widget */}
+      <HeroHeader
+        portalKind="recruiter"
+        roleTitleId="Rekruter Hub"
+        roleTitleAr="مركز التوظيف"
+        branchLabel={activeInstitution?.name}
+        profileCompleteness={recruitmentProgressScore}
+        arcLabelId="Progres Screening"
+        arcLabelAr="تقدم الفرز"
+        customStatusPrimary={
+          isAr ? (
+            <>
+              وظائف <strong className="font-semibold nx-tabular">{metrics?.activeJobsCount ?? 0} شاغر نشط</strong>
+            </>
+          ) : (
+            <>
+              Aktif <strong className="font-semibold nx-tabular">{metrics?.activeJobsCount ?? 0} lowongan</strong>
+            </>
+          )
+        }
+        customStatusSub={
+          isAr
+            ? `${metrics?.totalApplicationsCount ?? 0} متقدم • ${metrics?.pendingScreeningCount ?? 0} بانتظار الفرز`
+            : `${metrics?.totalApplicationsCount ?? 0} pelamar • ${metrics?.pendingScreeningCount ?? 0} perlu screening`
+        }
+        customQuickActions={[
+          {
+            id: 'recruitment',
+            path: '/recruitment',
+            labelId: 'Pipeline Pelamar',
+            labelAr: 'مسار المتقدمين',
+            icon: UserPlus,
+          },
+          {
+            id: 'careers',
+            path: '/careers',
+            labelId: 'Portal Karir',
+            labelAr: 'بوابة الوظائف',
+            icon: Briefcase,
+          },
+          {
+            id: 'employees',
+            path: '/employees',
+            labelId: 'Data Pegawai',
+            labelAr: 'بيانات الموظفين',
+            icon: Users,
+          },
+          {
+            id: 'announcements',
+            path: '/announcements',
+            labelId: 'Pengumuman',
+            labelAr: 'الإعلانات',
+            icon: Megaphone,
+          },
+        ]}
+      />
+
       {/* Meta Header */}
       <DashboardMetaHeader
         lastUpdated={lastUpdated}
