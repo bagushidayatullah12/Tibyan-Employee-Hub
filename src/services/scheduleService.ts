@@ -1,7 +1,7 @@
 // src/services/scheduleService.ts
 // Service layer for work schedules, shifts, assignments, overrides with audit, and daily/monthly reports
 
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
   ShiftType,
   ScheduleAssignment,
@@ -17,12 +17,10 @@ import {
   aggregateMonthlyAttendance,
 } from '@/utils/workScheduleEngine';
 
-const useLiveSupabase = Boolean(
+const useLiveSupabase = () =>
   typeof import.meta !== 'undefined' &&
-  import.meta.env?.VITE_SUPABASE_URL &&
-  !import.meta.env.VITE_SUPABASE_URL.includes('localhost') &&
-  import.meta.env.MODE !== 'test'
-);
+  import.meta.env?.MODE !== 'test' &&
+  isSupabaseConfigured();
 
 // Synthetic employees for reporting & simulation
 const SEED_EMPLOYEES = [
@@ -186,7 +184,7 @@ export const scheduleService = {
    * Get all active shift types
    */
   async getShiftTypes(institutionId?: string): Promise<ShiftType[]> {
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         let query = supabase.from('shift_types').select('*').eq('active', true).order('name');
         if (institutionId) {
@@ -208,7 +206,7 @@ export const scheduleService = {
    * Get schedule assignments
    */
   async getScheduleAssignments(institutionId?: string): Promise<ScheduleAssignment[]> {
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         let query = supabase.from('schedule_assignments').select('*, shift_types(*)').eq('active', true);
         if (institutionId) {
@@ -289,7 +287,7 @@ export const scheduleService = {
     MOCK_OVERRIDES.push(override);
 
     // Record immutable audit log
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         await supabase.from('audit_logs').insert({
           actor_id: payload.approved_by,

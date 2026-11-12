@@ -13,6 +13,7 @@ import type { EmployeeDocument } from '../../types/document';
 import { documentService } from '../../modules/documents/documentService';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface DocumentVerificationModalProps {
   isOpen: boolean;
@@ -91,56 +92,62 @@ export function DocumentVerificationModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-surface dark:bg-surface-dark border border-gray-200 dark:border-surface-darkElevated rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-5">
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center sm:p-4 bg-black/45 overflow-y-auto"
+      >
+      <div className="w-full max-w-lg rounded-t-[28px] sm:rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] p-6 space-y-5 overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-surface-darkElevated">
+        <div className="flex items-center justify-between pb-3.5 border-b border-[var(--nx-hairline)]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+            <div className="w-10 h-10 rounded-2xl bg-[var(--nx-brand-soft)] border border-[var(--nx-hairline)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-appText dark:text-appText-dark">
+              <h2 className="text-base font-bold text-[var(--nx-text)]">
                 {isAr ? 'التحقق من صحة الوثيقة' : 'Verifikasi Dokumen Pegawai'}
               </h2>
-              <p className="text-xs text-appText-muted dark:text-appText-darkMuted">
+              <p className="text-xs text-[var(--nx-text-2)] nx-tabular">
                 {document.category_code.toUpperCase()} • ID: {document.id.slice(0, 8)}...
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-appText-muted hover:bg-gray-100 dark:hover:bg-surface-darkElevated transition-colors"
+            className="w-8 h-8 rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] inline-flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Tutup"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-feedback-danger/10 border border-feedback-danger/20 text-feedback-danger flex items-start gap-2.5 text-xs">
+          <div className="p-3 rounded-2xl bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline-strong)] text-[var(--nx-danger)] flex items-start gap-2.5 text-xs">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {/* Document summary info */}
-        <div className="p-4 rounded-xl bg-gray-50/70 dark:bg-surface-darkElevated/40 border border-gray-100 dark:border-surface-darkElevated space-y-3">
-          <div className="flex items-start justify-between">
+        <div className="p-4 rounded-[20px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-3">
+          <div className="flex items-start justify-between gap-2">
             <div className="space-y-1">
-              <span className="text-[10px] font-bold text-primary uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-[var(--nx-brand)] uppercase tracking-wider">
                 {document.category_code}
               </span>
-              <h3 className="text-sm font-bold text-appText dark:text-appText-dark">
+              <h3 className="text-sm font-bold text-[var(--nx-text)]">
                 {document.title}
               </h3>
             </div>
             <button
               onClick={handleOpenSignedPreview}
               disabled={isOpeningUrl}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-xs font-semibold"
+              className="rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
             >
               {isOpeningUrl ? (
-                <span className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                <span className="w-3.5 h-3.5 border-2 border-[var(--nx-brand)] border-t-transparent rounded-full animate-spin" />
               ) : (
                 <ExternalLink className="w-3.5 h-3.5" />
               )}
@@ -148,20 +155,20 @@ export function DocumentVerificationModal({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 text-xs text-appText-muted dark:text-appText-darkMuted pt-2 border-t border-gray-200/40 dark:border-surface-darkElevated">
+          <div className="grid grid-cols-2 gap-2 text-xs text-[var(--nx-text-2)] pt-2 border-t border-[var(--nx-hairline)]">
             <div className="flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-primary" />
+              <FileText className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />
               <span className="truncate">{document.file_name}</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-primary" />
+              <User className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />
               <span>{document.employee?.full_name || 'Pegawai Terkait'}</span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-primary" />
+            <div className="flex items-center gap-1.5 nx-tabular">
+              <Calendar className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />
               <span>Diunggah: {new Date(document.created_at).toLocaleDateString('id-ID')}</span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 nx-tabular">
               <span className="text-[10px] font-bold">Ukuran:</span>
               <span>{(document.size_bytes / (1024 * 1024)).toFixed(2)} MB</span>
             </div>
@@ -170,24 +177,24 @@ export function DocumentVerificationModal({
 
         {mode === 'reject' ? (
           <div className="space-y-3">
-            <label className="text-xs font-semibold text-appText dark:text-appText-dark flex items-center gap-1.5">
-              <XCircle className="w-4 h-4 text-feedback-danger" />
+            <label className="text-xs font-semibold text-[var(--nx-text)] flex items-center gap-1.5">
+              <XCircle className="w-4 h-4 text-[var(--nx-danger)]" />
               <span>{isAr ? 'سبب الرفض' : 'Alasan Penolakan Dokumen'}</span>
-              <span className="text-feedback-danger">*</span>
+              <span className="text-[var(--nx-danger)]">*</span>
             </label>
             <textarea
               rows={3}
               value={rejectionReason}
               onChange={(e) => setRejectionReason(e.target.value)}
               placeholder="Jelaskan alasan penolakan agar pegawai dapat mengunggah berkas perbaikan (misal: tulisan buram, masa berlaku habis, dokumen tidak lengkap)..."
-              className="w-full px-3 py-2 text-xs rounded-xl bg-surface dark:bg-surface-dark border border-feedback-danger/30 text-appText dark:text-appText-dark focus:outline-none focus:ring-2 focus:ring-feedback-danger"
+              className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
               required
             />
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setMode('view')}
-                className="px-3 py-1.5 rounded-xl text-xs font-medium text-appText-muted hover:bg-gray-100 dark:hover:bg-surface-darkElevated transition-colors"
+                className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer"
               >
                 {isAr ? 'رجوع' : 'Kembali'}
               </button>
@@ -195,19 +202,19 @@ export function DocumentVerificationModal({
                 type="button"
                 onClick={handleReject}
                 disabled={isProcessing || !rejectionReason.trim()}
-                className="px-4 py-1.5 rounded-xl bg-feedback-danger text-white text-xs font-semibold hover:bg-feedback-danger/90 transition-colors disabled:opacity-50"
+                className="rounded-full bg-[var(--nx-danger-bg)] hover:opacity-90 border border-[var(--nx-hairline-strong)] text-[var(--nx-danger)] px-4 py-1.5 text-xs font-semibold disabled:opacity-50 transition-opacity cursor-pointer"
               >
                 {isProcessing ? 'Memproses...' : 'Konfirmasi Penolakan'}
               </button>
             </div>
           </div>
         ) : (
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-gray-100 dark:border-surface-darkElevated">
+          <div className="flex items-center justify-end gap-2.5 pt-3.5 border-t border-[var(--nx-hairline)]">
             <button
               type="button"
               onClick={() => setMode('reject')}
               disabled={isProcessing}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-feedback-danger/30 text-feedback-danger hover:bg-feedback-danger/10 transition-colors flex items-center gap-1.5"
+              className="rounded-full bg-[var(--nx-danger-bg)] hover:opacity-90 border border-[var(--nx-hairline)] text-[var(--nx-danger)] px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 transition-opacity cursor-pointer"
             >
               <XCircle className="w-4 h-4" />
               <span>{isAr ? 'رفض' : 'Tolak Dokumen'}</span>
@@ -216,7 +223,7 @@ export function DocumentVerificationModal({
               type="button"
               onClick={handleVerify}
               disabled={isProcessing}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-feedback-success text-white hover:bg-feedback-success/90 transition-colors flex items-center gap-1.5 shadow-md shadow-feedback-success/20"
+              className="rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 px-4 py-2 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition-opacity cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>{isProcessing ? 'Menyimpan...' : 'Verifikasi (Setujui)'}</span>
@@ -225,5 +232,6 @@ export function DocumentVerificationModal({
         )}
       </div>
     </div>
+    </ModalPortal>
   );
 }

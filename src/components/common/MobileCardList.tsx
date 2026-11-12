@@ -1,0 +1,32 @@
+import type { ReactNode } from 'react';
+import { cn } from '../../utils/cn';
+
+export interface MobileCardListProps<T> {
+  items: T[];
+  renderItem: (item: T, index: number) => ReactNode;
+  emptyState?: ReactNode;
+  className?: string;
+  getKey?: (item: T, index: number) => string | number;
+}
+
+export function MobileCardList<T>({
+  items,
+  renderItem,
+  emptyState,
+  className,
+  getKey = (_, index) => index,
+}: MobileCardListProps<T>) {
+  if (items.length === 0 && emptyState) {
+    return <div className={cn('w-full', className)}>{emptyState}</div>;
+  }
+
+  return (
+    <div className={cn('flex flex-col gap-3 w-full', className)}>
+      {items.map((item, idx) => (
+        <div key={getKey(item, idx)} className="w-full">
+          {renderItem(item, idx)}
+        </div>
+      ))}
+    </div>
+  );
+}

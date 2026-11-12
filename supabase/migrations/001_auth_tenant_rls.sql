@@ -204,11 +204,15 @@ CREATE OR REPLACE FUNCTION public.check_privilege_escalation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public
 AS $$
 BEGIN
     -- Only super_admin or postgres internal migration/seed can alter role assignments
     IF auth.uid() IS NOT NULL AND NOT public.is_super_admin() THEN
         RAISE EXCEPTION 'FORBIDDEN_SCOPE: Hanya Super Admin yang berhak mengubah penugasan role.';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
     END IF;
     RETURN NEW;
 END;
@@ -254,6 +258,8 @@ CREATE TRIGGER trg_audit_role_assignments
 CREATE OR REPLACE FUNCTION public.prevent_audit_log_tampering()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
 AS $$
 BEGIN
     RAISE EXCEPTION 'AUDIT_LOG_IMMUTABLE: Log audit tidak boleh diubah atau dihapus.';

@@ -1,8 +1,9 @@
-import { supabase } from '../../../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
 import type { PayrollDashboardMetrics } from '../../../types/dashboard';
 import {
   executeDbQuery,
   executeCountQuery,
+  createSuccessEnvelope,
   type DashboardEnvelope,
 } from '../dashboardResult';
 
@@ -11,12 +12,30 @@ export const payrollMetricService = {
     institutionId: string,
     isDemoSession = false
   ): Promise<DashboardEnvelope<PayrollDashboardMetrics>> {
-    const partialErrors: Record<string, string> = {};
-    const lastUpdated = new Date().toISOString();
-
     if (!institutionId) {
       throw new Error('Institusi belum dipilih untuk metrik Admin Payroll.');
     }
+
+    if (isDemoSession || !isSupabaseConfigured()) {
+      return createSuccessEnvelope(
+        {
+          activePeriodName: 'Belum Ada Periode',
+          activePeriodCode: '-',
+          periodStatus: 'none',
+          totalGross: 0,
+          totalDeductions: 0,
+          totalNet: 0,
+          paychecksCount: 0,
+          lockedPaychecksCount: 0,
+          reissuedPaychecksCount: 0,
+          stagedImportsCount: 0,
+        },
+        false
+      );
+    }
+
+    const partialErrors: Record<string, string> = {};
+    const lastUpdated = new Date().toISOString();
 
     // 1. Fetch Latest Payroll Period for this institution
     let activePeriodName = 'Belum Ada Periode';
@@ -66,20 +85,23 @@ export const payrollMetricService = {
         const paychecks = (await executeDbQuery(
           supabase
             .from('paychecks')
-            .select('id, gross_amount, deductions_amount, take_home_pay, status')
+            .select('id, gross, deductions, net, status')
             .eq('period_id', activePeriodId),
           'paychecks'
         )) as Array<{
-          gross_amount: number;
-          deductions_amount: number;
-          take_home_pay: number;
+          gross?: number;
+          deductions?: number;
+          net?: number;
+          gross_amount?: number;
+          deductions_amount?: number;
+          take_home_pay?: number;
           status: string;
         }>;
 
         paychecksCount = paychecks.length;
-        totalGross = paychecks.reduce((sum, p) => sum + Number(p.gross_amount || 0), 0);
-        totalDeductions = paychecks.reduce((sum, p) => sum + Number(p.deductions_amount || 0), 0);
-        totalNet = paychecks.reduce((sum, p) => sum + Number(p.take_home_pay || 0), 0);
+        totalGross = paychecks.reduce((sum, p) => sum + Number(p.gross ?? p.gross_amount ?? 0), 0);
+        totalDeductions = paychecks.reduce((sum, p) => sum + Number(p.deductions ?? p.deductions_amount ?? 0), 0);
+        totalNet = paychecks.reduce((sum, p) => sum + Number(p.net ?? p.take_home_pay ?? 0), 0);
 
         lockedCount = paychecks.filter((p) => p.status === 'locked').length;
         reissuedCount = paychecks.filter((p) => p.status === 'reissued').length;

@@ -174,15 +174,14 @@ describe('useAuthStore (Tahap 2: Session & Auth Flow)', () => {
     });
   });
 
-  describe('10 Demo Role Fixtures (DEMO_USERS)', () => {
-    it('memastikan semua 10 role memiliki demo fixture yang lengkap dan valid', () => {
+  describe('9 Demo Role Fixtures (DEMO_USERS)', () => {
+    it('memastikan semua 9 role memiliki demo fixture yang lengkap dan valid', () => {
       const requiredRoleCodes = [
         'super_admin',
         'pembina_yayasan',
         'admin_hr',
         'admin_payroll',
         'pimpinan_pesantren',
-        'kepala_cabang',
         'kepala_divisi',
         'kepala_unit',
         'recruiter',

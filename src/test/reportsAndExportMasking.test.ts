@@ -237,4 +237,92 @@ describe('Reports & Export Engine, Masking, and Scope Security', () => {
       expect(canAccessReport(pegawaiBiasa, 'audit')).toBe(false);
     });
   });
+
+  describe('Report Service Generator Resilience & Fallbacks', () => {
+    it('successfully generates employee report for Ikhwan branch with sensitive data masking', async () => {
+      const { reportService } = await import('../modules/reports/reportService');
+      const result = await reportService.generateEmployeeReport({
+        institutionId: '11111111-1111-1111-1111-111111111111',
+        maskSensitiveData: true,
+      });
+
+      expect(result).toBeDefined();
+      expect(result.title).toBe('Laporan Data Pegawai');
+      expect(result.headers).toContain('Nama Lengkap');
+      expect(result.headers).toContain('NIK KTP');
+      expect(result.headers).toContain('Nomor Rekening');
+      expect(result.totalCount).toBeGreaterThan(0);
+      expect(result.rows.length).toBeGreaterThan(0);
+
+      // Verify NIK is masked
+      const nikColIdx = result.headers.indexOf('NIK KTP');
+      const firstRowNik = String(result.rows[0][nikColIdx]);
+      if (firstRowNik !== '-') {
+        expect(firstRowNik).toContain('*');
+      }
+    });
+
+    it('successfully generates document compliance report without throwing error', async () => {
+      const { reportService } = await import('../modules/reports/reportService');
+      const result = await reportService.generateDocumentReport({
+        institutionId: '11111111-1111-1111-1111-111111111111',
+      });
+
+      expect(result).toBeDefined();
+      expect(result.title).toBe('Laporan Kepatuhan Dokumen Pegawai');
+      expect(result.headers).toContain('Kategori Dokumen');
+      expect(result.headers).toContain('Status Verifikasi');
+      expect(result.rows.length).toBeGreaterThan(0);
+    });
+
+    it('successfully generates contract report with duration and status', async () => {
+      const { reportService } = await import('../modules/reports/reportService');
+      const result = await reportService.generateContractReport({
+        institutionId: '11111111-1111-1111-1111-111111111111',
+      });
+
+      expect(result).toBeDefined();
+      expect(result.title).toBe('Laporan Kontrak Kerja Pegawai');
+      expect(result.headers).toContain('Nomor Kontrak');
+      expect(result.headers).toContain('Status Kontrak');
+      expect(result.rows.length).toBeGreaterThan(0);
+    });
+
+    it('successfully generates leave and permission report', async () => {
+      const { reportService } = await import('../modules/reports/reportService');
+      const result = await reportService.generateLeaveReport({
+        institutionId: '11111111-1111-1111-1111-111111111111',
+      });
+
+      expect(result).toBeDefined();
+      expect(result.title).toBe('Laporan Rekapitulasi Izin & Cuti');
+      expect(result.headers).toContain('Tipe Izin / Cuti');
+      expect(result.headers).toContain('Durasi (Hari)');
+    });
+
+    it('successfully generates payroll report', async () => {
+      const { reportService } = await import('../modules/reports/reportService');
+      const result = await reportService.generatePayrollReport({
+        institutionId: '11111111-1111-1111-1111-111111111111',
+        maskSensitiveData: true,
+      });
+
+      expect(result).toBeDefined();
+      expect(result.title).toBe('Laporan Rekapitulasi Penggajian & Paycheck');
+      expect(result.headers).toContain('Nomor Slip Gaji');
+      expect(result.headers).toContain('Gaji Bersih / Net (Rp)');
+      expect(result.rows.length).toBeGreaterThan(0);
+    });
+
+    it('successfully generates audit log report', async () => {
+      const { reportService } = await import('../modules/reports/reportService');
+      const result = await reportService.generateAuditReport({});
+
+      expect(result).toBeDefined();
+      expect(result.title).toBe('Laporan Audit Trail & Log Keamanan');
+      expect(result.headers).toContain('Aksi Sistem');
+      expect(result.headers).toContain('Aktor Pelaksana');
+      expect(result.rows.length).toBeGreaterThan(0);
+    });
+  });
 });

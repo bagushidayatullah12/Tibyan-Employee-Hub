@@ -87,22 +87,23 @@ export function PayrollDashboardView() {
         />
       ) : (
         <>
-          {/* Active Period & Disbursement Cards */}
-          <div className="neu-surface p-5 border border-primary/20 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 dark:border-surface-darkElevated pb-3">
+          {/* Active Period & Disbursement Cards (Financial Surface Solidity: no wash/gradient, hairline-strong borders) */}
+          <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline-strong)] p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--nx-hairline)] pb-3">
               <div>
-                <span className="text-[10px] font-bold uppercase text-primary">Periode Aktif Penggajian</span>
-                <h2 className="text-lg font-bold text-appText dark:text-appText-dark">
+                <span className="text-[10px] font-semibold uppercase text-[var(--nx-brand)] tracking-wider">Periode Aktif Penggajian</span>
+                <h2 className="text-lg font-bold text-[var(--nx-text)]">
                   {metrics.activePeriodName} ({metrics.activePeriodCode})
                 </h2>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-primary/10 text-primary">
-                  Status: {metrics.periodStatus.toUpperCase()}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline-strong)]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-success)]" />
+                  <span>Status: {metrics.periodStatus.toUpperCase()}</span>
                 </span>
                 <button
                   onClick={() => navigate('/payroll')}
-                  className="btn-primary text-xs px-3 py-1.5"
+                  className="bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 active:scale-[0.98] transition-all text-xs px-4 py-1.5 rounded-full font-medium cursor-pointer"
                 >
                   Buka Penggajian
                 </button>
@@ -110,21 +111,21 @@ export function PayrollDashboardView() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-              <div className="p-3 bg-gray-50 dark:bg-surface-darkElevated rounded-xl">
-                <span className="text-[10px] uppercase font-bold text-appText-muted">Total Bruto</span>
-                <div className="text-xl font-bold font-mono text-appText dark:text-appText-dark">
+              <div className="p-3.5 bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] rounded-[12px]">
+                <span className="text-[10px] uppercase font-semibold text-[var(--nx-text-2)]">Total Bruto</span>
+                <div className="text-xl font-semibold nx-tabular text-[var(--nx-text)] mt-0.5">
                   Rp {metrics.totalGross.toLocaleString('id-ID')}
                 </div>
               </div>
-              <div className="p-3 bg-gray-50 dark:bg-surface-darkElevated rounded-xl">
-                <span className="text-[10px] uppercase font-bold text-feedback-danger">Total Potongan</span>
-                <div className="text-xl font-bold font-mono text-feedback-danger">
+              <div className="p-3.5 bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] rounded-[12px]">
+                <span className="text-[10px] uppercase font-semibold text-[var(--nx-danger)]">Total Potongan</span>
+                <div className="text-xl font-semibold nx-tabular text-[var(--nx-danger)] mt-0.5">
                   - Rp {metrics.totalDeductions.toLocaleString('id-ID')}
                 </div>
               </div>
-              <div className="p-3 bg-primary/5 border border-primary/20 rounded-xl">
-                <span className="text-[10px] uppercase font-bold text-primary">Total Net (Take Home)</span>
-                <div className="text-xl font-bold font-mono text-primary dark:text-primary-light">
+              <div className="p-3.5 bg-[var(--nx-field)] border border-[var(--nx-brand)]/40 rounded-[12px]">
+                <span className="text-[10px] uppercase font-semibold text-[var(--nx-brand)]">Total Net (Take Home)</span>
+                <div className="text-xl font-semibold nx-tabular text-[var(--nx-brand)] mt-0.5">
                   Rp {metrics.totalNet.toLocaleString('id-ID')}
                 </div>
               </div>
@@ -133,23 +134,23 @@ export function PayrollDashboardView() {
 
           {/* Paycheck Status Metrics */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="neu-surface p-4">
-              <span className="text-[10px] uppercase font-bold text-appText-muted">Paychecks Diterbitkan</span>
-              <div className="text-xl font-bold mt-1 text-appText dark:text-appText-dark">
+            <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] rounded-[16px] p-4">
+              <span className="text-[10px] uppercase font-semibold text-[var(--nx-text-2)]">Paychecks Diterbitkan</span>
+              <div className="text-xl font-semibold nx-tabular mt-1 text-[var(--nx-text)]">
                 {metrics.paychecksCount} Slip
               </div>
             </div>
-            <div className="neu-surface p-4">
-              <span className="text-[10px] uppercase font-bold text-blue-600">Terkunci (Final)</span>
-              <div className="text-xl font-bold text-blue-600 mt-1">{metrics.lockedPaychecksCount} Slip</div>
+            <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] rounded-[16px] p-4">
+              <span className="text-[10px] uppercase font-semibold text-[var(--nx-info)]">Terkunci (Final)</span>
+              <div className="text-xl font-semibold nx-tabular text-[var(--nx-info)] mt-1">{metrics.lockedPaychecksCount} Slip</div>
             </div>
-            <div className="neu-surface p-4">
-              <span className="text-[10px] uppercase font-bold text-amber-600">Reissued (Koreksi)</span>
-              <div className="text-xl font-bold text-amber-600 mt-1">{metrics.reissuedPaychecksCount} Slip</div>
+            <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] rounded-[16px] p-4">
+              <span className="text-[10px] uppercase font-semibold text-[var(--nx-warning)]">Reissued (Koreksi)</span>
+              <div className="text-xl font-semibold nx-tabular text-[var(--nx-warning)] mt-1">{metrics.reissuedPaychecksCount} Slip</div>
             </div>
-            <div className="neu-surface p-4">
-              <span className="text-[10px] uppercase font-bold text-primary">Staged Imports</span>
-              <div className="text-xl font-bold text-primary mt-1">{metrics.stagedImportsCount} Berkas</div>
+            <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] rounded-[16px] p-4">
+              <span className="text-[10px] uppercase font-semibold text-[var(--nx-brand)]">Staged Imports</span>
+              <div className="text-xl font-semibold nx-tabular text-[var(--nx-brand)] mt-1">{metrics.stagedImportsCount} Berkas</div>
             </div>
           </div>
         </>

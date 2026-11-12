@@ -1,4 +1,5 @@
-import { supabase } from '../../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { resolveLiveEmployeeUuid, isTestEnv } from '../../utils/uuid';
 import type {
   EmployeeDocument,
   DocumentCategory,
@@ -9,7 +10,10 @@ import {
   validateDocumentFile,
   generateStoragePath,
   isDocumentExpiringSoon,
+  sanitizeFileName,
 } from '../../utils/documentValidation';
+import { localDocumentStorage, isDummyDocument } from './localDocumentStorage';
+import { getStoredEmployees } from '../employees/initialEmployees';
 
 interface RawDocumentRow {
   id: string;
@@ -46,16 +50,24 @@ interface RawDocumentRow {
 
 export const documentService = {
   /**
-   * Get all active document categories
+   * Get all active document categories (remote or local fallback)
    */
   async getCategories(): Promise<DocumentCategory[]> {
-    const { data, error } = await supabase
-      .from('document_categories')
-      .select('*')
-      .order('name');
+    if (isSupabaseConfigured()) {
+      try {
+        const { data, error } = await supabase
+          .from('document_categories')
+          .select('*')
+          .order('name');
 
-    if (error) throw error;
-    return (data as DocumentCategory[]) || [];
+        if (!error && Array.isArray(data) && data.length > 0) {
+          return data as DocumentCategory[];
+        }
+      } catch {
+        // Ignore network error and fall back to local categories
+      }
+    }
+    return localDocumentStorage.getCategories();
   },
 
   /**
@@ -67,53 +79,78 @@ export const documentService = {
     status?: DocumentVerificationStatus;
     categoryCode?: string;
   } = {}): Promise<EmployeeDocument[]> {
-    let query = supabase
-      .from('employee_documents')
-      .select(`
-        *,
-        employees (
-          id,
-          full_name,
-          employee_code
-        ),
-        profiles:verified_by (
-          id,
-          full_name
-        )
-      `)
-      .order('created_at', { ascending: false });
+    const localDocs = localDocumentStorage.getDocuments(filter);
 
-    if (filter.employeeId) {
-      query = query.eq('employee_id', filter.employeeId);
-    }
-    if (filter.institutionId) {
-      query = query.eq('institution_id', filter.institutionId);
-    }
-    if (filter.status) {
-      query = query.eq('verification_status', filter.status);
-    }
-    if (filter.categoryCode) {
-      query = query.eq('category_code', filter.categoryCode);
+    if (!isSupabaseConfigured()) {
+      return localDocs;
     }
 
-    const { data, error } = await query;
-    if (error) throw error;
+    try {
+      let query = supabase
+        .from('employee_documents')
+        .select(`
+          *,
+          employees (
+            id,
+            full_name,
+            employee_code
+          ),
+          profiles:verified_by (
+            id,
+            full_name
+          )
+        `)
+        .order('created_at', { ascending: false });
 
-    const rows = (data as unknown as RawDocumentRow[]) || [];
-    return rows.map((row) => {
-      const expiry = isDocumentExpiringSoon(row.expires_at, row.expiry_reminder_days);
-      return {
-        ...row,
-        employee: row.employees || undefined,
-        verifier: row.profiles || undefined,
-        is_expiring_soon: expiry.isExpiring,
-        days_until_expiry: expiry.daysRemaining,
-      };
-    });
+      if (filter.employeeId) {
+        const targetUuid = await resolveLiveEmployeeUuid(filter.employeeId);
+        if (!targetUuid && !isTestEnv()) {
+          return localDocs;
+        }
+        query = query.eq('employee_id', targetUuid || filter.employeeId);
+      }
+      if (filter.institutionId) {
+        query = query.eq('institution_id', filter.institutionId);
+      }
+      if (filter.status) {
+        query = query.eq('verification_status', filter.status);
+      }
+      if (filter.categoryCode) {
+        query = query.eq('category_code', filter.categoryCode);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        return localDocs;
+      }
+
+      const rows = (data as unknown as RawDocumentRow[]) || [];
+      const remoteDocs: EmployeeDocument[] = rows
+        .filter((row) => !isDummyDocument(row))
+        .map((row) => {
+        const expiry = isDocumentExpiringSoon(row.expires_at, row.expiry_reminder_days);
+        return {
+          ...row,
+          employee: row.employees || undefined,
+          verifier: row.profiles || undefined,
+          is_expiring_soon: expiry.isExpiring,
+          days_until_expiry: expiry.daysRemaining,
+        };
+      });
+
+      // Merge remote and local documents, avoiding duplicate IDs
+      const localOnly = localDocs.filter((ld) => !remoteDocs.some((rd) => rd.id === ld.id));
+      return [...remoteDocs, ...localOnly].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+    } catch {
+      return localDocs;
+    }
   },
 
   /**
-   * Upload file to private Supabase storage and create document record
+   * Upload file to Supabase storage and create document record,
+   * with seamless offline local storage fallback
    */
   async uploadDocument(
     payload: DocumentUploadPayload,
@@ -125,60 +162,89 @@ export const documentService = {
       throw new Error(validation.error || 'File tidak valid.');
     }
 
-    // 2. Generate private storage path
-    const storagePath = generateStoragePath(
-      payload.institution_id,
-      payload.employee_id,
-      payload.category_code,
-      payload.file.name
-    );
-
-    // 3. Upload to private Supabase Storage bucket 'employee-documents'
-    const { error: storageError } = await supabase.storage
-      .from('employee-documents')
-      .upload(storagePath, payload.file, {
-        contentType: payload.file.type,
-        upsert: false,
-      });
-
-    if (storageError) {
-      throw new Error(`Gagal mengunggah berkas ke storage: ${storageError.message}`);
+    // 2. If Supabase is not configured (e.g. mock key in local development or offline),
+    // save directly to IndexedDB & local storage without network error
+    if (!isSupabaseConfigured()) {
+      return await localDocumentStorage.saveDocument(payload, actorProfileId);
     }
 
-    // 4. Insert metadata record in employee_documents
-    const insertPayload = {
-      employee_id: payload.employee_id,
-      institution_id: payload.institution_id,
-      category_id: payload.category_id || null,
-      category_code: payload.category_code,
-      title: payload.title.trim(),
-      file_path: storagePath,
-      file_name: payload.file.name,
-      mime_type: payload.file.type,
-      size_bytes: payload.file.size,
-      verification_status: 'pending' as DocumentVerificationStatus,
-      expires_at: payload.expires_at || null,
-      expiry_reminder_days: payload.expiry_reminder_days || 30,
-      created_by: actorProfileId || null,
-    };
+    // 3. When Supabase is configured, attempt upload to Supabase Storage
+    try {
+      const storagePath = generateStoragePath(
+        payload.institution_id,
+        payload.employee_id,
+        payload.category_code,
+        payload.file.name
+      );
 
-    const { data, error: dbError } = await supabase
-      .from('employee_documents')
-      .insert([insertPayload])
-      .select()
-      .single();
+      const { error: storageError } = await supabase.storage
+        .from('employee-documents')
+        .upload(storagePath, payload.file, {
+          contentType: payload.file.type,
+          upsert: false,
+        });
 
-    if (dbError) {
-      // Cleanup storage file if DB insert fails to avoid orphaned files
-      await supabase.storage.from('employee-documents').remove([storagePath]);
-      throw dbError;
+      if (storageError) {
+        // Catch invalid token, Invalid Compact JWS, 401, or offline errors and fallback
+        console.warn(
+          'Supabase storage upload error, fallback to local storage:',
+          storageError.message
+        );
+        return await localDocumentStorage.saveDocument(payload, actorProfileId);
+      }
+
+      // 4. Insert metadata record in employee_documents
+      const resolvedEmpUuid = await resolveLiveEmployeeUuid(payload.employee_id);
+      const insertPayload = {
+        employee_id: resolvedEmpUuid || payload.employee_id,
+        institution_id: payload.institution_id,
+        category_id: payload.category_id || null,
+        category_code: payload.category_code,
+        title: payload.title.trim(),
+        file_path: storagePath,
+        file_name: sanitizeFileName(payload.file.name),
+        mime_type: payload.file.type,
+        size_bytes: payload.file.size,
+        verification_status: 'pending' as DocumentVerificationStatus,
+        expires_at: payload.expires_at || null,
+        expiry_reminder_days: payload.expiry_reminder_days || 30,
+        created_by: actorProfileId || null,
+      };
+
+      const { data, error: dbError } = await supabase
+        .from('employee_documents')
+        .insert([insertPayload])
+        .select()
+        .single();
+
+      if (dbError) {
+        console.warn('Supabase DB insert error, fallback to local storage:', dbError.message);
+        return await localDocumentStorage.saveDocument(payload, actorProfileId);
+      }
+
+      // Also cache binary file in IndexedDB for fast offline access
+      await localDocumentStorage.saveFile(storagePath, payload.file);
+
+      const result = data as EmployeeDocument;
+      const allEmps = getStoredEmployees();
+      const matched = allEmps.find((e) => e.id === result.employee_id);
+      if (matched) {
+        result.employee = {
+          id: matched.id,
+          full_name: matched.full_name,
+          employee_code: matched.employee_code,
+        };
+      }
+
+      return result;
+    } catch (err) {
+      console.warn('Supabase upload exception, fallback to local storage:', err);
+      return await localDocumentStorage.saveDocument(payload, actorProfileId);
     }
-
-    return data as EmployeeDocument;
   },
 
   /**
-   * Generate short-lived signed URL for authorized download/preview
+   * Generate short-lived signed URL or local blob URL for authorized download/preview
    * and log download action in audit trail
    */
   async createSignedUrl(
@@ -187,28 +253,44 @@ export const documentService = {
     documentId?: string,
     actorProfileId?: string
   ): Promise<string> {
-    const { data, error } = await supabase.storage
-      .from('employee-documents')
-      .createSignedUrl(filePath, expiresInSeconds);
-
-    if (error) {
-      throw new Error(`Gagal membuat signed URL: ${error.message}`);
+    // 1. Check if the file is cached locally in IndexedDB first
+    const localBlob = await localDocumentStorage.getFile(filePath);
+    if (localBlob) {
+      return await localDocumentStorage.createSignedUrl(filePath);
     }
 
-    // Record audit event for document download
-    if (documentId && actorProfileId) {
-      await supabase.from('audit_logs').insert([
-        {
-          actor_id: actorProfileId,
-          action: 'DOCUMENT_DOWNLOAD',
-          entity_type: 'employee_documents',
-          entity_id: documentId,
-          reason: `Download dokumen via short-lived signed URL (${expiresInSeconds}s)`,
-        },
-      ]);
+    // 2. If Supabase is configured, request short-lived signed URL from Supabase Storage
+    if (isSupabaseConfigured()) {
+      try {
+        const { data, error } = await supabase.storage
+          .from('employee-documents')
+          .createSignedUrl(filePath, expiresInSeconds);
+
+        if (!error && data?.signedUrl) {
+          if (documentId && actorProfileId) {
+            try {
+              await supabase.from('audit_logs').insert([
+                {
+                  actor_id: actorProfileId,
+                  action: 'DOCUMENT_DOWNLOAD',
+                  entity_type: 'employee_documents',
+                  entity_id: documentId,
+                  reason: `Download dokumen via short-lived signed URL (${expiresInSeconds}s)`,
+                },
+              ]);
+            } catch {
+              // Ignore audit logging error
+            }
+          }
+          return data.signedUrl;
+        }
+      } catch {
+        // Fallback to local
+      }
     }
 
-    return data.signedUrl;
+    // 3. Fallback to local signed URL generator
+    return await localDocumentStorage.createSignedUrl(filePath);
   },
 
   /**
@@ -218,20 +300,40 @@ export const documentService = {
     documentId: string,
     verifierProfileId: string
   ): Promise<EmployeeDocument> {
-    const { data, error } = await supabase
-      .from('employee_documents')
-      .update({
-        verification_status: 'verified',
-        verified_by: verifierProfileId,
-        verified_at: new Date().toISOString(),
-        rejection_reason: null,
-      })
-      .eq('id', documentId)
-      .select()
-      .single();
+    const localUpdated = localDocumentStorage.updateDocument(documentId, {
+      verification_status: 'verified',
+      verified_by: verifierProfileId,
+      verified_at: new Date().toISOString(),
+      rejection_reason: null,
+    });
 
-    if (error) throw error;
-    return data as EmployeeDocument;
+    if (isSupabaseConfigured()) {
+      try {
+        const { data, error } = await supabase
+          .from('employee_documents')
+          .update({
+            verification_status: 'verified',
+            verified_by: verifierProfileId,
+            verified_at: new Date().toISOString(),
+            rejection_reason: null,
+          })
+          .eq('id', documentId)
+          .select()
+          .single();
+
+        if (!error && data) {
+          return data as EmployeeDocument;
+        }
+      } catch {
+        // Ignore Supabase error if local succeeded
+      }
+    }
+
+    if (localUpdated) {
+      return localUpdated;
+    }
+
+    throw new Error('Dokumen tidak ditemukan.');
   },
 
   /**
@@ -246,20 +348,40 @@ export const documentService = {
       throw new Error('Alasan penolakan dokumen wajib diisi.');
     }
 
-    const { data, error } = await supabase
-      .from('employee_documents')
-      .update({
-        verification_status: 'rejected',
-        verified_by: verifierProfileId,
-        verified_at: new Date().toISOString(),
-        rejection_reason: reason.trim(),
-      })
-      .eq('id', documentId)
-      .select()
-      .single();
+    const localUpdated = localDocumentStorage.updateDocument(documentId, {
+      verification_status: 'rejected',
+      verified_by: verifierProfileId,
+      verified_at: new Date().toISOString(),
+      rejection_reason: reason.trim(),
+    });
 
-    if (error) throw error;
-    return data as EmployeeDocument;
+    if (isSupabaseConfigured()) {
+      try {
+        const { data, error } = await supabase
+          .from('employee_documents')
+          .update({
+            verification_status: 'rejected',
+            verified_by: verifierProfileId,
+            verified_at: new Date().toISOString(),
+            rejection_reason: reason.trim(),
+          })
+          .eq('id', documentId)
+          .select()
+          .single();
+
+        if (!error && data) {
+          return data as EmployeeDocument;
+        }
+      } catch {
+        // Ignore Supabase error if local succeeded
+      }
+    }
+
+    if (localUpdated) {
+      return localUpdated;
+    }
+
+    throw new Error('Dokumen tidak ditemukan.');
   },
 
   /**
@@ -272,13 +394,11 @@ export const documentService = {
     employeeId: string,
     categoryCode: string
   ): Promise<EmployeeDocument> {
-    // 1. Validate file
     const validation = validateDocumentFile(newFile);
     if (!validation.valid) {
       throw new Error(validation.error || 'File tidak valid.');
     }
 
-    // 2. Upload new file
     const newStoragePath = generateStoragePath(
       institutionId,
       employeeId,
@@ -286,49 +406,72 @@ export const documentService = {
       newFile.name
     );
 
-    const { error: storageError } = await supabase.storage
-      .from('employee-documents')
-      .upload(newStoragePath, newFile, {
-        contentType: newFile.type,
-      });
+    // Save locally
+    await localDocumentStorage.saveFile(newStoragePath, newFile);
+    const localUpdated = localDocumentStorage.updateDocument(documentId, {
+      file_path: newStoragePath,
+      file_name: sanitizeFileName(newFile.name),
+      mime_type: newFile.type,
+      size_bytes: newFile.size,
+      verification_status: 'pending',
+      rejection_reason: null,
+      updated_at: new Date().toISOString(),
+    });
 
-    if (storageError) {
-      throw new Error(`Gagal mengunggah berkas pengganti: ${storageError.message}`);
+    if (isSupabaseConfigured()) {
+      try {
+        await supabase.storage
+          .from('employee-documents')
+          .upload(newStoragePath, newFile, {
+            contentType: newFile.type,
+          });
+
+        const { data, error: dbError } = await supabase
+          .from('employee_documents')
+          .update({
+            file_path: newStoragePath,
+            file_name: sanitizeFileName(newFile.name),
+            mime_type: newFile.type,
+            size_bytes: newFile.size,
+            verification_status: 'pending',
+            rejection_reason: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', documentId)
+          .select()
+          .single();
+
+        if (!dbError && data) {
+          return data as EmployeeDocument;
+        }
+      } catch {
+        // Fallback to localUpdated
+      }
     }
 
-    // 3. Update document record, reset verification to pending
-    const { data, error: dbError } = await supabase
-      .from('employee_documents')
-      .update({
-        file_path: newStoragePath,
-        file_name: newFile.name,
-        mime_type: newFile.type,
-        size_bytes: newFile.size,
-        verification_status: 'pending',
-        rejection_reason: null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', documentId)
-      .select()
-      .single();
+    if (localUpdated) {
+      return localUpdated;
+    }
 
-    if (dbError) throw dbError;
-    return data as EmployeeDocument;
+    throw new Error('Gagal memperbarui berkas dokumen.');
   },
 
   /**
    * Delete document
    */
   async deleteDocument(documentId: string, filePath: string): Promise<void> {
-    // Remove from storage
-    await supabase.storage.from('employee-documents').remove([filePath]);
+    await localDocumentStorage.deleteDocument(documentId, filePath);
 
-    // Delete DB record
-    const { error } = await supabase
-      .from('employee_documents')
-      .delete()
-      .eq('id', documentId);
-
-    if (error) throw error;
+    if (isSupabaseConfigured()) {
+      try {
+        await supabase.storage.from('employee-documents').remove([filePath]);
+        await supabase
+          .from('employee_documents')
+          .delete()
+          .eq('id', documentId);
+      } catch {
+        // Ignore Supabase error if already deleted locally
+      }
+    }
   },
 };

@@ -19,11 +19,10 @@ export const ROLE_HIERARCHY: Record<RoleCode, number> = {
   admin_hr: 3,
   admin_payroll: 4,
   pimpinan_pesantren: 5,
-  kepala_cabang: 6,
-  kepala_divisi: 7,
-  kepala_unit: 8,
-  recruiter: 9,
-  pegawai: 10,
+  kepala_divisi: 6,
+  kepala_unit: 7,
+  recruiter: 8,
+  pegawai: 9,
 };
 
 /**
@@ -44,6 +43,61 @@ export function getEffectiveRoles(roles: RoleAssignment[]): RoleAssignment[] {
 export function getPrimaryRole(roles: RoleAssignment[]): RoleCode {
   const sorted = getEffectiveRoles(roles);
   return sorted[0]?.role_code || 'pegawai';
+}
+
+/**
+ * Extracts unique role codes from assignments, ordered by role hierarchy.
+ */
+export function getAssignedRoleCodes(assigned: RoleAssignment[]): RoleCode[] {
+  if (!assigned || assigned.length === 0) return [];
+  const sorted = getEffectiveRoles(assigned);
+  const seen = new Set<RoleCode>();
+  const codes: RoleCode[] = [];
+  for (const r of sorted) {
+    if (r.role_code && !seen.has(r.role_code)) {
+      seen.add(r.role_code);
+      codes.push(r.role_code);
+    }
+  }
+  return codes;
+}
+
+/**
+ * Determines if an account holds multiple distinct roles and can switch active role lenses.
+ */
+export function canSwitchRole(assigned: RoleAssignment[]): boolean {
+  return getAssignedRoleCodes(assigned).length > 1;
+}
+
+/**
+ * Resolves the active role code from preferred selection or defaults to highest hierarchy role.
+ */
+export function resolveActiveRoleCode(
+  assigned: RoleAssignment[],
+  preferred?: RoleCode | null
+): RoleCode {
+  const codes = getAssignedRoleCodes(assigned);
+  if (codes.length === 0) return 'pegawai';
+  if (preferred && codes.includes(preferred)) {
+    return preferred;
+  }
+  return codes[0];
+}
+
+/**
+ * Builds the active role lens: filters role assignments down to the active role.
+ * In strict mode, only assignments for the active role are included.
+ */
+export function buildRoleLens(
+  assigned: RoleAssignment[],
+  activeRoleCode: RoleCode
+): RoleAssignment[] {
+  if (!assigned || assigned.length === 0) return [];
+  const filtered = assigned.filter((r) => r.role_code === activeRoleCode);
+  if (filtered.length > 0) return filtered;
+  // Fallback to highest hierarchy role if activeRoleCode is not present in assigned
+  const fallbackCode = getPrimaryRole(assigned);
+  return assigned.filter((r) => r.role_code === fallbackCode);
 }
 
 /**
@@ -69,7 +123,6 @@ export function getPrimaryDashboard(
     case 'admin_payroll':
       return 'payroll';
     case 'pimpinan_pesantren':
-    case 'kepala_cabang':
     case 'kepala_divisi':
       return 'leader';
     case 'kepala_unit':
@@ -80,6 +133,157 @@ export function getPrimaryDashboard(
     default:
       return 'employee';
   }
+}
+
+export interface RoleDashboardConfig {
+  roleCode: RoleCode;
+  dashboardKind: DashboardKind;
+  titleId: string;
+  titleAr: string;
+  shortLabelId: string;
+  shortLabelAr: string;
+  badgeId: string;
+  badgeAr: string;
+  iconName: string;
+}
+
+export const ROLE_DASHBOARD_MAP: Record<RoleCode, RoleDashboardConfig> = {
+  super_admin: {
+    roleCode: 'super_admin',
+    dashboardKind: 'super_admin',
+    titleId: 'Dashboard Administrasi Sistem',
+    titleAr: 'لوحة تحكم مدير النظام',
+    shortLabelId: 'Super Admin',
+    shortLabelAr: 'مدير النظام',
+    badgeId: 'Kontrol Penuh Sistem & Multi-Tenant',
+    badgeAr: 'إدارة النظام الشاملة',
+    iconName: 'ShieldCheck',
+  },
+  pembina_yayasan: {
+    roleCode: 'pembina_yayasan',
+    dashboardKind: 'pembina',
+    titleId: 'Dashboard Gabungan Yayasan',
+    titleAr: 'لوحة القيادة الموحدة للمؤسسة',
+    shortLabelId: 'Pembina Yayasan',
+    shortLabelAr: 'مجلس الأمناء',
+    badgeId: 'Monitoring Eksekutif Lintas Cabang',
+    badgeAr: 'متابعة عبر الفروع',
+    iconName: 'Building2',
+  },
+  admin_hr: {
+    roleCode: 'admin_hr',
+    dashboardKind: 'hr',
+    titleId: 'Dashboard Operasional HR',
+    titleAr: 'لوحة قيادة الموارد البشرية',
+    shortLabelId: 'Admin HR',
+    shortLabelAr: 'الموارد البشرية',
+    badgeId: 'Operasional Kepegawaian & Kontrak',
+    badgeAr: 'عمليات شؤون الموظفين',
+    iconName: 'Users',
+  },
+  admin_payroll: {
+    roleCode: 'admin_payroll',
+    dashboardKind: 'payroll',
+    titleId: 'Dashboard Payroll & Paycheck',
+    titleAr: 'لوحة قيادة كشف الرواتب',
+    shortLabelId: 'Admin Payroll',
+    shortLabelAr: 'كشف الرواتب',
+    badgeId: 'Penggajian & Slip Gaji Hijriah',
+    badgeAr: 'الرواتب الهجرية',
+    iconName: 'Banknote',
+  },
+  pimpinan_pesantren: {
+    roleCode: 'pimpinan_pesantren',
+    dashboardKind: 'leader',
+    titleId: 'Dashboard Pimpinan Unit & Divisi',
+    titleAr: 'لوحة قيادة مدير المعهد',
+    shortLabelId: 'Pimpinan Pesantren',
+    shortLabelAr: 'مدير المعهد',
+    badgeId: 'Mudir / Pimpinan Cabang Pesantren',
+    badgeAr: 'إدارة الفرع',
+    iconName: 'Award',
+  },
+  kepala_divisi: {
+    roleCode: 'kepala_divisi',
+    dashboardKind: 'leader',
+    titleId: 'Dashboard Pimpinan Unit & Divisi',
+    titleAr: 'لوحة قيادة رئيس القسم / الفرع',
+    shortLabelId: 'Kepala Divisi',
+    shortLabelAr: 'رئيس القسم',
+    badgeId: 'Pimpinan Divisi & Evaluasi Tim',
+    badgeAr: 'رئاسة القسم',
+    iconName: 'Briefcase',
+  },
+  kepala_unit: {
+    roleCode: 'kepala_unit',
+    dashboardKind: 'unit',
+    titleId: 'Dashboard Kepala Unit',
+    titleAr: 'لوحة قيادة رئيس الوحدة',
+    shortLabelId: 'Kepala Unit',
+    shortLabelAr: 'رئيس الوحدة',
+    badgeId: 'Pengawasan Tim & Presensi Unit',
+    badgeAr: 'إشراف الوحدة',
+    iconName: 'Compass',
+  },
+  recruiter: {
+    roleCode: 'recruiter',
+    dashboardKind: 'recruiter',
+    titleId: 'Dashboard Rekrutmen & Pelamar',
+    titleAr: 'لوحة قيادة التوظيف',
+    shortLabelId: 'Admin Rekrutmen',
+    shortLabelAr: 'مسؤول التوظيف',
+    badgeId: 'Pipeline Seleksi & Rekrutmen',
+    badgeAr: 'استقطاب الكفاءات',
+    iconName: 'UserPlus',
+  },
+  pegawai: {
+    roleCode: 'pegawai',
+    dashboardKind: 'employee',
+    titleId: 'Portal Mandiri Pegawai',
+    titleAr: 'لوحة الخدمة الذاتية للموظف',
+    shortLabelId: 'Pegawai / Guru',
+    shortLabelAr: 'موظف / مدرس',
+    badgeId: 'Layanan Mandiri Pegawai (ESS)',
+    badgeAr: 'الخدمة الذاتية للموظف',
+    iconName: 'LayoutDashboard',
+  },
+};
+
+/**
+ * Resolves all distinct dashboards corresponding to every role held by a user,
+ * ordered by ROLE_HIERARCHY.
+ * - Single-role accounts receive 1 dashboard.
+ * - Multi-role accounts receive N dashboards matching the exact count and types of roles held.
+ */
+export function getDashboardsForRoles(roles: RoleAssignment[]): RoleDashboardConfig[] {
+  if (!roles || roles.length === 0) {
+    return [ROLE_DASHBOARD_MAP.pegawai];
+  }
+
+  const sorted = getEffectiveRoles(roles);
+  const seen = new Set<RoleCode>();
+  const configs: RoleDashboardConfig[] = [];
+
+  const hasBothLeaderRoles =
+    sorted.some((r) => r.role_code === 'pimpinan_pesantren') &&
+    sorted.some((r) => r.role_code === 'kepala_divisi');
+
+  for (const r of sorted) {
+    if (!seen.has(r.role_code) && ROLE_DASHBOARD_MAP[r.role_code]) {
+      seen.add(r.role_code);
+      const baseConfig = ROLE_DASHBOARD_MAP[r.role_code];
+      if (hasBothLeaderRoles && r.role_code === 'pimpinan_pesantren') {
+        configs.push({
+          ...baseConfig,
+          titleId: 'Dashboard Pimpinan Pesantren',
+        });
+      } else {
+        configs.push(baseConfig);
+      }
+    }
+  }
+
+  return configs.length > 0 ? configs : [ROLE_DASHBOARD_MAP.pegawai];
 }
 
 /**
@@ -153,6 +357,17 @@ export function isAdminHR(roles: RoleAssignment[], institutionId?: string | null
  */
 export function isAdminPayroll(roles: RoleAssignment[], institutionId?: string | null): boolean {
   return hasRole(roles, 'admin_payroll', institutionId);
+}
+
+/**
+ * Checks if user is permitted to configure unit & division leave quotas.
+ * STRICT RULE: Selain Admin HR dan Super Admin, tidak ada role-role akun lainnya yang bisa mengonfigurasi kuota cuti tiap unit dan divisi.
+ */
+export function canConfigureLeaveQuota(
+  roles: RoleAssignment[],
+  institutionId?: string | null
+): boolean {
+  return canAccessModule(roles, 'leave_quota_config', institutionId);
 }
 
 /**
@@ -260,38 +475,34 @@ export function canAccessModule(
       return isSuperAdmin(actorRoles);
 
     case 'organization':
-      // Super Admin, Pembina Yayasan, Admin HR, Pimpinan Pesantren, Kepala Cabang
+      // Super Admin, Pembina Yayasan, Admin HR, Pimpinan Pesantren
       return hasAnyRole([
         'pembina_yayasan',
         'admin_hr',
         'pimpinan_pesantren',
-        'kepala_cabang',
       ]);
 
     case 'employees':
-      // Operational employee management or team scoping
+      // Data Master Pegawai secara keseluruhan:
+      // STRICT RULE: Tidak ada role/akun/portal selain Admin HR dan Super Admin yang bisa melihat data pegawai secara keseluruhan.
       return actorRoles.some((r) => {
-        if (
-          [
-            'pembina_yayasan',
-            'admin_hr',
-            'admin_payroll',
-            'pimpinan_pesantren',
-            'kepala_cabang',
-          ].includes(r.role_code)
-        ) {
+        if (r.role_code === 'super_admin') return true;
+        if (r.role_code === 'admin_hr') {
           if (r.scope_type === 'global') return true;
           if (!institutionId) return true;
           return r.institution_id === institutionId;
         }
-        if (r.role_code === 'kepala_divisi') {
-          if (divisionId && r.scope_id && r.scope_id !== divisionId) return false;
+        // Scoped access untuk kepala divisi HANYA jika divisionId spesifik disertakan (bukan keseluruhan)
+        if (divisionId && r.role_code === 'kepala_divisi') {
+          if (r.scope_id && r.scope_id !== divisionId) return false;
           return !institutionId || r.institution_id === institutionId;
         }
-        if (r.role_code === 'kepala_unit') {
-          if (unitId && r.scope_id && r.scope_id !== unitId) return false;
+        // Scoped access untuk kepala unit HANYA jika unitId spesifik disertakan (bukan keseluruhan)
+        if (unitId && r.role_code === 'kepala_unit') {
+          if (r.scope_id && r.scope_id !== unitId) return false;
           return !institutionId || r.institution_id === institutionId;
         }
+        // Role selain admin_hr dan super_admin mutlak ditolak dari melihat data pegawai secara keseluruhan
         return false;
       });
 
@@ -302,7 +513,6 @@ export function canAccessModule(
           'pembina_yayasan',
           'admin_hr',
           'pimpinan_pesantren',
-          'kepala_cabang',
         ]) || actorRoles.some((r) => r.role_code === 'pegawai')
       );
 
@@ -312,11 +522,11 @@ export function canAccessModule(
         'pembina_yayasan',
         'admin_hr',
         'pimpinan_pesantren',
-        'kepala_cabang',
       ]);
 
     case 'leave_request':
-      // All employees (and leaders) can submit leave requests
+    case 'permission_request':
+      // All employees (and leaders) can submit leave & permission requests
       return true;
 
     case 'leave_approval':
@@ -325,10 +535,20 @@ export function canAccessModule(
         'pembina_yayasan',
         'admin_hr',
         'pimpinan_pesantren',
-        'kepala_cabang',
         'kepala_divisi',
         'kepala_unit',
       ]);
+
+    case 'permission_approval':
+      // Otorisasi persetujuan izin: Kepala Divisi, Admin HR, dan Super Admin
+      return hasAnyRole([
+        'admin_hr',
+        'kepala_divisi',
+      ]);
+
+    case 'leave_quota_config':
+      // STRICT RULE: Selain Admin HR dan Super Admin, tidak ada role-role akun lainnya yang bisa mengonfigurasi kuota cuti tiap unit dan divisi
+      return hasAnyRole(['admin_hr']);
 
     case 'payroll_import':
     case 'payroll_publish':
@@ -347,7 +567,6 @@ export function canAccessModule(
       return hasAnyRole([
         'admin_hr',
         'pimpinan_pesantren',
-        'kepala_cabang',
         'kepala_divisi',
         'kepala_unit',
       ]);
@@ -359,18 +578,13 @@ export function canAccessModule(
           'pembina_yayasan',
           'admin_hr',
           'pimpinan_pesantren',
-          'kepala_cabang',
           'kepala_divisi',
         ]) || actorRoles.some((r) => r.role_code === 'pegawai')
       );
 
     case 'recruitment':
-      // Recruitment pipeline and candidates
+      // STRICT RULE: Menu rekrutmen hanya ada pada portal Admin Rekrutmen (recruiter) dan Super Admin, bukan Admin HR!
       return hasAnyRole([
-        'pembina_yayasan',
-        'admin_hr',
-        'kepala_cabang',
-        'kepala_divisi',
         'recruiter',
       ]);
 
@@ -393,12 +607,39 @@ export function canAccessModule(
         'admin_hr',
         'admin_payroll',
         'pimpinan_pesantren',
-        'kepala_cabang',
         'kepala_divisi',
       ]);
 
     case 'profile':
       // Personal profile access
+      return true;
+
+    case 'user_management':
+      // User accounts management (Single & Bulk Account Creation)
+      return isSuperAdmin(actorRoles) || hasAnyRole(['admin_hr']);
+
+    case 'portal_jumper':
+      // Portal Jumpers impersonation feature - strictly Super Admin
+      return isSuperAdmin(actorRoles);
+
+    case 'disciplinary':
+      // Data Pelanggaran & Pembinaan Kedisiplinan Pegawai
+      return hasAnyRole(['admin_hr', 'pembina_yayasan', 'pimpinan_pesantren']);
+
+    case 'kpi':
+      // Key Performance Indicators (KPI): Admin HR & Pimpinan mengelola, Pegawai melihat miliknya sendiri
+      return (
+        hasAnyRole([
+          'pembina_yayasan',
+          'admin_hr',
+          'pimpinan_pesantren',
+          'kepala_divisi',
+          'kepala_unit',
+        ]) || actorRoles.some((r) => r.role_code === 'pegawai')
+      );
+
+    case 'work_sop':
+      // SOP Kerja bersifat terbuka dan transparan untuk seluruh pegawai pesantren
       return true;
 
     default:
@@ -412,6 +653,14 @@ export function canAccessModule(
  * Only Super Admin can assign, modify, or revoke roles!
  */
 export function canMutateRoles(actorRoles: RoleAssignment[]): boolean {
+  return isSuperAdmin(actorRoles);
+}
+
+/**
+ * Strict Security Rule:
+ * Khusus akun yang merangkap beberapa role, yang berhak mengatur dan mengonfigurasinya HANYA Super Admin!
+ */
+export function canConfigureMultiRoles(actorRoles: RoleAssignment[]): boolean {
   return isSuperAdmin(actorRoles);
 }
 
@@ -450,8 +699,12 @@ export const MASTER_ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
     items: [
       { id: 'documents', labelId: 'Pusat Dokumen', labelAr: 'مركز الوثائق', path: '/documents', requiredModule: 'documents', iconName: 'FileText' },
       { id: 'contracts', labelId: 'Kontrak Kerja', labelAr: 'عقود العمل', path: '/contracts', requiredModule: 'contracts', iconName: 'Briefcase' },
-      { id: 'leave', labelId: 'Izin & Cuti', labelAr: 'الإجازات والاستئذان', path: '/leave', requiredModule: 'leave_approval', iconName: 'CalendarDays' },
+      { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', requiredModule: 'leave_approval', iconName: 'CalendarDays' },
+      { id: 'permissions', labelId: 'Persetujuan Izin', labelAr: 'اعتماد الأذونات', path: '/permissions', requiredModule: 'permission_approval', iconName: 'ClockAlert' },
       { id: 'performance', labelId: 'Penilaian Kinerja', labelAr: 'تقييم الأداء', path: '/performance', requiredModule: 'performance', iconName: 'Award' },
+      { id: 'kpi', labelId: 'KPI Pegawai', labelAr: 'مؤشرات الأداء', path: '/kpi', requiredModule: 'kpi', iconName: 'Target' },
+      { id: 'work_sop', labelId: 'SOP Kerja', labelAr: 'إجراءات العمل', path: '/sop', requiredModule: 'work_sop', iconName: 'BookOpen' },
+      { id: 'disciplinary', labelId: 'Data Pelanggaran', labelAr: 'سجل المخالفات', path: '/disciplinary', requiredModule: 'disciplinary', iconName: 'AlertTriangle' },
       { id: 'recruitment', labelId: 'Rekrutmen', labelAr: 'التوظيف', path: '/recruitment', requiredModule: 'recruitment', iconName: 'UserPlus' },
       { id: 'announcements', labelId: 'Pengumuman', labelAr: 'الإعلانات', path: '/announcements', requiredModule: 'announcements', iconName: 'Megaphone' },
     ],
@@ -468,9 +721,11 @@ export const MASTER_ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
     titleId: 'Sistem & Laporan',
     titleAr: 'النظام والتقارير',
     items: [
+      { id: 'users', labelId: 'Manajemen Pengguna', labelAr: 'إدارة المستخدمين', path: '/users', requiredModule: 'user_management', iconName: 'UserCog' },
+      { id: 'portal-jumper', labelId: 'Portal Jumpers', labelAr: 'مبادل البوابات', path: '/portal-jumper', requiredModule: 'portal_jumper', iconName: 'Compass' },
       { id: 'reports', labelId: 'Laporan', labelAr: 'التقارير', path: '/reports', requiredModule: 'reports', iconName: 'BarChart3' },
-      { id: 'audit', labelId: 'Audit Trail', labelAr: 'سجل التدقيق', path: '/audit', requiredModule: 'audit_logs', iconName: 'ShieldCheck' },
-      { id: 'migration', labelId: 'Migrasi & UAT', labelAr: 'الهجرة و UAT', path: '/migration', requiredModule: 'migration', iconName: 'Database' },
+      { id: 'audit', labelId: 'Riwayat Aktivitas', labelAr: 'سجل النشاطات', path: '/audit', requiredModule: 'audit_logs', iconName: 'ShieldCheck' },
+      { id: 'migration', labelId: 'Impor & Kelayakan Data', labelAr: 'استيراد وفحص البيانات', path: '/migration', requiredModule: 'migration', iconName: 'Database' },
     ],
   },
 ];
@@ -505,4 +760,186 @@ export function getNavigationForRoles(
   }
 
   return result;
+}
+
+export interface RolePortalInfo {
+  roleCode: RoleCode;
+  portalNameId: string;
+  portalNameAr: string;
+  badgeId: string;
+  badgeAr: string;
+  descriptionId: string;
+  descriptionAr: string;
+  isExecutive: boolean;
+}
+
+export const ROLE_PORTAL_MAP: Record<RoleCode, RolePortalInfo> = {
+  super_admin: {
+    roleCode: 'super_admin',
+    portalNameId: 'Portal Super Admin',
+    portalNameAr: 'بوابة مدير النظام العام',
+    badgeId: 'Akses Penuh Seluruh Portal & Portal Jumper',
+    badgeAr: 'وصول شامل ومبادل البوابات',
+    descriptionId: 'Tata kelola menyeluruh seluruh modul sistem, konfigurasi dua cabang, dan portal jumpers ke semua akun pegawai.',
+    descriptionAr: 'إدارة كاملة لكافة وحدات النظام وفرعي المعهد والوصول الشامل لجميع حسابات الموظفين.',
+    isExecutive: true,
+  },
+  pembina_yayasan: {
+    roleCode: 'pembina_yayasan',
+    portalNameId: 'Portal Pembina Yayasan',
+    portalNameAr: 'بوابة مجلس الأمناء',
+    badgeId: 'Dewan Pembina • Lintas Cabang',
+    badgeAr: 'مجلس الإدارة • عبر الفروع',
+    descriptionId: 'Monitoring performa gabungan yayasan Ikhwan & Akhwat, laporan eksekutif, rekap SDM, dan audit trail.',
+    descriptionAr: 'متابعة أداء المعهد لفرعي الإخوان والأخوات والتقارير التنفيذية وسجل الرقابة.',
+    isExecutive: true,
+  },
+  admin_hr: {
+    roleCode: 'admin_hr',
+    portalNameId: 'Portal Admin HR & Kepegawaian',
+    portalNameAr: 'بوابة الموارد البشرية',
+    badgeId: 'Operasional SDM & Presensi',
+    badgeAr: 'عمليات شؤون الموظفين',
+    descriptionId: 'Pengelolaan direktori pegawai, verifikasi berkas, kontrak kerja, cuti, KPI, Solution P208, dan manajemen akun.',
+    descriptionAr: 'إدارة شؤون الموظفين والوثائق والعقود والإجازات وجهاز البصمة وإدارة المستخدمين.',
+    isExecutive: false,
+  },
+  admin_payroll: {
+    roleCode: 'admin_payroll',
+    portalNameId: 'Portal Admin Payroll',
+    portalNameAr: 'بوابة كشف الرواتب والأجور',
+    badgeId: 'Kompensasi & Penggajian Hijriah',
+    badgeAr: 'الرواتب والتعويضات الهجرية',
+    descriptionId: 'Impor payroll bulanan, verifikasi dry-run, penerbitan slip gaji hijriah, dan rekapitulasi kompensasi keuangan.',
+    descriptionAr: 'استيراد الرواتب الشهرية والتحقق وإصدار قسائم الرواتب والتقارير المالية.',
+    isExecutive: false,
+  },
+  pimpinan_pesantren: {
+    roleCode: 'pimpinan_pesantren',
+    portalNameId: 'Portal Pimpinan Pesantren',
+    portalNameAr: 'بوابة مدير المعهد',
+    badgeId: 'Mudir / Pimpinan Pesantren',
+    badgeAr: 'مدير المعهد الإسلامي',
+    descriptionId: 'Pengawasan direktori asatidz & staf, persetujuan cuti berjenjang, monitoring kehadiran mesin P208, dan laporan.',
+    descriptionAr: 'الإشراف على الأساتذة والموظفين والموافقة على الإجازات ومتابعة الحضور والتقارير.',
+    isExecutive: true,
+  },
+  kepala_divisi: {
+    roleCode: 'kepala_divisi',
+    portalNameId: 'Portal Kepala Divisi',
+    portalNameAr: 'بوابة رئيس القسم',
+    badgeId: 'Pimpinan Divisi Kerja',
+    badgeAr: 'رئاسة القسم الإداري',
+    descriptionId: 'Monitoring tim pegawai divisi, approval izin/cuti bawahan, penilaian KPI tim, dan kehadiran Solution P208.',
+    descriptionAr: 'متابعة فريق القسم واعتماد الإجازات وتقييم الأداء وسجل الحضور.',
+    isExecutive: false,
+  },
+  kepala_unit: {
+    roleCode: 'kepala_unit',
+    portalNameId: 'Portal Kepala Unit',
+    portalNameAr: 'بوابة رئيس الوحدة',
+    badgeId: 'Pimpinan Unit Kerja',
+    badgeAr: 'رئاسة الوحدة التنفيذية',
+    descriptionId: 'Pengawasan tim unit kerja, rekomendasi cuti anggota, dan verifikasi kehadiran harian Solution P208.',
+    descriptionAr: 'متابعة أعضاء الوحدة واعتماد الإجازات والتحقق من الحضور اليومي.',
+    isExecutive: false,
+  },
+  recruiter: {
+    roleCode: 'recruiter',
+    portalNameId: 'Portal Rekrutmen & Talenta',
+    portalNameAr: 'بوابة التوظيف والاستقطاب',
+    badgeId: 'Talent Acquisition & Penerimaan',
+    badgeAr: 'استقطاب الكفاءات والتعيين',
+    descriptionId: 'Pengelolaan formasi lowongan, seleksi calon pegawai, konversi kandidat lolos, dan publikasi karir.',
+    descriptionAr: 'إدارة خطوط التوظيف والمتقدمين وتحويل المرشحين ونشر الشواغر.',
+    isExecutive: false,
+  },
+  pegawai: {
+    roleCode: 'pegawai',
+    portalNameId: 'Portal Mandiri Pegawai',
+    portalNameAr: 'بوابة الخدمة الذاتية للموظف',
+    badgeId: 'Employee Self-Service (ESS)',
+    badgeAr: 'الخدمة الذاتية للموظف',
+    descriptionId: 'Layanan mandiri presensi Solution P208, pengajuan izin/cuti, unduh slip gaji, dokumen pribadi, dan profil diri.',
+    descriptionAr: 'خدمات الحضور الذاتية وطلب الإجازات وتنزيل قسائم الراتب والوثائق والملف الشخصي.',
+    isExecutive: false,
+  },
+};
+
+export function getRolePortalInfo(roleCode: RoleCode): RolePortalInfo {
+  return ROLE_PORTAL_MAP[roleCode] || ROLE_PORTAL_MAP.pegawai;
+}
+
+export interface AdminMobileNavItemConfig {
+  id: string;
+  labelId: string;
+  labelAr: string;
+  path: string;
+  iconName: string;
+  end?: boolean;
+}
+
+/**
+ * Returns the tailored 4 primary navigation items for each role + 'Lainnya' (/menu)
+ * for the mobile bottom bar in AdminShell.
+ */
+export function getAdminMobileNavForRoles(roles: RoleAssignment[]): AdminMobileNavItemConfig[] {
+  const primary = getPrimaryRole(roles);
+
+  switch (primary) {
+    case 'super_admin':
+      return [
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
+        { id: 'employees', labelId: 'Pegawai', labelAr: 'الموظفون', path: '/employees', iconName: 'Users' },
+        { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', iconName: 'CalendarDays' },
+        { id: 'documents', labelId: 'Dokumen', labelAr: 'الوثائق', path: '/documents', iconName: 'FileText' },
+        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+      ];
+
+    case 'admin_payroll':
+      return [
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
+        { id: 'payroll', labelId: 'Payroll', labelAr: 'الرواتب', path: '/payroll', iconName: 'Banknote' },
+        { id: 'reports', labelId: 'Laporan', labelAr: 'التقارير', path: '/reports', iconName: 'BarChart3' },
+        { id: 'attendance', labelId: 'Presensi', labelAr: 'البصمة', path: '/attendance', iconName: 'Fingerprint' },
+        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+      ];
+
+    case 'recruiter':
+      return [
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
+        { id: 'recruitment', labelId: 'Rekrutmen', labelAr: 'التوظيف', path: '/recruitment', iconName: 'UserPlus' },
+        { id: 'announcements', labelId: 'Pengumuman', labelAr: 'الإعلانات', path: '/announcements', iconName: 'Megaphone' },
+        { id: 'profile', labelId: 'Profil', labelAr: 'الملف', path: '/profile', iconName: 'Users' },
+        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+      ];
+
+    case 'kepala_unit':
+      return [
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
+        { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', iconName: 'CalendarDays' },
+        { id: 'attendance', labelId: 'Presensi', labelAr: 'البصمة', path: '/attendance', iconName: 'Fingerprint' },
+        { id: 'organization', labelId: 'Struktur', labelAr: 'الهيكل', path: '/organization', iconName: 'Building2' },
+        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+      ];
+
+    case 'pembina_yayasan':
+      return [
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
+        { id: 'reports', labelId: 'Laporan', labelAr: 'التقارير', path: '/reports', iconName: 'BarChart3' },
+        { id: 'organization', labelId: 'Struktur', labelAr: 'الهيكل', path: '/organization', iconName: 'Building2' },
+        { id: 'audit', labelId: 'Audit', labelAr: 'التدقيق', path: '/audit', iconName: 'ShieldCheck' },
+        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+      ];
+
+    case 'admin_hr':
+    default:
+      return [
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
+        { id: 'employees', labelId: 'Pegawai', labelAr: 'الموظفون', path: '/employees', iconName: 'Users' },
+        { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', iconName: 'CalendarDays' },
+        { id: 'documents', labelId: 'Dokumen', labelAr: 'الوثائق', path: '/documents', iconName: 'FileText' },
+        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+      ];
+  }
 }

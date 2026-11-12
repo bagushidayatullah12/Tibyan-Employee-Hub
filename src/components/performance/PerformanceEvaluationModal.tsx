@@ -15,6 +15,7 @@ import {
   getSuggestedRecommendations,
 } from '@/utils/performanceEngine';
 import { Award, Check, X, AlertCircle, Save, Send } from 'lucide-react';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface PerformanceEvaluationModalProps {
   review: PerformanceReview | null;
@@ -131,72 +132,79 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-3xl w-full border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-8">
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 overflow-y-auto animate-fadeIn"
+      >
+      <div className="rounded-t-[28px] sm:rounded-[24px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] max-w-3xl w-full overflow-hidden animate-scaleIn my-0 sm:my-8 max-h-[92vh] flex flex-col">
         {/* Header */}
-        <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 rounded-lg">
+        <div className="px-5 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between shrink-0 bg-[var(--nx-surface)]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center rounded-2xl border border-[var(--nx-hairline)] shrink-0">
               <Award className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-semibold text-slate-900 dark:text-white">
+              <h3 className="font-bold text-sm text-[var(--nx-text)]">
                 Form Evaluasi Kinerja Pegawai
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[var(--nx-text-2)]">
                 {rubric.title}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            aria-label="Tutup"
+            className="p-1.5 text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)] rounded-full transition cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto text-xs">
+        <div className="p-5 sm:p-6 space-y-6 overflow-y-auto text-xs flex-1">
           {error && (
-            <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl flex items-center gap-2 text-rose-700 dark:text-rose-300">
+            <div className="p-3 bg-[var(--nx-danger-bg)] rounded-2xl flex items-center gap-2 text-[var(--nx-danger)] border border-[var(--nx-hairline-strong)]">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {/* Employee Info & Live Score Banner */}
-          <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="p-4 bg-[var(--nx-field)] rounded-2xl border border-[var(--nx-hairline)] flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <div className="text-xs text-slate-500">Pegawai Yang Dinilai:</div>
-              <div className="font-bold text-sm text-slate-900 dark:text-white mt-0.5">
+              <div className="text-xs text-[var(--nx-text-2)]">Pegawai Yang Dinilai:</div>
+              <div className="font-bold text-sm text-[var(--nx-text)] mt-0.5">
                 {review?.employee?.full_name || 'Pegawai Ponpes'}
               </div>
-              <div className="text-[11px] text-slate-500 font-mono">
+              <div className="text-[11px] text-[var(--nx-text-2)] font-mono nx-tabular">
                 {review?.employee?.employee_code || 'TY-IKH-001'} &bull; {review?.employee?.position_name || 'Staf'}
               </div>
             </div>
 
-            <div className="flex items-center gap-3 bg-white dark:bg-slate-900 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-              <div className="text-right">
-                <div className="text-[10px] uppercase font-bold text-slate-400">Total Skor</div>
-                <div className="text-2xl font-black text-slate-900 dark:text-white font-mono">
+            <div className="flex items-center gap-3 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-4 py-2.5 rounded-2xl">
+              <div className="text-end">
+                <div className="text-[10px] uppercase font-bold text-[var(--nx-text-2)]">Total Skor</div>
+                <div className="text-2xl font-bold text-[var(--nx-text)] font-mono nx-tabular">
                   {currentTotal}
                 </div>
               </div>
-              <div className="h-8 w-px bg-slate-200 dark:bg-slate-800" />
+              <div className="h-8 w-px bg-[var(--nx-hairline)]" />
               <div>
-                <span className={`px-2.5 py-1 rounded-lg font-bold text-xs border ${gradeInfo.badgeClass}`}>
+                <span className={`px-2.5 py-1 rounded-full font-bold text-xs border ${gradeInfo.badgeClass}`}>
                   Predikat {currentGrade}
                 </span>
-                <div className="text-[10px] text-slate-500 mt-1 font-medium">{gradeInfo.id}</div>
+                <div className="text-[10px] text-[var(--nx-text-2)] mt-1 font-medium">{gradeInfo.id}</div>
               </div>
             </div>
           </div>
 
           {/* Criteria Breakdown */}
           <div className="space-y-4">
-            <h4 className="font-bold text-slate-900 dark:text-white text-xs uppercase tracking-wider">
+            <h4 className="font-bold text-[var(--nx-text)] text-xs uppercase tracking-wider">
               Penilaian Per Kriteria Rubrik ({currentCriteria.length} Kriteria)
             </h4>
 
@@ -205,30 +213,30 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
               return (
                 <div
                   key={criterion.key}
-                  className="p-3.5 bg-white dark:bg-slate-800/30 rounded-xl border border-slate-200/70 dark:border-slate-800 space-y-2.5"
+                  className="p-4 bg-[var(--nx-field)] rounded-2xl border border-[var(--nx-hairline)] space-y-2.5"
                 >
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
                     <div>
-                      <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                      <div className="font-semibold text-[var(--nx-text)] flex items-center gap-2">
                         <span>{idx + 1}. {criterion.label}</span>
-                        <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded">
+                        <span className="text-[10px] font-mono nx-tabular text-[var(--nx-brand)] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-2 py-0.5 rounded-full font-bold">
                           Bobot {criterion.weight}%
                         </span>
                       </div>
                       {criterion.description && (
-                        <p className="text-[11px] text-slate-500 mt-0.5">{criterion.description}</p>
+                        <p className="text-[11px] text-[var(--nx-text-2)] mt-0.5">{criterion.description}</p>
                       )}
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-slate-500">Skor (0-100):</span>
+                      <span className="text-[11px] text-[var(--nx-text-2)]">Skor (0-100):</span>
                       <input
                         type="number"
                         min="0"
                         max="100"
                         value={item.score}
                         onChange={(e) => handleScoreChange(criterion.key, parseFloat(e.target.value))}
-                        className="w-16 px-2 py-1 text-center font-bold font-mono text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white"
+                        className="w-16 px-2 py-1 text-center font-bold font-mono nx-tabular text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] rounded-xl focus:outline-none focus:border-[var(--nx-focus)]"
                       />
                     </div>
                   </div>
@@ -238,7 +246,7 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
                     placeholder="Catatan spesifik untuk kriteria ini (opsional)..."
                     value={item.comments || ''}
                     onChange={(e) => handleCommentChange(criterion.key, e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-800 dark:text-slate-200"
+                    className="w-full px-3 py-2 text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] rounded-xl focus:outline-none focus:border-[var(--nx-focus)]"
                   />
                 </div>
               );
@@ -248,7 +256,7 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
           {/* Qualitative Feedback */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label className="font-semibold text-slate-700 dark:text-slate-300">
+              <label className="font-semibold text-[var(--nx-text)]">
                 Kekuatan / Hal Unggul (Strengths)
               </label>
               <textarea
@@ -256,11 +264,11 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
                 value={strengths}
                 onChange={(e) => setStrengths(e.target.value)}
                 placeholder="Contoh: Sangat konsisten dalam shalat berjamaah dan ramah..."
-                className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none"
+                className="w-full px-3 py-2 text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] rounded-xl focus:outline-none focus:border-[var(--nx-focus)]"
               />
             </div>
             <div className="space-y-1.5">
-              <label className="font-semibold text-slate-700 dark:text-slate-300">
+              <label className="font-semibold text-[var(--nx-text)]">
                 Area Perbaikan (Areas for Improvement)
               </label>
               <textarea
@@ -268,7 +276,7 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
                 value={improvements}
                 onChange={(e) => setImprovements(e.target.value)}
                 placeholder="Contoh: Perlu lebih tertib dalam mengunggah laporan mutabaah..."
-                className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none"
+                className="w-full px-3 py-2 text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] rounded-xl focus:outline-none focus:border-[var(--nx-focus)]"
               />
             </div>
           </div>
@@ -277,23 +285,23 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <div>
-                <h4 className="font-bold text-slate-900 dark:text-white text-xs uppercase tracking-wider">
+                <h4 className="font-bold text-[var(--nx-text)] text-xs uppercase tracking-wider">
                   Rekomendasi Manajerial (Decision Support)
                 </h4>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-[var(--nx-text-2)]">
                   Sebagai pertimbangan pimpinan. Tidak otomatis mengubah gaji/kontrak tanpa workflow terpisah.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleAutoSuggest}
-                className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline font-semibold"
+                className="text-[11px] text-[var(--nx-brand)] hover:underline font-semibold cursor-pointer"
               >
                 Saran Otomatis (Predikat {currentGrade})
               </button>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
               {ALL_RECOMMENDATIONS.map((rec) => {
                 const isSelected = recommendations.includes(rec.key);
                 return (
@@ -301,19 +309,19 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
                     key={rec.key}
                     type="button"
                     onClick={() => toggleRecommendation(rec.key)}
-                    className={`p-2.5 text-left rounded-xl border transition ${
+                    className={`p-3 text-start rounded-2xl border transition cursor-pointer ${
                       isSelected
-                        ? 'bg-indigo-50 border-indigo-300 dark:bg-indigo-950/60 dark:border-indigo-700'
-                        : 'bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 hover:bg-slate-50'
+                        ? 'bg-[var(--nx-brand-soft)] border-[var(--nx-brand)] text-[var(--nx-brand)] font-bold'
+                        : 'bg-[var(--nx-field)] border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:border-[var(--nx-hairline-strong)]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className={`font-semibold text-xs ${isSelected ? 'text-indigo-700 dark:text-indigo-300' : 'text-slate-800 dark:text-slate-200'}`}>
+                      <span className={`font-semibold text-xs ${isSelected ? 'text-[var(--nx-brand)]' : 'text-[var(--nx-text)]'}`}>
                         {rec.label}
                       </span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                      {isSelected && <Check className="w-3.5 h-3.5 text-[var(--nx-brand)]" />}
                     </div>
-                    <p className="text-[10px] text-slate-400 mt-0.5">{rec.desc}</p>
+                    <p className="text-[10px] opacity-80 mt-0.5">{rec.desc}</p>
                   </button>
                 );
               })}
@@ -322,7 +330,7 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
 
           {/* Overall Notes */}
           <div className="space-y-1.5">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
+            <label className="font-semibold text-[var(--nx-text)]">
               Catatan Kesimpulan Evaluasi
             </label>
             <textarea
@@ -330,18 +338,18 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Catatan umum dari Kepala Divisi..."
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none"
+              className="w-full px-3 py-2 text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] rounded-xl focus:outline-none focus:border-[var(--nx-focus)]"
             />
           </div>
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div className="p-4 border-t border-[var(--nx-hairline)] bg-[var(--nx-field)] flex items-center justify-between shrink-0">
           <button
             type="button"
             onClick={onClose}
             disabled={loading}
-            className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-700 rounded-xl transition"
+            className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] px-4 py-2 text-xs font-semibold cursor-pointer"
           >
             Batal
           </button>
@@ -351,7 +359,7 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
               type="button"
               disabled={loading}
               onClick={() => void handleSubmit(false)}
-              className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl transition flex items-center gap-1.5 shadow-sm"
+              className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
               <span>Simpan Draft</span>
@@ -361,14 +369,15 @@ export const PerformanceEvaluationModal: React.FC<PerformanceEvaluationModalProp
               type="button"
               disabled={loading}
               onClick={() => void handleSubmit(true)}
-              className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 rounded-xl transition flex items-center gap-1.5 shadow-sm"
+              className="rounded-full bg-[#064e3b] hover:bg-[#053f30] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-4 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Submit Penilaian</span>
+              <span>{loading ? 'Mengirim...' : 'Kirim Nilai Final'}</span>
             </button>
           </div>
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

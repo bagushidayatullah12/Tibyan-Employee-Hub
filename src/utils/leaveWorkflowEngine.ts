@@ -138,8 +138,8 @@ export function resolveApprovalChain(input: WorkflowRuleInput): ApprovalStepDef[
     const steps: ApprovalStepDef[] = [
       {
         step_number: 1,
-        step_label: 'Persetujuan Kepala Cabang (Mudir)',
-        approver_role: 'kepala_cabang',
+        step_label: 'Persetujuan Pimpinan Pesantren (Mudir)',
+        approver_role: 'pimpinan_pesantren',
       },
       {
         step_number: 2,
@@ -147,8 +147,13 @@ export function resolveApprovalChain(input: WorkflowRuleInput): ApprovalStepDef[
         approver_role: 'admin_hr',
       },
     ];
-    // If duration > 14 days or Umrah/Haji, escalate to Pembina Yayasan
-    if (input.durationDays > 14 || input.leaveTypeCode === 'cuti_ibadah_umrah_haji') {
+    // If duration > 14 days or Pilgrimage/Long Leave, escalate to Pembina Yayasan
+    const isLongOrPilgrimage =
+      input.durationDays > 14 ||
+      ['cuti_ibadah_umrah_haji', 'cuti_haji', 'cuti_umrah', 'cuti_sakit_berkepanjangan', 'cuti_melahirkan'].includes(
+        input.leaveTypeCode
+      );
+    if (isLongOrPilgrimage) {
       steps.push({
         step_number: 3,
         step_label: 'Konfirmasi Pembina Yayasan',
@@ -172,7 +177,12 @@ export function resolveApprovalChain(input: WorkflowRuleInput): ApprovalStepDef[
         approver_role: 'admin_hr',
       },
     ];
-    if (input.durationDays > 14 || input.leaveTypeCode === 'cuti_ibadah_umrah_haji') {
+    const isLongOrPilgrimage =
+      input.durationDays > 14 ||
+      ['cuti_ibadah_umrah_haji', 'cuti_haji', 'cuti_umrah', 'cuti_sakit_berkepanjangan', 'cuti_melahirkan'].includes(
+        input.leaveTypeCode
+      );
+    if (isLongOrPilgrimage) {
       steps.push({
         step_number: 3,
         step_label: 'Konfirmasi Pembina Yayasan',
@@ -208,8 +218,13 @@ export function resolveApprovalChain(input: WorkflowRuleInput): ApprovalStepDef[
     approver_role: 'admin_hr',
   });
 
-  // Long leave (> 14 days) or Umrah/Haji -> Escalation to Pembina Yayasan
-  if (input.durationDays > 14 || input.leaveTypeCode === 'cuti_ibadah_umrah_haji') {
+  // Long leave (> 14 days) or Umrah/Haji/Extended -> Escalation to Pembina Yayasan
+  const isLongOrPilgrimage =
+    input.durationDays > 14 ||
+    ['cuti_ibadah_umrah_haji', 'cuti_haji', 'cuti_umrah', 'cuti_sakit_berkepanjangan', 'cuti_melahirkan'].includes(
+      input.leaveTypeCode
+    );
+  if (isLongOrPilgrimage) {
     steps.push({
       step_number: steps.length + 1,
       step_label: 'Konfirmasi Pembina Yayasan (Cuti Panjang)',

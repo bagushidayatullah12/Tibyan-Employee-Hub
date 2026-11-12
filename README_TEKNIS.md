@@ -53,6 +53,6 @@ src/
   - `AdminShell`: Tampilan desktop-first dengan sidebar collapsible, topbar breadcrumb, pencarian global, dan status gateway.
   - `EmployeeShell`: Tampilan mobile-first dengan task flow ringkas dan bottom navigation bar (Beranda, Izin/Cuti, Paycheck, Dokumen, Profil).
   - *Switcher Mode Demo:* Tombol beralih di footer sidebar / topbar untuk menguji kedua antarmuka secara instan.
-- **Dark Mode:** Mendukung Light, Dark, dan System Preference dengan semantic design tokens dan neumorphism halus.
+- **Dark Mode:** Mendukung Light, Dark, dan System Preference dengan semantic design tokens dan Glassmorphism yang elegan, mewah, dan profesional.
 - **Bilingual & RTL:** Mengubah bahasa ke Bahasa Arab (`ar`) secara otomatis mengubah atribut DOM `dir="rtl"`, membalik sidebar/tabel, dan menggunakan font *Cairo*.
 - **Error Boundary & Fallback:** Menangani runtime error dengan feedback ramah dan aksi reload.

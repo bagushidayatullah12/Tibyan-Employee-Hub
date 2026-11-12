@@ -4,6 +4,8 @@
 import React, { useState } from 'react';
 import { PerformanceReview } from '@/types/performance';
 import { MessageSquareWarning, Check, X, AlertCircle } from 'lucide-react';
+import { ModalPortal } from '../common/ModalPortal';
+import { Button } from '../ui';
 
 interface PerformanceObjectionModalProps {
   review: PerformanceReview | null;
@@ -56,117 +58,134 @@ export const PerformanceObjectionModal: React.FC<PerformanceObjectionModalProps>
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        {/* Header */}
-        <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 rounded-lg">
-              <MessageSquareWarning className="w-5 h-5" />
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn"
+      >
+        <div className="w-full max-w-lg rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden flex flex-col max-h-[92dvh]">
+          {/* Mobile drag handle */}
+          <div
+            className="mx-auto mt-3 mb-1 h-1 w-10 rounded-full bg-[var(--nx-hairline-strong)] md:hidden shrink-0"
+            aria-hidden="true"
+          />
+
+          {/* Header */}
+          <div className="px-6 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-[var(--nx-warning-bg)] flex items-center justify-center text-[var(--nx-warning)] shrink-0">
+                <MessageSquareWarning className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-base text-[var(--nx-text)]">
+                  Ajukan Sanggahan / Keberatan Evaluasi
+                </h3>
+                <p className="text-xs text-[var(--nx-text-2)]">
+                  Hak pegawai untuk mengajukan tinjauan ulang hasil penilaian kerja
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-semibold text-slate-900 dark:text-white">
-                Ajukan Sanggahan / Keberatan Evaluasi
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Hak pegawai untuk mengajukan tinjauan ulang hasil penilaian kerja
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
-          {error && (
-            <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl flex items-center gap-2 text-rose-700 dark:text-rose-300">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* Current Review Summary */}
-          <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
-            <div className="flex justify-between">
-              <span className="text-slate-400">Siklus Penilaian:</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                {review.cycle?.name || 'Evaluasi Kinerja'}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-400">Hasil Penilaian:</span>
-              <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400">
-                Skor {review.total_score} &bull; Predikat {review.grade}
-              </span>
-            </div>
-          </div>
-
-          {/* Mandatory Reason */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-              <span>Alasan Sanggahan <span className="text-rose-500">*</span></span>
-              <span className="text-[10px] text-slate-400 font-normal">Wajib diisi</span>
-            </label>
-            <textarea
-              rows={3}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Jelaskan secara santun dan jelas kriteria atau poin penilaian yang dirasa belum sesuai..."
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none text-slate-900 dark:text-white"
-              required
-            />
-          </div>
-
-          {/* Evidence & Counter Arguments */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
-              Argumen Pendukung & Bukti Kinerja (Opsional)
-            </label>
-            <textarea
-              rows={2}
-              value={counterArguments}
-              onChange={(e) => setCounterArguments(e.target.value)}
-              placeholder="Contoh: Dokumen mutabaah telah diserahkan pada tanggal 12 September ke koordinator..."
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none text-slate-900 dark:text-white"
-            />
-          </div>
-
-          <div className="p-3 bg-amber-50 dark:bg-amber-950/30 rounded-xl border border-amber-200/60 dark:border-amber-800/40 text-[11px] text-amber-800 dark:text-amber-300">
-            Sanggahan Anda akan masuk ke antrean verifikasi Kepala Divisi dan Admin HR untuk dimusyawarahkan.
-          </div>
-
-          {/* Actions */}
-          <div className="pt-3 flex justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
-              disabled={loading}
-              className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition"
+              aria-label="Tutup"
+              className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-4 py-2 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 active:bg-amber-800 rounded-xl flex items-center gap-1.5 shadow-sm transition disabled:opacity-50"
-            >
-              {loading ? (
-                <span>Mengirim...</span>
-              ) : (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>Kirim Sanggahan Resmi</span>
-                </>
-              )}
+              <X className="w-4 h-4" />
             </button>
           </div>
-        </form>
+
+          {/* Form Body */}
+          <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs overflow-y-auto flex-1">
+            {error && (
+              <div className="p-3.5 rounded-[16px] bg-[var(--nx-danger-bg)] border border-[var(--nx-danger)]/30 flex items-center gap-2 text-[var(--nx-danger)]">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* Current Review Summary */}
+            <div className="p-4 rounded-[20px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-1.5">
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--nx-text-2)]">Siklus Penilaian:</span>
+                <span className="font-semibold text-[var(--nx-text)] text-end">
+                  {review.cycle?.name || 'Evaluasi Kinerja'}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--nx-text-2)]">Hasil Penilaian:</span>
+                <span className="font-semibold nx-tabular text-[var(--nx-brand)]">
+                  Skor {review.total_score} &bull; Predikat {review.grade}
+                </span>
+              </div>
+            </div>
+
+            {/* Mandatory Reason */}
+            <div className="space-y-1.5">
+              <label className="font-medium text-xs text-[var(--nx-text)] flex items-center justify-between">
+                <span>
+                  Alasan Sanggahan <span className="text-[var(--nx-danger)]">*</span>
+                </span>
+                <span className="text-[11px] text-[var(--nx-text-3)] font-normal">Wajib diisi</span>
+              </label>
+              <textarea
+                rows={3}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Jelaskan secara santun dan jelas kriteria atau poin penilaian yang dirasa belum sesuai..."
+                className="w-full px-4 py-3 text-sm rounded-[14px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                required
+              />
+            </div>
+
+            {/* Evidence & Counter Arguments */}
+            <div className="space-y-1.5">
+              <label className="font-medium text-xs text-[var(--nx-text)] block">
+                Argumen Pendukung & Bukti Kinerja (Opsional)
+              </label>
+              <textarea
+                rows={2}
+                value={counterArguments}
+                onChange={(e) => setCounterArguments(e.target.value)}
+                placeholder="Contoh: Dokumen mutabaah telah diserahkan pada tanggal 12 September ke koordinator..."
+                className="w-full px-4 py-3 text-sm rounded-[14px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+              />
+            </div>
+
+            <div className="p-3.5 rounded-[16px] bg-[var(--nx-warning-bg)] border border-[var(--nx-gold)]/40 text-xs text-[var(--nx-text)] leading-relaxed">
+              Sanggahan Anda akan masuk ke antrean verifikasi Kepala Divisi dan Admin HR untuk dimusyawarahkan.
+            </div>
+
+            {/* Actions */}
+            <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-[var(--nx-hairline)]">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onClose}
+                disabled={loading}
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={loading}
+              >
+                {loading ? (
+                  <span>Mengirim...</span>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Kirim Sanggahan Resmi</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

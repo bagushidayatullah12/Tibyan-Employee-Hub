@@ -1,20 +1,24 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Download,
   Printer,
   QrCode,
-  CheckCircle2,
-  Lock,
   Calendar,
   Eye,
   FileText,
   AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import type { Paycheck } from '../../types/payroll';
 import { payrollService } from '../../modules/payroll/payrollService';
 import { PaycheckDetailModal } from '../../components/payroll/PaycheckDetailModal';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
+import { getStoredEmployees } from '../../modules/employees/initialEmployees';
+import { Button } from '../../components/ui';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { EmptyState } from '../../components/feedback/EmptyState';
+import { CardSkeleton } from '../../components/feedback/LoadingSkeleton';
 
 export function EmployeePaycheckPage() {
   const { profile } = useAuthStore();
@@ -26,14 +30,33 @@ export function EmployeePaycheckPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadPaychecks = async () => {
+  const effectiveEmployeeId = useMemo(() => {
+    if (profile?.employee_id) return profile.employee_id;
+    try {
+      const list = getStoredEmployees();
+      const found = list.find(
+        (e) =>
+          (profile?.email && e.email?.toLowerCase() === profile.email.toLowerCase()) ||
+          (profile?.full_name && e.full_name?.toLowerCase() === profile.full_name.toLowerCase())
+      );
+      return found?.id || null;
+    } catch {
+      return null;
+    }
+  }, [profile]);
+
+  const loadPaychecks = useCallback(async () => {
     try {
       setIsLoading(true);
       setErrorMsg(null);
-      const empId = profile?.employee_id;
+      const empId = effectiveEmployeeId;
+      if (!empId) {
+        setPaychecks([]);
+        return;
+      }
       // Fetch employee's published/locked paychecks
       const list = await payrollService.getPaychecks({
-        employeeId: empId || undefined,
+        employeeId: empId,
       });
 
       // Filter out drafts that are not visible to employee
@@ -46,11 +69,21 @@ export function EmployeePaycheckPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [effectiveEmployeeId]);
 
   useEffect(() => {
     loadPaychecks();
-  }, [profile?.employee_id]);
+  }, [loadPaychecks]);
+
+  useEffect(() => {
+    const handleUpdated = () => {
+      loadPaychecks();
+    };
+    window.addEventListener('tibyan:notifications-updated', handleUpdated);
+    return () => {
+      window.removeEventListener('tibyan:notifications-updated', handleUpdated);
+    };
+  }, [loadPaychecks]);
 
   const latestPaycheck = paychecks[0];
 
@@ -64,187 +97,234 @@ export function EmployeePaycheckPage() {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Page Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-bold text-appText dark:text-appText-dark">
-            {isAr ? 'قسائم الرواتب' : 'Paycheck & Slip Gaji'}
-          </h1>
-          <p className="text-xs text-appText-muted dark:text-appText-darkMuted">
-            {isAr
-              ? 'الرواتب المحسوبة حسب الشهور الهجرية'
-              : 'Penerbitan slip resmi berbasis bulan Hijriah'}
-          </p>
+    <div className="space-y-6 animate-fadeIn">
+      {/* Top Warm Gold Wash Strong Band */}
+      <div className="nx-wash-gold-strong -mx-5 px-5 pt-4 pb-6 rounded-b-[28px] md:mx-0 md:rounded-[24px] md:p-6 space-y-5">
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <span className="nx-eyebrow block">
+              {isAr ? 'قسائم الرواتب' : 'Paycheck & Slip Gaji'}
+            </span>
+            <h1 className="nx-display-title">
+              {latestPaycheck
+                ? `${latestPaycheck.period?.hijri_month_name || 'Hijriah'} ${latestPaycheck.period?.hijri_year || '1447'} H`
+                : isAr
+                ? 'قسائم الرواتب'
+                : 'Slip Gaji Resmi'}
+            </h1>
+            <p className="text-sm text-[var(--nx-text-2)] leading-relaxed">
+              {isAr
+                ? 'الرواتب المحسوبة حسب الشهور الهجرية'
+                : 'Penerbitan slip resmi berbasis bulan Hijriah'}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+            <button
+              type="button"
+              onClick={() => loadPaychecks()}
+              className="w-11 h-11 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] hover:bg-[var(--nx-field)] flex items-center justify-center transition-colors cursor-pointer"
+              title="Muat Ulang"
+              aria-label="Muat Ulang"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+            {latestPaycheck && (
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleOpenDetail(latestPaycheck)}
+                  title="Cetak Format A4"
+                  aria-label="Cetak Format A4"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span className="hidden sm:inline">Cetak A4</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => handleOpenDetail(latestPaycheck)}
+                  aria-label="Detail dan PDF"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Detail & PDF</span>
+                </Button>
+              </>
+            )}
+          </div>
         </div>
 
+        {/* Highlighted Pill / Card for Latest Take-Home Pay */}
         {latestPaycheck && (
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => handleOpenDetail(latestPaycheck)}
-              className="btn-secondary text-xs px-2.5 py-1.5 flex items-center gap-1"
-              title="Cetak Format A4"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Cetak A4</span>
-            </button>
-            <button
-              onClick={() => handleOpenDetail(latestPaycheck)}
-              className="btn-primary text-xs px-2.5 py-1.5 flex items-center gap-1"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Detail & PDF</span>
-            </button>
+          <div className="rounded-[28px] sm:rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-semibold text-[var(--nx-brand)] uppercase tracking-[0.06em]">
+                  {latestPaycheck.institution?.name || 'Yayasan Ponpes At Tibyan'}
+                </span>
+                <StatusBadge
+                  variant={latestPaycheck.status === 'locked' ? 'neutral' : 'success'}
+                  label={latestPaycheck.status === 'locked' ? 'Terkunci (Final)' : 'Resmi Diterbitkan'}
+                  size="sm"
+                />
+              </div>
+              <p className="text-xs text-[var(--nx-text-2)] nx-tabular truncate">
+                Nomor: {latestPaycheck.paycheck_no}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+              <div className="sm:text-end">
+                <span className="text-[11px] font-medium text-[var(--nx-text-2)] block">
+                  Total Diterima (Take Home Pay)
+                </span>
+                <div className="text-[28px] sm:text-[32px] leading-none font-medium text-[var(--nx-text)] nx-tabular tracking-tight mt-1">
+                  Rp {latestPaycheck.net.toLocaleString('id-ID')}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleOpenDetail(latestPaycheck)}
+                className="w-12 h-12 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-gold-wash)] text-[var(--nx-brand)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                title="Lihat Verifikasi QR & Slip Lengkap"
+                aria-label="Lihat Verifikasi QR dan Slip Lengkap"
+              >
+                <QrCode className="w-6 h-6" />
+              </button>
+            </div>
           </div>
         )}
       </div>
 
       {errorMsg && (
-        <div className="p-3 bg-feedback-danger/10 border border-feedback-danger/20 text-feedback-danger rounded-xl flex items-start gap-2 text-xs">
-          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <div className="flex-1">{errorMsg}</div>
+        <div className="p-4 rounded-[20px] bg-[var(--nx-danger-bg)] border border-[var(--nx-danger)]/20 text-[var(--nx-danger)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="font-semibold">{errorMsg}</span>
+          </div>
+          <Button type="button" variant="secondary" size="sm" onClick={() => loadPaychecks()}>
+            Coba Lagi
+          </Button>
         </div>
       )}
 
-      {/* Featured Latest Paycheck Card (Neumorphic) */}
-      {latestPaycheck ? (
-        <div className="neu-surface p-5 space-y-4 border border-primary/20">
-          {/* Header Slip */}
-          <div className="flex items-start justify-between border-b border-gray-200/70 dark:border-surface-darkElevated/70 pb-3">
-            <div>
-              <span className="text-[10px] font-bold text-primary uppercase">
-                {latestPaycheck.institution?.name || 'Yayasan Ponpes At Tibyan'}
-              </span>
-              <h2 className="text-sm font-bold text-appText dark:text-appText-dark">
-                Slip Gaji — Periode {latestPaycheck.period?.hijri_month_name || 'Hijriah'}{' '}
-                {latestPaycheck.period?.hijri_year || '1447'} H
-              </h2>
-              <p className="text-[10px] text-appText-muted dark:text-appText-darkMuted font-mono">
-                Nomor: {latestPaycheck.paycheck_no}
-              </p>
-            </div>
-            <div className="flex items-center gap-1 text-[10px] font-semibold text-feedback-success bg-feedback-success/10 px-2 py-0.5 rounded-full">
-              {latestPaycheck.status === 'locked' ? (
-                <>
-                  <Lock className="w-3 h-3 text-blue-600" />
-                  <span className="text-blue-600">Terkunci (Final)</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>Resmi Diterbitkan</span>
-                </>
-              )}
-            </div>
+      {/* Breakdown Card / Loading / Empty State */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-3">
+          <CardSkeleton />
+          <CardSkeleton />
+        </div>
+      ) : latestPaycheck ? (
+        <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--nx-hairline)]">
+            <h2 className="text-sm font-semibold text-[var(--nx-text)] truncate">
+              Slip Gaji — Periode {latestPaycheck.period?.hijri_month_name || 'Hijriah'}{' '}
+              {latestPaycheck.period?.hijri_year || '1447'} H
+            </h2>
+            <span className="text-xs text-[var(--nx-text-2)] nx-tabular shrink-0">
+              {new Date(latestPaycheck.published_at).toLocaleDateString('id-ID')}
+            </span>
           </div>
 
-          {/* Quick Summary Breakdown */}
-          <div className="space-y-2 text-xs">
-            <div className="flex justify-between py-1 border-b border-black/5 dark:border-white/5">
-              <span className="text-appText-muted">Total Pendapatan Bruto</span>
-              <span className="font-semibold font-mono">
+          <div className="space-y-2.5 text-sm">
+            <div className="flex items-center justify-between py-2 border-b border-[var(--nx-hairline)]">
+              <span className="text-[var(--nx-text-2)]">Total Pendapatan Bruto</span>
+              <span className="font-semibold text-[var(--nx-text)] nx-tabular">
                 Rp {latestPaycheck.gross.toLocaleString('id-ID')}
               </span>
             </div>
-            <div className="flex justify-between py-1 border-b border-black/5 dark:border-white/5 text-feedback-danger">
+            <div className="flex items-center justify-between py-2 border-b border-[var(--nx-hairline)] text-[var(--nx-danger)]">
               <span>Total Potongan</span>
-              <span className="font-semibold font-mono">
+              <span className="font-semibold nx-tabular">
                 - Rp {latestPaycheck.deductions.toLocaleString('id-ID')}
               </span>
             </div>
-
-            {/* Net Pay Total */}
-            <div className="pt-3 border-t-2 border-primary/20 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] uppercase font-bold text-appText-muted dark:text-appText-darkMuted">
-                  Total Diterima (Take Home Pay)
-                </span>
-                <div className="text-2xl font-black text-primary dark:text-primary-light">
-                  Rp {latestPaycheck.net.toLocaleString('id-ID')}
-                </div>
-              </div>
-              <div
-                onClick={() => handleOpenDetail(latestPaycheck)}
-                className="p-2 bg-white dark:bg-black/30 rounded-xl border border-gray-200/80 dark:border-surface-darkElevated cursor-pointer hover:border-primary transition-colors"
-                title="Lihat Verifikasi QR & Slip Lengkap"
-              >
-                <QrCode className="w-9 h-9 text-primary" />
-              </div>
-            </div>
           </div>
 
-          <div className="pt-1 flex justify-end">
+          <div className="flex justify-end pt-1">
             <button
+              type="button"
               onClick={() => handleOpenDetail(latestPaycheck)}
-              className="text-xs text-primary font-semibold hover:underline flex items-center gap-1"
+              className="text-xs font-semibold text-[var(--nx-brand)] hover:underline flex items-center gap-1.5 cursor-pointer py-1"
             >
-              <Eye className="w-3.5 h-3.5" />
+              <Eye className="w-4 h-4" />
               <span>Lihat Rincian Komponen Gaji & Slip Cetak A4</span>
             </button>
           </div>
         </div>
       ) : (
-        !isLoading && (
-          <div className="neu-surface p-8 text-center space-y-2 text-xs text-appText-muted">
-            <FileText className="w-10 h-10 mx-auto text-appText-muted/60" />
-            <p className="font-medium text-sm text-appText dark:text-appText-dark">
-              Belum ada slip gaji yang diterbitkan
-            </p>
-            <p className="text-[11px]">
-              Slip gaji resmi berbasis bulan Hijriah akan muncul di sini setelah dipublikasikan oleh bagian keuangan.
-            </p>
-          </div>
-        )
+        <EmptyState
+          icon={<FileText className="w-6 h-6 text-[var(--nx-text-3)]" />}
+          title="Belum ada slip gaji yang diterbitkan"
+          description="Slip gaji resmi berbasis bulan Hijriah akan muncul di sini setelah dipublikasikan oleh bagian keuangan."
+        />
       )}
 
       {/* Paycheck History Section */}
-      <div className="space-y-3 pt-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-appText-muted dark:text-appText-darkMuted flex items-center gap-1.5">
-          <Calendar className="w-3.5 h-3.5" />
-          <span>{isAr ? 'سجل قسائم الرواتب السابقة' : 'Riwayat Slip Gaji'}</span>
-        </h3>
-
-        <div className="space-y-2">
-          {paychecks.map((pc) => (
-            <div
-              key={pc.id}
-              onClick={() => handleOpenDetail(pc)}
-              className="neu-surface p-3.5 flex items-center justify-between cursor-pointer hover:border-primary/40 transition-colors"
-            >
-              <div className="space-y-0.5">
-                <div className="font-bold text-xs text-appText dark:text-appText-dark">
-                  {pc.period?.hijri_month_name || 'Periode'} {pc.period?.hijri_year || '1447'} H
-                </div>
-                <div className="text-[10px] text-appText-muted font-mono">
-                  {pc.paycheck_no} • {new Date(pc.published_at).toLocaleDateString('id-ID')}
-                </div>
-              </div>
-
-              <div className="text-right flex items-center gap-3">
-                <div>
-                  <div className="font-mono font-bold text-xs text-primary dark:text-primary-light">
-                    Rp {pc.net.toLocaleString('id-ID')}
-                  </div>
-                  <div className="text-[10px] text-feedback-success font-medium">
-                    {pc.status === 'locked' ? 'Final (Locked)' : 'Diterbitkan'}
-                  </div>
-                </div>
-                <Eye className="w-4 h-4 text-appText-muted" />
-              </div>
-            </div>
-          ))}
-
-          {paychecks.length === 0 && !isLoading && (
-            <div className="p-4 text-center text-[11px] text-appText-muted">
-              Tidak ada arsip slip gaji.
-            </div>
-          )}
+      <div className="space-y-3 pt-1">
+        <div className="flex items-center gap-2">
+          <Calendar className="w-4 h-4 text-[var(--nx-brand)]" />
+          <h3 className="nx-section-title">
+            {isAr ? 'سجل قسائم الرواتب السابقة' : 'Riwayat Slip Gaji'}
+          </h3>
         </div>
+
+        {!isLoading && (
+          <div className="space-y-2.5">
+            {paychecks.map((pc) => (
+              <div
+                key={pc.id}
+                onClick={() => handleOpenDetail(pc)}
+                className="nx-row-card justify-between cursor-pointer"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleOpenDetail(pc);
+                  }
+                }}
+                role="button"
+                aria-label={`Slip Gaji ${pc.period?.hijri_month_name || 'Periode'} ${pc.period?.hijri_year || '1447'} H`}
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-semibold text-sm text-[var(--nx-text)] truncate">
+                    {pc.period?.hijri_month_name || 'Periode'} {pc.period?.hijri_year || '1447'} H
+                  </div>
+                  <div className="text-xs text-[var(--nx-text-2)] nx-tabular truncate">
+                    {pc.paycheck_no} • {new Date(pc.published_at).toLocaleDateString('id-ID')}
+                  </div>
+                </div>
+
+                <div className="text-end flex items-center gap-3 shrink-0">
+                  <div>
+                    <div className="font-semibold text-sm text-[var(--nx-text)] nx-tabular">
+                      Rp {pc.net.toLocaleString('id-ID')}
+                    </div>
+                    <div className="text-[11px] text-[var(--nx-text-2)] font-medium">
+                      {pc.status === 'locked' ? 'Final (Locked)' : 'Diterbitkan'}
+                    </div>
+                  </div>
+                  <Eye className="w-4 h-4 text-[var(--nx-text-3)]" />
+                </div>
+              </div>
+            ))}
+
+            {paychecks.length === 0 && (
+              <p className="p-4 text-center text-xs text-[var(--nx-text-3)]">
+                Tidak ada arsip slip gaji.
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="text-[10px] text-center text-appText-muted dark:text-appText-darkMuted pt-2">
+      <p className="text-[11px] text-center text-[var(--nx-text-3)] pt-1">
         * Dokumen slip gaji ini diterbitkan otomatis secara digital dan sah tanpa tanda tangan basah.
-      </div>
+      </p>
 
       {/* Paycheck Detail & Printable Slip Modal */}
       <PaycheckDetailModal

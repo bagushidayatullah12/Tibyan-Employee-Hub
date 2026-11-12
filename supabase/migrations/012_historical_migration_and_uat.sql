@@ -1,6 +1,13 @@
 -- supabase/migrations/012_historical_migration_and_uat.sql
 -- Migration schema for Historical Data Migration (7-8 years), Staging, Reconciliation, and UAT Sign-off
 
+-- Ensure foundational institutions exist for foreign key integrity
+INSERT INTO public.institutions (id, name, slug, branch_type, address, phone, email, active)
+VALUES
+    ('11111111-1111-1111-1111-111111111111', 'Ponpes At Tibyan Ikhwan', 'ikhwan', 'ikhwan', 'Jl. Pesantren No. 1, Kampus Ikhwan At Tibyan', '+62 812-1111-2222', 'ikhwan@tibyan.sch.id', true),
+    ('22222222-2222-2222-2222-222222222222', 'Ponpes At Tibyan Akhwat', 'akhwat', 'akhwat', 'Jl. Pesantren No. 2, Kampus Akhwat At Tibyan', '+62 812-3333-4444', 'akhwat@tibyan.sch.id', true)
+ON CONFLICT (id) DO NOTHING;
+
 -- 1. Source Archives (Immutable raw archive files with cryptographic checksum)
 CREATE TABLE IF NOT EXISTS public.migration_sources (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -117,53 +124,29 @@ CREATE POLICY "Admin full access to migration sources"
     ON public.migration_sources
     FOR ALL
     TO authenticated
-    USING (
-        EXISTS (
-            SELECT 1 FROM public.user_roles ur
-            JOIN public.roles r ON ur.role_id = r.id
-            WHERE ur.user_id = auth.uid() AND ur.is_active = true
-            AND r.name IN ('super_admin', 'admin_hr')
-        )
-    );
+    USING (public.is_super_admin() OR public.has_role('admin_hr'))
+    WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
 
 CREATE POLICY "Admin full access to migration batches"
     ON public.migration_batches
     FOR ALL
     TO authenticated
-    USING (
-        EXISTS (
-            SELECT 1 FROM public.user_roles ur
-            JOIN public.roles r ON ur.role_id = r.id
-            WHERE ur.user_id = auth.uid() AND ur.is_active = true
-            AND r.name IN ('super_admin', 'admin_hr')
-        )
-    );
+    USING (public.is_super_admin() OR public.has_role('admin_hr'))
+    WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
 
 CREATE POLICY "Admin full access to staging rows"
     ON public.migration_staging_rows
     FOR ALL
     TO authenticated
-    USING (
-        EXISTS (
-            SELECT 1 FROM public.user_roles ur
-            JOIN public.roles r ON ur.role_id = r.id
-            WHERE ur.user_id = auth.uid() AND ur.is_active = true
-            AND r.name IN ('super_admin', 'admin_hr')
-        )
-    );
+    USING (public.is_super_admin() OR public.has_role('admin_hr'))
+    WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
 
 CREATE POLICY "Admin full access to discrepancies"
     ON public.migration_discrepancies
     FOR ALL
     TO authenticated
-    USING (
-        EXISTS (
-            SELECT 1 FROM public.user_roles ur
-            JOIN public.roles r ON ur.role_id = r.id
-            WHERE ur.user_id = auth.uid() AND ur.is_active = true
-            AND r.name IN ('super_admin', 'admin_hr', 'admin_payroll')
-        )
-    );
+    USING (public.is_super_admin() OR public.has_role('admin_hr') OR public.has_role('admin_payroll'))
+    WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr') OR public.has_role('admin_payroll'));
 
 CREATE POLICY "Authenticated users view UAT checklists and signoffs"
     ON public.uat_checklists
@@ -176,12 +159,18 @@ CREATE POLICY "Testers and admins update UAT checklists"
     FOR ALL
     TO authenticated
     USING (
-        EXISTS (
-            SELECT 1 FROM public.user_roles ur
-            JOIN public.roles r ON ur.role_id = r.id
-            WHERE ur.user_id = auth.uid() AND ur.is_active = true
-            AND r.name IN ('super_admin', 'admin_hr', 'admin_payroll', 'kepala_divisi', 'pembina_yayasan')
-        )
+        public.is_super_admin()
+        OR public.is_pembina_yayasan()
+        OR public.has_role('admin_hr')
+        OR public.has_role('admin_payroll')
+        OR public.has_role('kepala_divisi')
+    )
+    WITH CHECK (
+        public.is_super_admin()
+        OR public.is_pembina_yayasan()
+        OR public.has_role('admin_hr')
+        OR public.has_role('admin_payroll')
+        OR public.has_role('kepala_divisi')
     );
 
 CREATE POLICY "Authenticated users view UAT signoffs"
@@ -195,10 +184,16 @@ CREATE POLICY "Role owners update their UAT signoff"
     FOR ALL
     TO authenticated
     USING (
-        EXISTS (
-            SELECT 1 FROM public.user_roles ur
-            JOIN public.roles r ON ur.role_id = r.id
-            WHERE ur.user_id = auth.uid() AND ur.is_active = true
-            AND r.name IN ('super_admin', 'admin_hr', 'admin_payroll', 'kepala_divisi', 'pembina_yayasan')
-        )
+        public.is_super_admin()
+        OR public.is_pembina_yayasan()
+        OR public.has_role('admin_hr')
+        OR public.has_role('admin_payroll')
+        OR public.has_role('kepala_divisi')
+    )
+    WITH CHECK (
+        public.is_super_admin()
+        OR public.is_pembina_yayasan()
+        OR public.has_role('admin_hr')
+        OR public.has_role('admin_payroll')
+        OR public.has_role('kepala_divisi')
     );

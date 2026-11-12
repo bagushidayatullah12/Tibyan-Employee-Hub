@@ -44,14 +44,13 @@ describe('Tahap 7 — Seed, Demo Matrix, dan Environment Hygiene', () => {
       expect(seedContent).toMatch(/ON CONFLICT\s*\(\s*slug\s*\)\s*DO UPDATE/i);
     });
 
-    it('seeds all 10 canonical roles from Matriks Hak Akses', () => {
+    it('seeds all canonical roles from Matriks Hak Akses', () => {
       const requiredRoles: RoleCode[] = [
         'super_admin',
         'pembina_yayasan',
         'admin_hr',
         'admin_payroll',
         'pimpinan_pesantren',
-        'kepala_cabang',
         'kepala_divisi',
         'kepala_unit',
         'recruiter',
@@ -152,7 +151,7 @@ describe('Tahap 7 — Seed, Demo Matrix, dan Environment Hygiene', () => {
   });
 
   describe('3. Dev-Only Role Fixture Modal Component', () => {
-    it('renders floating trigger and allows switching to any of the 10 demo roles in DEV mode', () => {
+    it('renders floating trigger and allows switching to any of the demo roles in DEV mode', () => {
       render(<DevRoleFixtureModal />);
 
       // Trigger pill is visible in DEV
@@ -186,7 +185,7 @@ describe('Tahap 7 — Seed, Demo Matrix, dan Environment Hygiene', () => {
       // Verify that useAuthStore was updated to Admin Payroll mock session
       const state = useAuthStore.getState();
       expect(state.profile?.id).toBe(payrollUser.profile.id);
-      expect(state.profile?.full_name).toBe('Ustadz Rahmat Hidayat, S.E.');
+      expect(state.profile?.full_name).toBe('M. NASHIRUDDIN AL BANI, S.Sos.');
       expect(state.roles[0].role_code).toBe('admin_payroll');
       expect(state.isDemoSession).toBe(true);
     });
@@ -199,7 +198,7 @@ describe('Tahap 7 — Seed, Demo Matrix, dan Environment Hygiene', () => {
       // Filter by Akhwat
       fireEvent.click(screen.getByText('Akhwat'));
       expect(screen.getByText('Admin HR — Akhwat')).toBeInTheDocument();
-      expect(screen.getByText(/Ustadzah Siti Maryam/i)).toBeInTheDocument();
+      expect(screen.getByText(/UMMI ALIYAH/i)).toBeInTheDocument();
       expect(screen.queryByText('Admin HR — Ikhwan')).not.toBeInTheDocument();
 
       // Filter by Ikhwan

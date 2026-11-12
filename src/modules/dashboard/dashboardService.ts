@@ -55,7 +55,7 @@ export const dashboardService = {
     return leaderMetricService.getLeaderMetrics(profileId, divisionId, isDemoSession);
   },
 
-  // 5. Branch Leader (Kepala Cabang)
+  // 5. Branch Leader (Pimpinan Pesantren)
   async getBranchLeaderMetrics(institutionId: string) {
     const envelope = await leaderMetricService.getBranchLeaderMetrics(institutionId);
     return envelope.data;

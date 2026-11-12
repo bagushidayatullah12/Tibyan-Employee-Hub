@@ -11,11 +11,14 @@ interface UIState {
    */
   activeViewMode: AppViewMode;
   isSidebarOpen: boolean;
+  isMobileMenuOpen: boolean;
   setTheme: (theme: ThemeMode) => void;
   setLocale: (locale: Locale) => void;
   setActiveViewMode: (mode: AppViewMode) => void;
   toggleSidebar: () => void;
   setSidebarOpen: (isOpen: boolean) => void;
+  toggleMobileMenu: () => void;
+  setMobileMenuOpen: (isOpen: boolean) => void;
 }
 
 const getInitialTheme = (): ThemeMode => {
@@ -39,6 +42,7 @@ export const useUIStore = create<UIState>((set) => ({
   locale: getInitialLocale(),
   activeViewMode: 'admin',
   isSidebarOpen: true,
+  isMobileMenuOpen: false,
 
   setTheme: (theme) => {
     localStorage.setItem('tibyan_theme', theme);
@@ -55,4 +59,8 @@ export const useUIStore = create<UIState>((set) => ({
   toggleSidebar: () => set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
 
   setSidebarOpen: (isSidebarOpen) => set({ isSidebarOpen }),
+
+  toggleMobileMenu: () => set((state) => ({ isMobileMenuOpen: !state.isMobileMenuOpen })),
+
+  setMobileMenuOpen: (isMobileMenuOpen) => set({ isMobileMenuOpen }),
 }));

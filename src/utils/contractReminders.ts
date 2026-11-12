@@ -107,7 +107,7 @@ export function formatContractStatus(
     return {
       labelId: 'Kedaluwarsa',
       labelAr: 'منتهي الصلاحية',
-      badgeClass: 'bg-feedback-danger/10 text-feedback-danger border border-feedback-danger/20',
+      badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400 border border-rose-500/30',
     };
   }
 
@@ -115,7 +115,7 @@ export function formatContractStatus(
     return {
       labelId: 'Segera Berakhir (1 Bulan)',
       labelAr: 'ينتهي قريباً (شهر واحد)',
-      badgeClass: 'bg-feedback-danger/10 text-feedback-danger border border-feedback-danger/20 animate-pulse',
+      badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400 border border-rose-500/30 animate-pulse',
     };
   }
 
@@ -123,7 +123,7 @@ export function formatContractStatus(
     return {
       labelId: 'Pengingat (2 Bulan)',
       labelAr: 'تنبيه (شهران)',
-      badgeClass: 'bg-feedback-warning/10 text-feedback-warning border border-feedback-warning/20',
+      badgeClass: 'bg-transparent text-amber-700 dark:text-amber-400 border border-amber-500/30',
     };
   }
 
@@ -131,7 +131,7 @@ export function formatContractStatus(
     return {
       labelId: 'Pengingat (3 Bulan)',
       labelAr: 'تنبيه (3 أشهر)',
-      badgeClass: 'bg-feedback-info/10 text-feedback-info border border-feedback-info/20',
+      badgeClass: 'bg-transparent text-sky-700 dark:text-sky-400 border border-sky-500/30',
     };
   }
 
@@ -140,25 +140,25 @@ export function formatContractStatus(
       return {
         labelId: 'Aktif',
         labelAr: 'نشط',
-        badgeClass: 'bg-feedback-success/10 text-feedback-success border border-feedback-success/20',
+        badgeClass: 'bg-transparent text-emerald-700 dark:text-emerald-400 border border-emerald-500/30',
       };
     case 'draft':
       return {
         labelId: 'Draft',
         labelAr: 'مسودة',
-        badgeClass: 'bg-gray-100 dark:bg-surface-darkElevated text-appText-muted dark:text-appText-darkMuted',
+        badgeClass: 'bg-transparent text-appText-muted dark:text-appText-darkMuted border border-[var(--neuo-border)]',
       };
     case 'renewed':
       return {
         labelId: 'Diperpanjang',
         labelAr: 'تم التجديد',
-        badgeClass: 'bg-primary/10 text-primary border border-primary/20',
+        badgeClass: 'bg-transparent text-primary border border-primary/30',
       };
     case 'terminated':
       return {
         labelId: 'Dihentikan',
         labelAr: 'مفسوخ',
-        badgeClass: 'bg-feedback-danger/10 text-feedback-danger',
+        badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400 border border-rose-500/30',
       };
     default:
       return {

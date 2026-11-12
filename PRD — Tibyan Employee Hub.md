@@ -134,7 +134,7 @@ Sebagai pelamar, saya ingin melihat lowongan, mengirim formulir/CV tanpa akun, d
 - Dark mode.
 - Indonesia/Arab dengan RTL untuk tampilan Arab.
 - Plus Jakarta Sans dan Cairo.
-- Neumorphism tetap menjaga kontras dan aksesibilitas.
+- Glassmorphism elegan tetap menjaga kontras dan aksesibilitas (WCAG AA).
 - A4 print layout.
 - Target query umum <2 detik pada koneksi normal.
 - RLS diuji per role/scope.

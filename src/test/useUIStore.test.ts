@@ -43,4 +43,13 @@ describe('useUIStore', () => {
     toggleSidebar();
     expect(useUIStore.getState().isSidebarOpen).toBe(true);
   });
+
+  it('melakukan toggle dan set pada menu drawer mobile', () => {
+    const { toggleMobileMenu, setMobileMenuOpen } = useUIStore.getState();
+    expect(useUIStore.getState().isMobileMenuOpen).toBe(false);
+    toggleMobileMenu();
+    expect(useUIStore.getState().isMobileMenuOpen).toBe(true);
+    setMobileMenuOpen(false);
+    expect(useUIStore.getState().isMobileMenuOpen).toBe(false);
+  });
 });

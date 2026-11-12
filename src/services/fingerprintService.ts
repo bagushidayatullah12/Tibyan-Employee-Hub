@@ -1,7 +1,7 @@
 // src/services/fingerprintService.ts
 // Service layer for Solution P208 device health, heartbeat, event ingestion, quarantine, and attendance
 
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
   AttendanceRecord,
   FingerprintDevice,
@@ -142,19 +142,17 @@ const MOCK_ATTENDANCE_RECORDS: AttendanceRecord[] = [
 ];
 
 // In test environments or when no remote Supabase is configured, use fast in-memory store
-const useLiveSupabase = Boolean(
+const useLiveSupabase = () =>
   typeof import.meta !== 'undefined' &&
-  import.meta.env?.VITE_SUPABASE_URL &&
-  !import.meta.env.VITE_SUPABASE_URL.includes('localhost') &&
-  import.meta.env.MODE !== 'test'
-);
+  import.meta.env?.MODE !== 'test' &&
+  isSupabaseConfigured();
 
 export const fingerprintService = {
   /**
    * Fetch all registered Solution P208 terminals
    */
   async getDevices(institutionId?: string): Promise<FingerprintDevice[]> {
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         let query = supabase.from('fingerprint_devices').select('*').order('name');
         if (institutionId) {
@@ -179,7 +177,7 @@ export const fingerprintService = {
    * Process and update gateway heartbeat
    */
   async recordHeartbeat(payload: GatewayHeartbeatPayload): Promise<{ success: boolean }> {
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         await supabase
           .from('fingerprint_devices')

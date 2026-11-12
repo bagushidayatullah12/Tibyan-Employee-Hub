@@ -1,5 +1,6 @@
-import { supabase } from '../../../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
 import type { SuperAdminDashboardMetrics } from '../../../types/dashboard';
+import { getStoredEmployees } from '../../employees/initialEmployees';
 import {
   executeDbQuery,
   executeCountQuery,
@@ -9,16 +10,18 @@ import {
 
 export const superAdminMetricService = {
   async getMetrics(isDemoSession = false): Promise<DashboardEnvelope<SuperAdminDashboardMetrics>> {
-    if (isDemoSession) {
+    if (isDemoSession || !isSupabaseConfigured()) {
+      const stored = getStoredEmployees();
+      const activeCount = stored.filter((e) => e.active).length;
       return createSuccessEnvelope(
         {
           totalInstitutions: 2,
-          totalActiveUsers: 140,
-          totalEmployees: 140,
+          totalActiveUsers: activeCount,
+          totalEmployees: stored.length,
           deviceGatewayStatus: 'online',
           onlineDevicesCount: 2,
           totalDevicesCount: 2,
-          recentAuditCount: 24,
+          recentAuditCount: 0,
           databaseHealth: 'healthy',
         },
         false

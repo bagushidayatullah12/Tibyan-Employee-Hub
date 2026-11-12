@@ -8,6 +8,40 @@
 -- 5. Conversion of hired candidates to employee profiles without re-entry
 -- 6. Role-based scope (Super Admin, Admin HR, Kepala Divisi terkait)
 
+-- Helper Functions (Idempotent definitions for self-contained execution)
+CREATE OR REPLACE FUNCTION public.current_profile_id()
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT id FROM public.profiles WHERE auth_user_id = auth.uid() LIMIT 1;
+$$;
+GRANT EXECUTE ON FUNCTION public.current_profile_id() TO authenticated, anon;
+
+CREATE OR REPLACE FUNCTION public.current_user_institution_id()
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT institution_id
+    FROM public.profiles
+    WHERE auth_user_id = auth.uid()
+      AND status = 'active'
+    LIMIT 1;
+$$;
+GRANT EXECUTE ON FUNCTION public.current_user_institution_id() TO authenticated, anon;
+
+-- Ensure foundational institutions exist for foreign key integrity
+INSERT INTO public.institutions (id, name, slug, branch_type, address, phone, email, active)
+VALUES
+    ('11111111-1111-1111-1111-111111111111', 'Ponpes At Tibyan Ikhwan', 'ikhwan', 'ikhwan', 'Jl. Pesantren No. 1, Kampus Ikhwan At Tibyan', '+62 812-1111-2222', 'ikhwan@tibyan.sch.id', true),
+    ('22222222-2222-2222-2222-222222222222', 'Ponpes At Tibyan Akhwat', 'akhwat', 'akhwat', 'Jl. Pesantren No. 2, Kampus Akhwat At Tibyan', '+62 812-3333-4444', 'akhwat@tibyan.sch.id', true)
+ON CONFLICT (id) DO NOTHING;
+
 -- 1. Job Postings Table
 CREATE TABLE IF NOT EXISTS public.job_postings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -96,14 +130,11 @@ CREATE POLICY "Internal view all job postings"
     ON public.job_postings FOR SELECT
     TO authenticated
     USING (
-        EXISTS (
-            SELECT 1 FROM public.role_assignments ra
-            WHERE ra.user_id = auth.uid()
-            AND (
-                ra.role_code IN ('super_admin', 'pembina_yayasan')
-                OR (ra.institution_id = job_postings.institution_id AND ra.role_code IN ('admin_hr', 'kepala_cabang', 'kepala_divisi'))
-            )
-        )
+        public.is_super_admin()
+        OR public.is_pembina_yayasan()
+        OR (public.has_role('admin_hr') AND (institution_id IS NULL OR institution_id IN (SELECT public.current_user_institution_ids())))
+        OR (public.has_role('kepala_cabang') AND (institution_id IS NULL OR institution_id IN (SELECT public.current_user_institution_ids())))
+        OR (public.has_role('kepala_divisi') AND (institution_id IS NULL OR institution_id IN (SELECT public.current_user_institution_ids())))
     );
 
 -- HR & Super Admin can manage job postings
@@ -111,14 +142,12 @@ CREATE POLICY "HR manage job postings"
     ON public.job_postings FOR ALL
     TO authenticated
     USING (
-        EXISTS (
-            SELECT 1 FROM public.role_assignments ra
-            WHERE ra.user_id = auth.uid()
-            AND (
-                ra.role_code = 'super_admin'
-                OR (ra.institution_id = job_postings.institution_id AND ra.role_code = 'admin_hr')
-            )
-        )
+        public.is_super_admin()
+        OR (public.has_role('admin_hr') AND (institution_id IS NULL OR institution_id IN (SELECT public.current_user_institution_ids())))
+    )
+    WITH CHECK (
+        public.is_super_admin()
+        OR (public.has_role('admin_hr') AND (institution_id IS NULL OR institution_id IN (SELECT public.current_user_institution_ids())))
     );
 
 -- RLS Policies for applications:
@@ -133,32 +162,25 @@ CREATE POLICY "Internal view applications"
     ON public.applications FOR SELECT
     TO authenticated
     USING (
-        EXISTS (
-            SELECT 1 FROM public.role_assignments ra
-            JOIN public.job_postings jp ON jp.id = applications.job_id
-            WHERE ra.user_id = auth.uid()
-            AND (
-                ra.role_code IN ('super_admin', 'pembina_yayasan')
-                OR (ra.institution_id = applications.institution_id AND ra.role_code IN ('admin_hr', 'kepala_cabang'))
-                OR (ra.role_code = 'kepala_divisi' AND ra.scope_id = jp.division_id)
-            )
-        )
+        public.is_super_admin()
+        OR public.is_pembina_yayasan()
+        OR (public.has_role('admin_hr') AND institution_id IN (SELECT public.current_user_institution_ids()))
+        OR (public.has_role('kepala_cabang') AND institution_id IN (SELECT public.current_user_institution_ids()))
+        OR (public.has_role('kepala_divisi') AND institution_id IN (SELECT public.current_user_institution_ids()))
     );
 
 CREATE POLICY "Internal manage applications"
-    ON public.applications FOR UPDATE
+    ON public.applications FOR ALL
     TO authenticated
     USING (
-        EXISTS (
-            SELECT 1 FROM public.role_assignments ra
-            JOIN public.job_postings jp ON jp.id = applications.job_id
-            WHERE ra.user_id = auth.uid()
-            AND (
-                ra.role_code = 'super_admin'
-                OR (ra.institution_id = applications.institution_id AND ra.role_code = 'admin_hr')
-                OR (ra.role_code = 'kepala_divisi' AND ra.scope_id = jp.division_id)
-            )
-        )
+        public.is_super_admin()
+        OR (public.has_role('admin_hr') AND institution_id IN (SELECT public.current_user_institution_ids()))
+        OR (public.has_role('kepala_cabang') AND institution_id IN (SELECT public.current_user_institution_ids()))
+    )
+    WITH CHECK (
+        public.is_super_admin()
+        OR (public.has_role('admin_hr') AND institution_id IN (SELECT public.current_user_institution_ids()))
+        OR (public.has_role('kepala_cabang') AND institution_id IN (SELECT public.current_user_institution_ids()))
     );
 
 -- Seed Data: Sample Job Postings & Seed Pipeline
@@ -169,8 +191,8 @@ INSERT INTO public.job_postings (
 (
     'c0000000-0000-0000-0000-000000000001',
     '11111111-1111-1111-1111-111111111111', -- Ikhwan
-    '33333333-3333-3333-3333-333333333331', -- Pendidikan
-    '44444444-4444-4444-4444-444444444441', -- Tahfidz
+    (SELECT id FROM public.divisions WHERE slug = 'pendidikan-ikhwan' LIMIT 1),
+    (SELECT id FROM public.units WHERE slug = 'unit-tahfizh-ikhwan' LIMIT 1),
     'Guru Tahfidz Al-Qur`an & Dirosah Islamiyah',
     'ikhwan',
     'contract',
@@ -185,8 +207,8 @@ INSERT INTO public.job_postings (
 (
     'c0000000-0000-0000-0000-000000000002',
     '11111111-1111-1111-1111-111111111111', -- Ikhwan
-    '33333333-3333-3333-3333-333333333332', -- Kepengasuhan
-    '44444444-4444-4444-4444-444444444442', -- Asrama
+    (SELECT id FROM public.divisions WHERE slug = 'pendidikan-ikhwan' LIMIT 1),
+    (SELECT id FROM public.units WHERE slug = 'unit-asrama-ikhwan' LIMIT 1),
     'Musyrif / Pembina Asrama Santri Putra',
     'ikhwan',
     'full_time',
@@ -201,8 +223,8 @@ INSERT INTO public.job_postings (
 (
     'c0000000-0000-0000-0000-000000000003',
     '22222222-2222-2222-2222-222222222222', -- Akhwat
-    '33333333-3333-3333-3333-333333333333', -- Administrasi
-    '44444444-4444-4444-4444-444444444443', -- TU
+    (SELECT id FROM public.divisions WHERE slug = 'administrasi-akhwat' LIMIT 1),
+    (SELECT id FROM public.units WHERE slug = 'unit-tu-akhwat' LIMIT 1),
     'Staf Administrasi & Tata Usaha (Akhwat)',
     'akhwat',
     'full_time',

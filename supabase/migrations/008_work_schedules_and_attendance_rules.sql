@@ -1,6 +1,29 @@
 -- Migration: 008_work_schedules_and_attendance_rules.sql
 -- Description: Work schedules, shifts (kantor tetap, mengajar, pagi/sore/malam, piket, fleksibel), assignments, attendance overrides, and audit
 
+-- Helper Functions (Idempotent definitions for self-contained execution)
+CREATE OR REPLACE FUNCTION public.current_user_institution_id()
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT institution_id
+    FROM public.profiles
+    WHERE auth_user_id = auth.uid()
+      AND status = 'active'
+    LIMIT 1;
+$$;
+GRANT EXECUTE ON FUNCTION public.current_user_institution_id() TO authenticated, anon;
+
+-- Ensure foundational institutions exist for foreign key integrity
+INSERT INTO public.institutions (id, name, slug, branch_type, address, phone, email, active)
+VALUES
+    ('11111111-1111-1111-1111-111111111111', 'Ponpes At Tibyan Ikhwan', 'ikhwan', 'ikhwan', 'Jl. Pesantren No. 1, Kampus Ikhwan At Tibyan', '+62 812-1111-2222', 'ikhwan@tibyan.sch.id', true),
+    ('22222222-2222-2222-2222-222222222222', 'Ponpes At Tibyan Akhwat', 'akhwat', 'akhwat', 'Jl. Pesantren No. 2, Kampus Akhwat At Tibyan', '+62 812-3333-4444', 'akhwat@tibyan.sch.id', true)
+ON CONFLICT (id) DO NOTHING;
+
 -- 1. SHIFT TYPES TABLE
 CREATE TABLE IF NOT EXISTS public.shift_types (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -60,7 +83,24 @@ CREATE TABLE IF NOT EXISTS public.attendance_overrides (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 4. ENHANCE ATTENDANCE RECORDS TABLE
+-- 4. ENHANCE ATTENDANCE RECORDS TABLE (Defensive table creation if not already present)
+CREATE TABLE IF NOT EXISTS public.attendance_records (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    employee_id UUID NOT NULL REFERENCES public.employees(id) ON DELETE CASCADE,
+    institution_id UUID NOT NULL REFERENCES public.institutions(id) ON DELETE CASCADE,
+    device_event_id UUID,
+    date DATE NOT NULL,
+    check_type TEXT NOT NULL CHECK (check_type IN ('check_in', 'check_out', 'break_out', 'break_in', 'overtime_in', 'overtime_out')),
+    occurred_at TIMESTAMPTZ NOT NULL,
+    source TEXT NOT NULL DEFAULT 'fingerprint' CHECK (source IN ('fingerprint', 'manual_adjustment', 'mobile_gps')),
+    status TEXT NOT NULL DEFAULT 'on_time' CHECK (status IN ('on_time', 'late', 'early_leave', 'overtime', 'unmatched')),
+    minutes_late INTEGER NOT NULL DEFAULT 0,
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_employee_day_check UNIQUE (employee_id, date, check_type)
+);
+
 ALTER TABLE public.attendance_records
     ADD COLUMN IF NOT EXISTS shift_id UUID REFERENCES public.shift_types(id) ON DELETE SET NULL,
     ADD COLUMN IF NOT EXISTS work_duration_minutes INTEGER DEFAULT 0,

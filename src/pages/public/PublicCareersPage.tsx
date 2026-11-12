@@ -19,7 +19,10 @@ import {
   AlertCircle,
   FileCheck,
   Check,
+  X,
 } from 'lucide-react';
+import { NativeSelect } from '@/components/ui';
+import { ModalPortal } from '@/components/common';
 
 export const PublicCareersPage: React.FC = () => {
   const [jobs, setJobs] = useState<JobPosting[]>([]);
@@ -162,19 +165,19 @@ export const PublicCareersPage: React.FC = () => {
   });
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 font-sans text-slate-800 dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[var(--nx-canvas)] font-sans text-[var(--nx-text)] flex flex-col">
       {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-40 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+      <header className="sticky top-0 z-40 bg-[var(--nx-surface)] border-b border-[var(--nx-hairline)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-md shadow-emerald-600/20">
+            <div className="w-10 h-10 rounded-xl bg-[var(--nx-brand)] flex items-center justify-center text-white">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <span className="font-bold text-base tracking-tight text-slate-900 dark:text-white">
+              <span className="font-bold text-base tracking-tight text-[var(--nx-text)]">
                 Yayasan Ponpes At Tibyan
               </span>
-              <span className="block text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+              <span className="block text-[11px] text-[var(--nx-brand)] font-medium">
                 Portal Karir & Pengabdian Asatidz
               </span>
             </div>
@@ -182,7 +185,7 @@ export const PublicCareersPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <a
               href="/login"
-              className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors"
+              className="text-xs font-semibold text-[var(--nx-text-muted)] hover:text-[var(--nx-brand)] px-3.5 py-1.5 rounded-full border border-[var(--nx-hairline-strong)] bg-[var(--nx-surface-raised)] transition-colors"
             >
               Masuk Pegawai (Internal Hub)
             </a>
@@ -191,18 +194,17 @@ export const PublicCareersPage: React.FC = () => {
       </header>
 
       {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-emerald-900 via-teal-900 to-slate-900 text-white py-16 px-4 sm:px-6 lg:px-8">
-        <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:16px_16px]"></div>
+      <section className="relative overflow-hidden bg-[var(--nx-brand)] text-white py-16 px-4 sm:px-6 lg:px-8">
         <div className="relative max-w-4xl mx-auto text-center space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-medium">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-white text-xs font-medium">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Peluang Pengabdian & Berkhidmat untuk Generasi Qur'ani</span>
           </div>
-          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight">
+          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight">
             Bergabung Bersama Kami di <br className="hidden sm:inline" />
-            <span className="text-emerald-400">Pondok Pesantren At Tibyan</span>
+            <span className="text-emerald-200">Pondok Pesantren At Tibyan</span>
           </h1>
-          <p className="text-sm sm:text-base text-emerald-100 max-w-2xl mx-auto">
+          <p className="text-sm sm:text-base text-white/90 max-w-2xl mx-auto">
             Menumbuhkan generasi penghafal Al-Qur'an dengan adab dan keilmuan syar'i. Buka kesempatan
             pengabdian pada cabang Ikhwan dan Akhwat.
           </p>
@@ -210,13 +212,13 @@ export const PublicCareersPage: React.FC = () => {
           {/* Search Bar in Hero */}
           <div className="pt-4 max-w-xl mx-auto">
             <div className="relative flex items-center">
-              <Search className="w-5 h-5 text-slate-400 absolute left-4" />
+              <Search className="w-5 h-5 text-[var(--nx-text-muted)] pointer-events-none absolute start-4" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Cari lowongan (e.g. Guru Tahfidz, Musyrif, Tata Usaha)..."
-                className="w-full pl-12 pr-4 py-3 text-sm rounded-xl bg-white text-slate-900 placeholder-slate-400 shadow-xl focus:ring-2 focus:ring-emerald-400 focus:outline-none"
+                className="w-full ps-12 pe-4 py-3 text-sm rounded-full neuo-search-input"
               />
             </div>
           </div>
@@ -226,58 +228,58 @@ export const PublicCareersPage: React.FC = () => {
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10 space-y-8">
         {/* Branch Filter Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
-          <div className="flex items-center gap-2 p-1 bg-slate-200/60 dark:bg-slate-800 rounded-xl">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--nx-hairline)] pb-4">
+          <div className="flex items-center gap-1.5 p-1.5 bg-[var(--nx-surface-raised)] border border-[var(--nx-hairline)] rounded-full">
             <button
               onClick={() => setSelectedBranch('all')}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+              className={`px-4 py-1.5 text-xs font-semibold rounded-full transition-all ${
                 selectedBranch === 'all'
-                  ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  ? 'bg-[var(--nx-brand)] text-white'
+                  : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
               }`}
             >
               Semua Cabang
             </button>
             <button
               onClick={() => setSelectedBranch('ikhwan')}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+              className={`px-4 py-1.5 text-xs font-semibold rounded-full transition-all ${
                 selectedBranch === 'ikhwan'
-                  ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  ? 'bg-[var(--nx-brand)] text-white'
+                  : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
               }`}
             >
               Cabang Ikhwan (Putra)
             </button>
             <button
               onClick={() => setSelectedBranch('akhwat')}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+              className={`px-4 py-1.5 text-xs font-semibold rounded-full transition-all ${
                 selectedBranch === 'akhwat'
-                  ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  ? 'bg-[var(--nx-brand)] text-white'
+                  : 'text-[var(--nx-text-muted)] hover:text-[var(--nx-text)]'
               }`}
             >
               Cabang Akhwat (Putri)
             </button>
           </div>
 
-          <div className="text-xs text-slate-500 font-medium">
+          <div className="text-xs text-[var(--nx-text-muted)] font-medium">
             Menampilkan <strong>{filteredJobs.length}</strong> posisi aktif
           </div>
         </div>
 
         {/* Job Listings Grid */}
         {loading ? (
-          <div className="py-20 text-center text-slate-500">
-            <div className="inline-block w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mb-3"></div>
+          <div className="py-20 text-center text-[var(--nx-text-muted)]">
+            <div className="inline-block w-8 h-8 border-4 border-[var(--nx-brand)] border-t-transparent rounded-full animate-spin mb-3"></div>
             <p className="text-sm">Memuat lowongan aktif...</p>
           </div>
         ) : filteredJobs.length === 0 ? (
-          <div className="py-20 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 space-y-3">
-            <Briefcase className="w-12 h-12 text-slate-400 mx-auto" />
-            <h3 className="text-base font-bold text-slate-800 dark:text-slate-200">
+          <div className="py-20 text-center bg-[var(--nx-surface)] rounded-2xl border border-[var(--nx-hairline-strong)] p-8 space-y-3">
+            <Briefcase className="w-12 h-12 text-[var(--nx-text-muted)] mx-auto" />
+            <h3 className="text-base font-bold text-[var(--nx-text)]">
               Belum Ada Lowongan Aktif
             </h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
+            <p className="text-xs text-[var(--nx-text-muted)] max-w-md mx-auto">
               Saat ini belum tersedia posisi yang sesuai dengan filter pencarian Anda. Silakan periksa
               kembali secara berkala.
             </p>
@@ -287,27 +289,19 @@ export const PublicCareersPage: React.FC = () => {
             {filteredJobs.map((job) => (
               <div
                 key={job.id}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-600/60 p-6 flex flex-col justify-between shadow-sm hover:shadow-xl transition-all duration-200 group"
+                className="bg-[var(--nx-surface)] rounded-2xl border border-[var(--nx-hairline-strong)] hover:border-[var(--nx-brand)] p-6 flex flex-col justify-between transition-all duration-200 group"
               >
                 <div className="space-y-4">
                   {/* Badges */}
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
-                        job.branch === 'ikhwan'
-                          ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/80 dark:text-blue-300'
-                          : job.branch === 'akhwat'
-                          ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/80 dark:text-purple-300'
-                          : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
-                      }`}
-                    >
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium uppercase tracking-wider bg-[var(--nx-surface-sunken)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
                       {job.branch === 'ikhwan'
                         ? 'Cabang Ikhwan'
                         : job.branch === 'akhwat'
                         ? 'Cabang Akhwat'
                         : 'Seluruh Cabang'}
                     </span>
-                    <span className="text-[11px] text-slate-500 font-medium">
+                    <span className="text-[11px] text-[var(--nx-text-muted)] font-medium">
                       {job.employment_type === 'full_time'
                         ? 'Penuh Waktu'
                         : job.employment_type === 'contract'
@@ -318,24 +312,24 @@ export const PublicCareersPage: React.FC = () => {
 
                   {/* Title & Division */}
                   <div>
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                    <h3 className="text-lg font-bold text-[var(--nx-text)] group-hover:text-[var(--nx-brand)] transition-colors">
                       {job.title}
                     </h3>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-1">
+                    <div className="flex items-center gap-1.5 text-xs text-[var(--nx-text-muted)] mt-1">
                       <Building2 className="w-3.5 h-3.5" />
                       <span>{job.unit_name || job.division_name || 'Unit Pondok'}</span>
                     </div>
                   </div>
 
                   {/* Snippet Description */}
-                  <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-3 leading-relaxed">
+                  <p className="text-xs text-[var(--nx-text-muted)] line-clamp-3 leading-relaxed">
                     {job.description}
                   </p>
 
                   {/* Meta items */}
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
+                  <div className="pt-3 border-t border-[var(--nx-hairline)] flex items-center justify-between text-xs text-[var(--nx-text-muted)]">
                     <div className="flex items-center gap-1.5">
-                      <Users className="w-3.5 h-3.5 text-emerald-600" />
+                      <Users className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
                       <span>{job.headcount} Posisi</span>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -349,7 +343,7 @@ export const PublicCareersPage: React.FC = () => {
                 <div className="pt-5 mt-4">
                   <button
                     onClick={() => handleOpenApplyModal(job)}
-                    className="w-full py-2.5 px-4 text-xs font-semibold rounded-xl text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full py-2.5 px-4 text-xs font-semibold rounded-full text-white bg-[var(--nx-brand)] hover:opacity-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <span>Lihat Rincian & Lamar</span>
                   </button>
@@ -362,29 +356,32 @@ export const PublicCareersPage: React.FC = () => {
 
       {/* Application Form Modal */}
       {applyModalOpen && selectedJob && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 overflow-y-auto animate-fadeIn">
+            <div className="bg-[var(--nx-surface)] text-[var(--nx-text)] rounded-t-[28px] sm:rounded-[24px] max-w-2xl w-full border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] overflow-hidden flex flex-col max-h-[92vh]">
             {/* Header */}
-            <div className="p-5 border-b border-slate-100 dark:border-slate-800 bg-gradient-to-r from-emerald-700 to-teal-800 text-white flex items-center justify-between">
+            <div className="p-5 border-b border-[var(--nx-hairline)] bg-[var(--nx-surface-sunken)] flex items-center justify-between">
               <div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-200">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--nx-brand)]">
                   Formulir Pengajuan Lamaran
                 </span>
-                <h2 className="text-lg font-bold text-white mt-0.5">{selectedJob.title}</h2>
+                <h2 className="text-lg font-bold text-[var(--nx-text)] mt-0.5">{selectedJob.title}</h2>
               </div>
               <button
                 onClick={() => setApplyModalOpen(false)}
-                className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
+                className="text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] p-1 rounded-full hover:bg-[var(--nx-surface-raised)] transition-colors cursor-pointer"
+                aria-label="Tutup modal"
+                title="Tutup modal"
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Form Body */}
             <form onSubmit={handleSubmitApplication} className="p-6 overflow-y-auto space-y-5">
               {formError && (
-                <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2.5">
-                  <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
+                <div className="p-3.5 rounded-xl bg-feedback-danger/10 border border-feedback-danger/20 text-feedback-danger text-xs flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-feedback-danger flex-shrink-0 mt-0.5" />
                   <div>
                     <p className="font-semibold">Pengajuan Gagal</p>
                     <p className="mt-0.5">{formError}</p>
@@ -393,23 +390,23 @@ export const PublicCareersPage: React.FC = () => {
               )}
 
               {/* Job Highlights Box */}
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 space-y-2">
+              <div className="p-3.5 rounded-xl bg-[var(--nx-surface-sunken)] border border-[var(--nx-hairline)] text-xs text-[var(--nx-text-muted)] space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  <span className="font-semibold text-[var(--nx-text)]">
                     Kualifikasi Utama:
                   </span>
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                  <span className="text-[11px] text-[var(--nx-brand)] font-medium">
                     {selectedJob.compensation_range || 'Sesuai Standar Yayasan'}
                   </span>
                 </div>
-                <p className="whitespace-pre-line text-slate-500 dark:text-slate-400">
+                <p className="whitespace-pre-line text-[var(--nx-text-muted)]">
                   {selectedJob.requirements || 'Memenuhi kriteria umum pesantren.'}
                 </p>
               </div>
 
               {/* Applicant Name */}
               <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-medium text-[var(--nx-text)] block mb-1">
                   Nama Lengkap (Sesuai KTP) *
                 </label>
                 <input
@@ -418,14 +415,14 @@ export const PublicCareersPage: React.FC = () => {
                   value={applicantName}
                   onChange={(e) => setApplicantName(e.target.value)}
                   placeholder="e.g. Ustadz Muhammad Ilham, S.Pd."
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-3 py-2 text-xs rounded-full border border-[var(--nx-hairline-strong)] bg-[var(--nx-surface-sunken)] text-[var(--nx-text)] focus:border-[var(--nx-brand)] focus:outline-none"
                 />
               </div>
 
               {/* Email & Phone */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-1">
+                  <label className="text-xs font-medium text-[var(--nx-text)] block mb-1">
                     Alamat Email Aktif *
                   </label>
                   <input
@@ -434,11 +431,11 @@ export const PublicCareersPage: React.FC = () => {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nama@email.com"
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2 text-xs rounded-full border border-[var(--nx-hairline-strong)] bg-[var(--nx-surface-sunken)] text-[var(--nx-text)] focus:border-[var(--nx-brand)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-1">
+                  <label className="text-xs font-medium text-[var(--nx-text)] block mb-1">
                     No. WhatsApp / Telepon *
                   </label>
                   <input
@@ -447,7 +444,7 @@ export const PublicCareersPage: React.FC = () => {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="e.g. 081234567890"
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2 text-xs rounded-full border border-[var(--nx-hairline-strong)] bg-[var(--nx-surface-sunken)] text-[var(--nx-text)] focus:border-[var(--nx-brand)] focus:outline-none"
                   />
                 </div>
               </div>
@@ -455,36 +452,36 @@ export const PublicCareersPage: React.FC = () => {
               {/* Gender & Branch Preference */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-1">
+                  <label className="text-xs font-medium text-[var(--nx-text)] block mb-1">
                     Jenis Kelamin *
                   </label>
-                  <select
+                  <NativeSelect
                     value={gender}
                     onChange={(e) => setGender(e.target.value as 'L' | 'P')}
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    className="w-full"
                   >
                     <option value="L">Laki-laki (Ikhwan)</option>
                     <option value="P">Perempuan (Akhwat)</option>
-                  </select>
+                  </NativeSelect>
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-1">
+                  <label className="text-xs font-medium text-[var(--nx-text)] block mb-1">
                     Pilihan Cabang Penempatan *
                   </label>
-                  <select
+                  <NativeSelect
                     value={branchPreference}
                     onChange={(e) => setBranchPreference(e.target.value as 'ikhwan' | 'akhwat')}
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    className="w-full"
                   >
                     <option value="ikhwan">Cabang Ikhwan (Putra)</option>
                     <option value="akhwat">Cabang Akhwat (Putri)</option>
-                  </select>
+                  </NativeSelect>
                 </div>
               </div>
 
               {/* Education */}
               <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-medium text-[var(--nx-text)] block mb-1">
                   Pendidikan Terakhir & Latar Belakang Keilmuan
                 </label>
                 <input
@@ -492,13 +489,13 @@ export const PublicCareersPage: React.FC = () => {
                   value={education}
                   onChange={(e) => setEducation(e.target.value)}
                   placeholder="e.g. S1 Pendidikan Agama Islam / Hafizh 30 Juz bersanad"
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  className="w-full px-3 py-2 text-xs rounded-full border border-[var(--nx-hairline-strong)] bg-[var(--nx-surface-sunken)] text-[var(--nx-text)] focus:border-[var(--nx-brand)] focus:outline-none"
                 />
               </div>
 
               {/* Cover letter / Intro */}
               <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-medium text-[var(--nx-text)] block mb-1">
                   Surat Pengantar Singkat / Pengalaman Terkait
                 </label>
                 <textarea
@@ -506,22 +503,22 @@ export const PublicCareersPage: React.FC = () => {
                   value={coverLetter}
                   onChange={(e) => setCoverLetter(e.target.value)}
                   placeholder="Tuliskan motivasi pengabdian atau ringkasan pengalaman mengajar / membina santri..."
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 resize-none"
+                  className="w-full px-3 py-2 text-xs rounded-2xl border border-[var(--nx-hairline-strong)] bg-[var(--nx-surface-sunken)] text-[var(--nx-text)] focus:border-[var(--nx-brand)] focus:outline-none resize-none"
                 />
               </div>
 
               {/* CV File Upload */}
               <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs font-medium text-[var(--nx-text)] block mb-1">
                   Unggah Dokumen CV / Resume (Maksimal 5 MB, Format PDF/DOC/DOCX) *
                 </label>
-                <div className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-slate-300 dark:border-slate-700 border-dashed rounded-xl hover:border-emerald-500 transition-colors bg-slate-50/50 dark:bg-slate-800/20">
+                <div className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-[var(--nx-hairline-strong)] border-dashed rounded-2xl hover:border-[var(--nx-brand)] transition-colors bg-[var(--nx-surface-sunken)]">
                   <div className="space-y-1 text-center">
-                    <UploadCloud className="mx-auto h-9 w-9 text-slate-400" />
-                    <div className="flex text-xs text-slate-600 dark:text-slate-400">
+                    <UploadCloud className="mx-auto h-9 w-9 text-[var(--nx-text-muted)]" />
+                    <div className="flex text-xs text-[var(--nx-text-muted)]">
                       <label
                         htmlFor="file-upload"
-                        className="relative cursor-pointer rounded-md font-semibold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 focus-within:outline-none"
+                        className="relative cursor-pointer rounded-md font-semibold text-[var(--nx-brand)] hover:underline focus-within:outline-none"
                       >
                         <span>Pilih File Dokumen</span>
                         <input
@@ -533,51 +530,53 @@ export const PublicCareersPage: React.FC = () => {
                           className="sr-only"
                         />
                       </label>
-                      <p className="pl-1">atau seret ke sini</p>
+                      <p className="ps-1">atau seret ke sini</p>
                     </div>
-                    <p className="text-[11px] text-slate-400">PDF, DOC, atau DOCX hingga 5 MB</p>
+                    <p className="text-[11px] text-[var(--nx-text-muted)]">PDF, DOC, atau DOCX hingga 5 MB</p>
                   </div>
                 </div>
 
                 {cvFile && (
-                  <div className="mt-2.5 p-2.5 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-800 text-xs flex items-center justify-between text-emerald-800 dark:text-emerald-300">
+                  <div className="mt-2.5 p-2.5 bg-[var(--nx-surface-raised)] rounded-xl border border-[var(--nx-hairline)] text-xs flex items-center justify-between text-[var(--nx-text-muted)]">
                     <div className="flex items-center gap-2 truncate">
-                      <FileCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                      <span className="font-medium truncate">{cvFile.name}</span>
-                      <span className="text-slate-400">
+                      <FileCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+                      <span className="font-medium text-[var(--nx-text)] truncate">{cvFile.name}</span>
+                      <span className="text-[var(--nx-text-muted)]">
                         ({(cvFile.size / 1024).toFixed(0)} KB)
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setCvFile(null)}
-                      className="text-slate-400 hover:text-rose-500 px-1"
+                      className="text-[var(--nx-text-muted)] hover:text-feedback-danger p-0.5 rounded cursor-pointer"
+                      title="Hapus file"
+                      aria-label="Hapus file"
                     >
-                      ✕
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
 
                 {cvError && (
-                  <p className="text-xs text-rose-500 mt-1 flex items-center gap-1 font-medium">
+                  <p className="text-xs text-feedback-danger mt-1 flex items-center gap-1 font-medium">
                     <AlertCircle className="w-3.5 h-3.5" /> {cvError}
                   </p>
                 )}
               </div>
 
               {/* Submit Buttons */}
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3">
+              <div className="pt-4 border-t border-[var(--nx-hairline)] flex items-center justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setApplyModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-800"
+                  className="px-4 py-2 text-xs font-semibold text-[var(--nx-text-muted)] hover:text-[var(--nx-text)] cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-xl shadow-md shadow-emerald-600/20 disabled:opacity-50 transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[var(--nx-brand)] hover:opacity-95 rounded-full disabled:opacity-50 transition-all cursor-pointer"
                 >
                   {submitting ? (
                     <>
@@ -595,63 +594,66 @@ export const PublicCareersPage: React.FC = () => {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Success Modal Showing Application Number */}
       {successApplicationNo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 flex items-center justify-center mx-auto shadow-inner">
-              <CheckCircle2 className="w-8 h-8" />
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 overflow-y-auto animate-fadeIn">
+            <div className="bg-[var(--nx-surface)] text-[var(--nx-text)] rounded-t-[28px] sm:rounded-[24px] max-w-md w-full border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] p-6 text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--nx-surface-raised)] text-[var(--nx-brand)] border border-[var(--nx-hairline-strong)] flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
             </div>
 
             <div>
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white">
+              <h3 className="text-xl font-bold text-[var(--nx-text)]">
                 Lamaran Berhasil Terkirim!
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-xs text-[var(--nx-text-muted)] mt-1">
                 Jazakumullahu khairan atas kesediaan Anda untuk berkhidmat di Yayasan Ponpes At Tibyan.
               </p>
             </div>
 
-            <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+            <div className="p-4 bg-[var(--nx-surface-sunken)] rounded-2xl border border-[var(--nx-hairline)] space-y-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--nx-text-muted)] block">
                 Nomor Registrasi Lamaran Anda
               </span>
               <div className="flex items-center justify-center gap-2">
-                <span className="text-2xl font-mono font-extrabold text-emerald-600 dark:text-emerald-400 tracking-wider">
+                <span className="text-2xl font-mono font-bold text-[var(--nx-brand)] nx-tabular tracking-wider">
                   {successApplicationNo}
                 </span>
                 <button
                   onClick={handleCopyAppNo}
-                  className="p-1.5 text-slate-400 hover:text-emerald-600 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                  className="p-1.5 text-[var(--nx-text-muted)] hover:text-[var(--nx-brand)] rounded-lg hover:bg-[var(--nx-surface-raised)] transition-colors cursor-pointer"
                   title="Salin nomor lamaran"
                 >
                   {copiedAppNo ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
                 </button>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-[var(--nx-text-muted)]">
                 Simpan nomor registrasi ini sebagai bukti pengajuan dan verifikasi berkas.
               </p>
             </div>
 
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--nx-text-muted)]">
               Tim HR dan Kepala Divisi akan melakukan verifikasi berkas administrasi. Kandidat yang
               lolos akan dihubungi untuk tahapan wawancara dan tes praktik.
             </p>
 
             <button
               onClick={() => setSuccessApplicationNo(null)}
-              className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 rounded-xl transition-all"
+              className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-[var(--nx-brand)] hover:opacity-95 rounded-full transition-all cursor-pointer"
             >
               Tutup & Kembali ke Beranda
             </button>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Public Footer */}
-      <footer className="mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-center text-xs text-slate-400">
+      <footer className="mt-auto border-t border-[var(--nx-hairline)] bg-[var(--nx-surface)] py-6 text-center text-xs text-[var(--nx-text-muted)]">
         <p>&copy; {new Date().getFullYear()} Yayasan Pondok Pesantren At Tibyan. All rights reserved.</p>
         <p className="mt-1 text-[11px]">Sistem Rekrutmen & Manajemen Kepegawaian Terpadu</p>
       </footer>

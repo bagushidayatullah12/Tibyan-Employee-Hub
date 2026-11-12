@@ -11,6 +11,8 @@ import {
 import { DEMO_USERS, type DemoUserFixture } from '../../modules/auth/demoUsers';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
+import { cn } from '../../utils/cn';
+import { ModalPortal } from '@/components/common';
 
 export function DevRoleFixtureModal() {
   // STRICT GUARD: Render NOTHING in production or non-DEV builds
@@ -21,7 +23,7 @@ export function DevRoleFixtureModal() {
   const [isOpen, setIsOpen] = useState(false);
   const [filterBranch, setFilterBranch] = useState<'all' | 'ikhwan' | 'akhwat'>('all');
   const { profile, setMockSession } = useAuthStore();
-  const { locale } = useUIStore();
+  const { locale, activeViewMode } = useUIStore();
   const isAr = locale === 'ar';
 
   // Keyboard shortcut: Alt + D to toggle Dev Fixture Modal
@@ -48,17 +50,22 @@ export function DevRoleFixtureModal() {
 
   return (
     <>
-      {/* Discreet Floating Trigger Pill (Bottom Right) */}
-      <div className="fixed bottom-4 right-4 z-40 print:hidden">
+      {/* Discreet Floating Trigger Pill (Positioned at bottom edge in admin mode, elevated in employee mode) */}
+      <div
+        className={cn(
+          'fixed end-3 sm:end-4 z-40 print:hidden transition-all duration-200',
+          activeViewMode === 'employee' ? 'bottom-20 md:bottom-4' : 'bottom-3 sm:bottom-4'
+        )}
+      >
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="neu-button px-3 py-1.5 rounded-full flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 shadow-lg backdrop-blur-md transition-all group"
+          className="px-3 py-1.5 rounded-full flex items-center gap-2 text-xs font-medium text-[var(--nx-text)] bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-menu)] transition-colors group cursor-pointer select-none"
           title="Buka Selector Fixture Role Dev (Shortcut: Alt+D)"
         >
-          <SlidersHorizontal className="w-3.5 h-3.5 group-hover:rotate-45 transition-transform" />
-          <span>Dev Role Matrix</span>
-          <span className="text-[10px] font-mono bg-amber-500/20 text-amber-800 dark:text-amber-300 px-1.5 py-0.2 rounded">
+          <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--nx-text-2)] shrink-0" />
+          <span className="text-[11px] sm:text-xs">Dev Role Matrix</span>
+          <span className="text-[9px] sm:text-[10px] font-mono bg-[var(--nx-warning-bg)] text-[var(--nx-warning)] px-1.5 py-0.5 rounded-full font-semibold">
             DEV
           </span>
         </button>
@@ -66,29 +73,30 @@ export function DevRoleFixtureModal() {
 
       {/* Modal Dialog */}
       {isOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="dev-role-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
-        >
-          <div className="neu-surface max-w-3xl w-full max-h-[90vh] flex flex-col rounded-2xl border border-amber-500/30 shadow-2xl overflow-hidden bg-background dark:bg-background-dark">
+        <ModalPortal>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dev-role-modal-title"
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 animate-in fade-in duration-150 overflow-y-auto"
+          >
+          <div className="bg-[var(--nx-surface)] text-[var(--nx-text)] rounded-[28px] max-w-3xl w-full max-h-[90vh] flex flex-col border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-menu)] overflow-hidden">
             {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-gray-200/70 dark:border-surface-darkElevated/70 flex items-center justify-between bg-amber-500/5">
+            <div className="p-4 sm:p-5 border-b border-[var(--nx-hairline)] flex items-center justify-between bg-[var(--nx-field)]">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold">
+                <div className="w-9 h-9 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-gold-ink)] flex items-center justify-center font-bold">
                   <Sparkles className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 id="dev-role-modal-title" className="text-base font-bold text-appText dark:text-appText-dark">
+                    <h2 id="dev-role-modal-title" className="text-base font-semibold text-[var(--nx-text)]">
                       {isAr ? 'مصفوفة أدوار التطوير' : 'Dev Role & Scope Matrix Selector'}
                     </h2>
-                    <span className="text-[10px] font-mono font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-full uppercase">
-                      Dev Only • 10 Roles
+                    <span className="text-[10px] font-mono font-medium bg-[var(--nx-surface)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)] px-2 py-0.5 rounded-full uppercase">
+                      Dev Only • {DEMO_USERS.length} Roles
                     </span>
                   </div>
-                  <p className="text-xs text-appText-muted dark:text-appText-darkMuted mt-0.5">
+                  <p className="text-xs text-[var(--nx-text-2)] mt-0.5">
                     {isAr
                       ? 'اختر مستخدماً لاختبار لوحات التحكم والصلاحيات (Shortcut: Alt+D)'
                       : 'Pilih profil untuk menguji resolusi dashboard, shell, dan navigasi peran (Shortcut: Alt+D)'}
@@ -98,7 +106,7 @@ export function DevRoleFixtureModal() {
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 rounded-lg text-appText-muted hover:text-appText hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                className="w-9 h-9 rounded-full inline-flex items-center justify-center text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface)] transition-colors cursor-pointer"
                 title="Tutup"
               >
                 <X className="w-5 h-5" />
@@ -106,16 +114,16 @@ export function DevRoleFixtureModal() {
             </div>
 
             {/* Branch Filter Tabs */}
-            <div className="px-5 py-2.5 bg-black/[0.02] dark:bg-white/[0.02] border-b border-gray-200/50 dark:border-surface-darkElevated/50 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold">
-                <span className="text-appText-muted mr-1">Filter Cabang:</span>
+            <div className="px-5 py-2.5 bg-[var(--nx-canvas)] border-b border-[var(--nx-hairline)] flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 text-xs font-medium">
+                <span className="text-[var(--nx-text-2)] me-1">Filter Cabang:</span>
                 <button
                   type="button"
                   onClick={() => setFilterBranch('all')}
-                  className={`px-2.5 py-1 rounded-lg text-xs transition-colors ${
+                  className={`px-3 py-1 rounded-full text-xs transition-colors cursor-pointer ${
                     filterBranch === 'all'
-                      ? 'bg-primary text-white font-bold'
-                      : 'text-appText-muted hover:text-appText bg-transparent'
+                      ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)] font-semibold'
+                      : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] bg-transparent'
                   }`}
                 >
                   Semua ({DEMO_USERS.length})
@@ -123,10 +131,10 @@ export function DevRoleFixtureModal() {
                 <button
                   type="button"
                   onClick={() => setFilterBranch('ikhwan')}
-                  className={`px-2.5 py-1 rounded-lg text-xs transition-colors ${
+                  className={`px-3 py-1 rounded-full text-xs transition-colors cursor-pointer ${
                     filterBranch === 'ikhwan'
-                      ? 'bg-primary text-white font-bold'
-                      : 'text-appText-muted hover:text-appText bg-transparent'
+                      ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)] font-semibold'
+                      : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] bg-transparent'
                   }`}
                 >
                   Ikhwan
@@ -134,18 +142,18 @@ export function DevRoleFixtureModal() {
                 <button
                   type="button"
                   onClick={() => setFilterBranch('akhwat')}
-                  className={`px-2.5 py-1 rounded-lg text-xs transition-colors ${
+                  className={`px-3 py-1 rounded-full text-xs transition-colors cursor-pointer ${
                     filterBranch === 'akhwat'
-                      ? 'bg-primary text-white font-bold'
-                      : 'text-appText-muted hover:text-appText bg-transparent'
+                      ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)] font-semibold'
+                      : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] bg-transparent'
                   }`}
                 >
                   Akhwat
                 </button>
               </div>
 
-              <div className="text-[11px] text-appText-muted">
-                Aktif: <strong className="text-primary">{profile?.full_name || 'Belum Login'}</strong>
+              <div className="text-[11px] text-[var(--nx-text-2)]">
+                Aktif: <strong className="text-[var(--nx-brand)]">{profile?.full_name || 'Belum Login'}</strong>
               </div>
             </div>
 
@@ -160,46 +168,40 @@ export function DevRoleFixtureModal() {
                   <div
                     key={user.id}
                     onClick={() => handleSelectUser(user)}
-                    className={`group p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    className={`group p-3.5 rounded-[20px] border transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                       isCurrent
-                        ? 'border-primary bg-primary/5 dark:bg-primary/10 shadow-sm'
-                        : 'border-gray-200/80 dark:border-surface-darkElevated/80 hover:border-primary/50 hover:bg-black/[0.02] dark:hover:bg-white/[0.02]'
+                        ? 'border-[var(--nx-brand)] bg-[var(--nx-brand-soft)]'
+                        : 'border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] hover:border-[var(--nx-hairline-strong)]'
                     }`}
                   >
                     <div className="space-y-1">
                       <div className="flex items-center flex-wrap gap-2">
-                        <span className="font-bold text-sm text-appText dark:text-appText-dark group-hover:text-primary transition-colors">
+                        <span className="font-semibold text-sm text-[var(--nx-text)] group-hover:text-[var(--nx-brand)] transition-colors">
                           {user.label}
                         </span>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full font-semibold uppercase bg-gray-200 dark:bg-surface-darkElevated text-appText dark:text-appText-dark">
+                        <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full font-semibold uppercase bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
                           {user.roleCode}
                         </span>
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${
-                            user.branch === 'ikhwan'
-                              ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                              : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          }`}
-                        >
+                        <span className="text-[10px] px-2.5 py-0.5 rounded-full font-medium uppercase bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
                           {user.branch}
                         </span>
-                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/20">
+                        <span className="text-[10px] font-medium px-2.5 py-0.5 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
                           Scope: {scopeType}
                         </span>
                       </div>
 
-                      <div className="text-xs text-appText-muted dark:text-appText-darkMuted">
-                        <strong>{user.profile.full_name}</strong> • {user.description}
+                      <div className="text-xs text-[var(--nx-text-2)]">
+                        <strong className="text-[var(--nx-text)]">{user.profile.full_name}</strong> • {user.description}
                       </div>
 
-                      <div className="flex items-center gap-3 text-[11px] text-appText-muted dark:text-appText-darkMuted pt-0.5">
+                      <div className="flex items-center gap-3 text-[11px] text-[var(--nx-text-2)] pt-0.5">
                         <span className="flex items-center gap-1">
-                          <Building2 className="w-3 h-3 text-appText-muted" />
+                          <Building2 className="w-3 h-3 text-[var(--nx-text-3)]" />
                           {user.targetInstitution.name}
                         </span>
                         {primaryRole?.scope_id && (
                           <span className="flex items-center gap-1 font-mono text-[10px]">
-                            <GitBranch className="w-3 h-3 text-appText-muted" />
+                            <GitBranch className="w-3 h-3 text-[var(--nx-text-3)]" />
                             Target: {primaryRole.scope_id.substring(0, 8)}...
                           </span>
                         )}
@@ -208,7 +210,7 @@ export function DevRoleFixtureModal() {
 
                     <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
                       {isCurrent ? (
-                        <div className="flex items-center gap-1 text-xs font-bold text-feedback-success px-3 py-1.5 rounded-lg bg-feedback-success/10">
+                        <div className="flex items-center gap-1 text-xs font-semibold text-[var(--nx-success)] px-3 py-1.5 rounded-full bg-[var(--nx-success-bg)]">
                           <CheckCircle2 className="w-4 h-4" />
                           <span>Sedang Aktif</span>
                         </div>
@@ -219,7 +221,7 @@ export function DevRoleFixtureModal() {
                             e.stopPropagation();
                             handleSelectUser(user);
                           }}
-                          className="btn-secondary text-xs px-3 py-1.5 rounded-lg group-hover:btn-primary transition-all"
+                          className="text-xs font-medium px-3.5 py-1.5 rounded-full bg-[var(--nx-surface-pressed)] text-[var(--nx-text)] hover:bg-[var(--nx-ink)] hover:text-[var(--nx-on-ink)] transition-colors cursor-pointer"
                         >
                           Pilih Role Ini
                         </button>
@@ -231,8 +233,8 @@ export function DevRoleFixtureModal() {
             </div>
 
             {/* Security Notice & Hygiene Footer */}
-            <div className="p-3.5 bg-black/[0.03] dark:bg-white/[0.03] border-t border-gray-200/70 dark:border-surface-darkElevated/70 flex items-start gap-2 text-[11px] text-appText-muted dark:text-appText-darkMuted">
-              <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+            <div className="p-3.5 bg-[var(--nx-field)] border-t border-[var(--nx-hairline)] flex items-start gap-2 text-[11px] text-[var(--nx-text-2)]">
+              <ShieldAlert className="w-4 h-4 shrink-0 text-[var(--nx-gold-ink)] mt-0.5" />
               <div>
                 <strong>Batas Keamanan Lingkungan:</strong> Pergantian role melalui komponen ini murni
                 mensimulasikan sesi in-memory (<code className="font-mono">setMockSession</code>) pada browser dev.
@@ -242,6 +244,7 @@ export function DevRoleFixtureModal() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </>
   );

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type { Paycheck, PaycheckItemRow } from '../types/payroll';
 import type { RoleCode, ScopeType } from '../types/auth';
+import { payrollService } from '../modules/payroll/payrollService';
+import { employeeService } from '../modules/employees/employeeService';
 
 interface TestUserProfile {
   id: string;
@@ -121,10 +123,10 @@ describe('Paycheck Lifecycle, Lock, Cancel/Reissue, and Scope Access', () => {
       return true;
     }
 
-    // Admin Payroll / Branch Head: branch scoped access
+    // Admin Payroll / Pimpinan Pesantren: branch scoped access
     const branchRole = assignments.find(
       (ra) =>
-        (ra.role_code === 'admin_payroll' || ra.role_code === 'kepala_cabang') &&
+        (ra.role_code === 'admin_payroll' || ra.role_code === 'pimpinan_pesantren') &&
         ra.institution_id === paycheck.institution_id
     );
     if (branchRole) {
@@ -336,6 +338,27 @@ describe('Paycheck Lifecycle, Lock, Cancel/Reissue, and Scope Access', () => {
 
       expect(url).toContain('/verify/paycheck/SLIP%2FIKHWAN%2F144710%2F0001-A1B2');
       expect(url).toContain('v=VER-ABC12345');
+    });
+  });
+
+  describe('Payroll Data Loading Resilience (Regression for "Gagal memuat data penggajian.")', () => {
+    it('loads Hijri payroll periods, branch employees, and paychecks without throwing PostgrestError', async () => {
+      const instId = '11111111-1111-1111-1111-111111111111';
+
+      const periods = await payrollService.getPayrollPeriods(instId);
+      expect(Array.isArray(periods)).toBe(true);
+      expect(periods.length).toBeGreaterThan(0);
+      expect(periods[0].institution_id).toBe(instId);
+
+      const employees = await employeeService.getEmployees({ institutionId: instId });
+      expect(Array.isArray(employees)).toBe(true);
+      expect(employees.length).toBeGreaterThan(0);
+
+      const paychecks = await payrollService.getPaychecks({
+        institutionId: instId,
+        periodId: periods[0].id,
+      });
+      expect(Array.isArray(paychecks)).toBe(true);
     });
   });
 });

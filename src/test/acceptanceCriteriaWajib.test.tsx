@@ -25,6 +25,7 @@ vi.mock('../lib/supabase', () => ({
     },
     from: vi.fn(),
   },
+  isSupabaseConfigured: vi.fn(() => true),
 }));
 
 // Mock metric envelope for modular dashboard views
@@ -369,6 +370,7 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
     const hrItems = hrNav.flatMap((s) => s.items.map((i) => i.id));
     expect(hrItems).toContain('employees');
     expect(hrItems).toContain('attendance');
+    expect(hrItems).not.toContain('recruitment');
 
     const payrollNav = getNavigationForRoles(getFixture('admin_payroll').roles);
     const payrollItems = payrollNav.flatMap((s) => s.items.map((i) => i.id));
@@ -470,14 +472,13 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
   });
 
   // Kriteria 17: Demo fixture tersedia untuk semua role.
-  it('17. Demo fixture tersedia untuk semua 10 role', () => {
+  it('17. Demo fixture tersedia untuk semua 9 role', () => {
     const requiredRoles: RoleCode[] = [
       'super_admin',
       'pembina_yayasan',
       'admin_hr',
       'admin_payroll',
       'pimpinan_pesantren',
-      'kepala_cabang',
       'kepala_divisi',
       'kepala_unit',
       'recruiter',
@@ -518,19 +519,19 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
     const seedPath = path.resolve(__dirname, '../../supabase/seed.sql');
     const seed = fs.readFileSync(seedPath, 'utf-8');
     expect(seed).toContain('superadmin@tibyan.sch.id');
-    expect(seed).toContain('abdullah.halim@tibyan.sch.id');
+    expect(seed).toContain('suhendri@tibyan.sch.id');
     expect(seed).not.toContain('real_nik_live');
   });
 
   // Kriteria 21: PWA deep link dan refresh tidak mengubah shell/role.
   it('21. PWA deep link dan refresh tidak mengubah shell/role', () => {
-    const kacab = getFixture('kepala_cabang');
-    useAuthStore.getState().setMockSession(kacab.profile, kacab.roles, kacab.targetInstitution);
+    const pimpinan = getFixture('pimpinan_pesantren');
+    useAuthStore.getState().setMockSession(pimpinan.profile, pimpinan.roles, pimpinan.targetInstitution);
 
     const raw = sessionStorage.getItem('tibyan_demo_session');
     expect(raw).toBeTruthy();
     const parsed = JSON.parse(raw!);
-    expect(parsed.roles[0].role_code).toBe('kepala_cabang');
+    expect(parsed.roles[0].role_code).toBe('pimpinan_pesantren');
 
     const primaryDash = getPrimaryDashboard(parsed.roles);
     expect(primaryDash).toBe('leader');

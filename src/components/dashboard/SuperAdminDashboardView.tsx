@@ -71,7 +71,7 @@ export function SuperAdminDashboardView() {
   }
 
   return (
-    <div className="space-y-6" data-testid="super-admin-dashboard">
+    <div className="space-y-6 pb-6 sm:pb-8" data-testid="super-admin-dashboard">
       {/* Meta Header */}
       <DashboardMetaHeader
         lastUpdated={lastUpdated}
@@ -83,44 +83,89 @@ export function SuperAdminDashboardView() {
       {/* Partial Errors Banner */}
       <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
 
-      {/* System Status Banner */}
-      <div className="neu-surface p-5 border border-primary/20 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="p-3 rounded-2xl bg-primary text-white shadow-md">
-              <ShieldCheck className="w-6 h-6" />
+      {/* Executive Overview Summary Card (Calm Admin - NO .nx-hero gradient banner) */}
+      <div className="bg-[var(--nx-surface)] p-5 sm:p-6 rounded-[20px] border border-[var(--nx-hairline)] space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0 border border-[var(--nx-hairline)]">
+              <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap mb-1.5">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] uppercase font-medium tracking-wider bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
                   System Administration
                 </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-feedback-success/10 text-feedback-success flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>PostgreSQL RLS Hardened</span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-success)]" />
+                  <span>Keamanan Cabang Aktif</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[var(--nx-surface)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
+                  <HardDrive className="w-3 h-3 text-[var(--nx-text-2)]" />
+                  <span>Mesin Presensi Siap</span>
                 </span>
               </div>
-              <h2 className="text-base sm:text-lg font-bold text-appText dark:text-appText-dark mt-0.5">
+              <h2 className="text-lg sm:text-xl font-bold text-[var(--nx-text)] tracking-tight">
                 {isAr ? 'لوحة تحكم مدير النظام الشاملة' : 'Kontrol Pusat Administrasi Sistem'}
               </h2>
+              <p className="text-xs text-[var(--nx-text-2)] mt-1 max-w-2xl leading-relaxed">
+                {isAr
+                  ? 'مركز العمليات الموحد لإدارة الفروع وسجلات النشاطات الرسمية'
+                  : 'Pusat kendali komprehensif untuk tata kelola cabang Ikhwan & Akhwat, pemantauan mesin presensi, dan riwayat aktivitas yayasan.'}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5 w-full sm:w-auto shrink-0 self-start xl:self-center">
             <button
+              type="button"
               onClick={() => navigate('/audit')}
-              className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1.5"
+              className="px-4 py-2 sm:py-2.5 text-xs font-medium rounded-full bg-[var(--nx-surface-pressed)] text-[var(--nx-text)] hover:opacity-90 active:scale-[0.98] flex items-center justify-center gap-2 flex-1 sm:flex-none transition-all cursor-pointer"
+              title="Lihat riwayat aktivitas sistem lengkap"
             >
-              <Activity className="w-3.5 h-3.5" />
-              <span>Audit Trail</span>
+              <Activity className="w-4 h-4 text-[var(--nx-brand)]" />
+              <span>Riwayat Aktivitas</span>
             </button>
             <button
+              type="button"
               onClick={() => navigate('/migration')}
-              className="btn-primary text-xs px-3 py-1.5 flex items-center gap-1.5"
+              className="px-4 py-2 sm:py-2.5 text-xs font-medium rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 active:scale-[0.98] flex items-center justify-center gap-2 flex-1 sm:flex-none transition-all cursor-pointer"
+              title="Akses konsol impor data dan validasi pegawai"
             >
-              <Database className="w-3.5 h-3.5" />
-              <span>Migrasi Data</span>
+              <Database className="w-4 h-4" />
+              <span>Impor Data</span>
             </button>
+          </div>
+        </div>
+
+        {/* Hero Telemetry Quick Info */}
+        <div className="pt-3.5 border-t border-[var(--nx-hairline)] grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+          <div className="flex items-center gap-2.5 p-2.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--nx-brand)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[10px] text-[var(--nx-text-3)] uppercase tracking-wider font-semibold">Cakupan Cabang</div>
+              <div className="font-semibold text-[var(--nx-text)] truncate">2 Cabang Terdaftar</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 p-2.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--nx-success)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[10px] text-[var(--nx-text-3)] uppercase tracking-wider font-semibold">Keamanan Data</div>
+              <div className="font-semibold text-[var(--nx-text)] truncate">Terlindungi & Aman</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 p-2.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--nx-info)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[10px] text-[var(--nx-text-3)] uppercase tracking-wider font-semibold">Mesin Presensi</div>
+              <div className="font-semibold text-[var(--nx-text)] truncate">Mesin Presensi Online</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 p-2.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--nx-warning)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[10px] text-[var(--nx-text-3)] uppercase tracking-wider font-semibold">Integritas Riwayat</div>
+              <div className="font-semibold text-[var(--nx-text)] truncate">Riwayat Permanen</div>
+            </div>
           </div>
         </div>
       </div>
@@ -128,172 +173,230 @@ export function SuperAdminDashboardView() {
       {/* Main KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Cabang Terdaftar */}
-        <div className="neu-card p-4 flex flex-col justify-between">
+        <div className="bg-[var(--nx-surface)] p-4 sm:p-5 flex flex-col justify-between rounded-[16px] border border-[var(--nx-hairline)]">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-appText-muted">Multi-Tenant Cabang</span>
-            <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
+            <span className="text-xs font-medium text-[var(--nx-text-2)]">Cabang Yayasan</span>
+            <div className="w-10 h-10 rounded-xl bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
               <Building2 className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-appText dark:text-appText-dark">
-              {metrics?.totalInstitutions ?? institutions.length} Cabang
+          <div className="mt-4">
+            <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+              <span className="text-2xl sm:text-3xl font-semibold text-[var(--nx-text)] tracking-tight nx-tabular whitespace-nowrap">
+                {metrics?.totalInstitutions ?? institutions.length}
+              </span>
+              <span className="text-xs font-medium text-[var(--nx-text-3)]">Cabang</span>
             </div>
-            <div className="text-[11px] text-appText-muted mt-0.5">
-              Ikhwan & Akhwat Terisolasi RLS
+            <div className="text-[11px] text-[var(--nx-text-2)] font-medium flex items-center gap-1.5 mt-2">
+              <Building2 className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />
+              <span className="truncate">Data Cabang Terpisah & Aman</span>
             </div>
           </div>
         </div>
 
         {/* Akun Pengguna Aktif */}
-        <div className="neu-card p-4 flex flex-col justify-between">
+        <div className="bg-[var(--nx-surface)] p-4 sm:p-5 flex flex-col justify-between rounded-[16px] border border-[var(--nx-hairline)]">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-appText-muted">Total Akun & Pegawai</span>
-            <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600">
+            <span className="text-xs font-medium text-[var(--nx-text-2)]">Total Akun & Pegawai</span>
+            <div className="w-10 h-10 rounded-xl bg-[var(--nx-field)] text-[var(--nx-info)] flex items-center justify-center shrink-0">
               <Users className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-appText dark:text-appText-dark">
-              {metrics?.totalActiveUsers ?? 0} Pegawai
+          <div className="mt-4">
+            <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+              <span className="text-2xl sm:text-3xl font-semibold text-[var(--nx-text)] tracking-tight nx-tabular whitespace-nowrap">
+                {metrics?.totalActiveUsers ?? 0}
+              </span>
+              <span className="text-xs font-medium text-[var(--nx-text-3)]">Pegawai</span>
             </div>
-            <div className="text-[11px] text-feedback-success font-medium mt-0.5">
-              Role Assignment Terverifikasi
+            <div className="text-[11px] text-[var(--nx-text-2)] font-medium flex items-center gap-1.5 mt-2">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--nx-success)] shrink-0" />
+              <span className="truncate">Role Assignment Terverifikasi</span>
             </div>
           </div>
         </div>
 
-        {/* Solution P208 Gateway */}
-        <div className="neu-card p-4 flex flex-col justify-between">
+        {/* Mesin Presensi Gateway */}
+        <div className="bg-[var(--nx-surface)] p-4 sm:p-5 flex flex-col justify-between rounded-[16px] border border-[var(--nx-hairline)]">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-appText-muted">Gateway Solution P208</span>
-            <div className="p-2.5 rounded-xl bg-feedback-success/10 text-feedback-success">
+            <span className="text-xs font-medium text-[var(--nx-text-2)]">Koneksi Mesin Presensi</span>
+            <div className="w-10 h-10 rounded-xl bg-[var(--nx-field)] text-[var(--nx-success)] flex items-center justify-center shrink-0">
               <HardDrive className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-feedback-success flex items-center gap-1.5">
-              <span>{metrics?.onlineDevicesCount ?? 0} / {metrics?.totalDevicesCount ?? 0}</span>
-              <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-feedback-success/10">
-                {metrics?.deviceGatewayStatus?.toUpperCase() || 'ONLINE'}
+          <div className="mt-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+                <span className="text-2xl sm:text-3xl font-semibold text-[var(--nx-text)] tracking-tight nx-tabular whitespace-nowrap">
+                  {metrics?.onlineDevicesCount ?? 0} / {metrics?.totalDevicesCount ?? 0}
+                </span>
+                <span className="text-xs font-medium text-[var(--nx-text-3)]">Mesin</span>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shrink-0 whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-success)]" />
+                <span>{metrics?.deviceGatewayStatus?.toUpperCase() || 'ONLINE'}</span>
               </span>
             </div>
-            <div className="text-[11px] text-appText-muted mt-0.5">
-              Heartbeat OK (Ikhwan & Akhwat)
+            <div className="text-[11px] text-[var(--nx-text-2)] font-medium flex items-center gap-1.5 mt-2">
+              <Activity className="w-3.5 h-3.5 text-[var(--nx-success)] shrink-0" />
+              <span className="truncate">Mesin Terhubung (Ikhwan & Akhwat)</span>
             </div>
           </div>
         </div>
 
         {/* Audit Log Volume */}
-        <div className="neu-card p-4 flex flex-col justify-between">
+        <div className="bg-[var(--nx-surface)] p-4 sm:p-5 flex flex-col justify-between rounded-[16px] border border-[var(--nx-hairline)]">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-appText-muted">Audit Log 7 Hari</span>
-            <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600">
+            <span className="text-xs font-medium text-[var(--nx-text-2)]">Riwayat Aktivitas 7 Hari</span>
+            <div className="w-10 h-10 rounded-xl bg-[var(--nx-field)] text-[var(--nx-warning)] flex items-center justify-center shrink-0">
               <Activity className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-appText dark:text-appText-dark">
-              {metrics?.recentAuditCount ?? 0} Mutasi
+          <div className="mt-4">
+            <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+              <span className="text-2xl sm:text-3xl font-semibold text-[var(--nx-text)] tracking-tight nx-tabular whitespace-nowrap">
+                {metrics?.recentAuditCount ?? 0}
+              </span>
+              <span className="text-xs font-medium text-[var(--nx-text-3)]">Aktivitas</span>
             </div>
-            <div className="text-[11px] text-appText-muted mt-0.5">
-              Append-Only Immutable
+            <div className="text-[11px] text-[var(--nx-text-2)] font-medium flex items-center gap-1.5 mt-2">
+              <Lock className="w-3.5 h-3.5 text-[var(--nx-warning)] shrink-0" />
+              <span className="truncate">Tersimpan Permanen</span>
             </div>
           </div>
         </div>
       </div>
 
       {/* System Administration Shortcuts & Security Integrity */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
         {/* Quick Management Shortcuts */}
-        <div className="neu-surface p-5 space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-appText dark:text-appText-dark flex items-center gap-1.5">
-            <Lock className="w-4 h-4 text-primary" />
-            <span>Manajemen Sistem & Otorisasi</span>
-          </h3>
-          <p className="text-xs text-appText-muted">
-            Akses langsung ke konfigurasi struktur yayasan, mutasi role pengguna, dan pemantauan gateway presensi.
-          </p>
+        <div className="bg-[var(--nx-surface)] p-5 sm:p-6 space-y-4 rounded-[20px] border border-[var(--nx-hairline)]">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-text)] flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[var(--nx-brand)]" />
+              <span>Manajemen Sistem & Otorisasi</span>
+            </h3>
+            <p className="text-xs text-[var(--nx-text-2)] mt-1">
+              Akses cepat ke konfigurasi struktur yayasan, mutasi role pengguna, pemantauan gateway, dan audit keamanan.
+            </p>
+          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <button
+              type="button"
               onClick={() => navigate('/organization')}
-              className="p-3 bg-gray-50 dark:bg-surface-darkElevated hover:bg-primary/5 rounded-xl text-left border border-gray-100 dark:border-white/5 transition-all flex items-center justify-between group"
+              className="p-3.5 rounded-[16px] bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-start transition-colors flex items-center justify-between group cursor-pointer border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)]"
             >
-              <div>
-                <div className="text-xs font-bold text-appText dark:text-appText-dark">Struktur Yayasan</div>
-                <div className="text-[10px] text-appText-muted">Cabang, Divisi, & Unit</div>
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-hairline)] flex items-center justify-center text-[var(--nx-brand)] shrink-0">
+                  <Building2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-[var(--nx-text)]">Struktur Yayasan</div>
+                  <div className="text-[10px] text-[var(--nx-text-3)]">Cabang, Divisi, & Unit</div>
+                </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-appText-muted group-hover:text-primary transition-colors" />
+              <ArrowRight className="w-4 h-4 text-[var(--nx-text-3)] group-hover:text-[var(--nx-brand)] group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5 transition-all" />
             </button>
 
             <button
+              type="button"
               onClick={() => navigate('/employees')}
-              className="p-3 bg-gray-50 dark:bg-surface-darkElevated hover:bg-primary/5 rounded-xl text-left border border-gray-100 dark:border-white/5 transition-all flex items-center justify-between group"
+              className="p-3.5 rounded-[16px] bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-start transition-colors flex items-center justify-between group cursor-pointer border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)]"
             >
-              <div>
-                <div className="text-xs font-bold text-appText dark:text-appText-dark">Data Pegawai</div>
-                <div className="text-[10px] text-appText-muted">Kelola akun & hak akses</div>
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-hairline)] flex items-center justify-center text-[var(--nx-info)] shrink-0">
+                  <Users className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-[var(--nx-text)]">Data Pegawai</div>
+                  <div className="text-[10px] text-[var(--nx-text-3)]">Kelola akun & hak akses</div>
+                </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-appText-muted group-hover:text-primary transition-colors" />
+              <ArrowRight className="w-4 h-4 text-[var(--nx-text-3)] group-hover:text-[var(--nx-brand)] group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5 transition-all" />
             </button>
 
             <button
+              type="button"
               onClick={() => navigate('/attendance')}
-              className="p-3 bg-gray-50 dark:bg-surface-darkElevated hover:bg-primary/5 rounded-xl text-left border border-gray-100 dark:border-white/5 transition-all flex items-center justify-between group"
+              className="p-3.5 rounded-[16px] bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-start transition-colors flex items-center justify-between group cursor-pointer border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)]"
             >
-              <div>
-                <div className="text-xs font-bold text-appText dark:text-appText-dark">Presensi Solution P208</div>
-                <div className="text-[10px] text-appText-muted">Gateway & sync device</div>
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-hairline)] flex items-center justify-center text-[var(--nx-success)] shrink-0">
+                  <HardDrive className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-[var(--nx-text)]">Presensi Pegawai</div>
+                  <div className="text-[10px] text-[var(--nx-text-3)]">Status koneksi mesin presensi</div>
+                </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-appText-muted group-hover:text-primary transition-colors" />
+              <ArrowRight className="w-4 h-4 text-[var(--nx-text-3)] group-hover:text-[var(--nx-brand)] group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5 transition-all" />
             </button>
 
             <button
+              type="button"
               onClick={() => navigate('/audit')}
-              className="p-3 bg-gray-50 dark:bg-surface-darkElevated hover:bg-primary/5 rounded-xl text-left border border-gray-100 dark:border-white/5 transition-all flex items-center justify-between group"
+              className="p-3.5 rounded-[16px] bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-start transition-colors flex items-center justify-between group cursor-pointer border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)]"
             >
-              <div>
-                <div className="text-xs font-bold text-appText dark:text-appText-dark">Audit & Security</div>
-                <div className="text-[10px] text-appText-muted">Log mutasi & sesi</div>
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-hairline)] flex items-center justify-center text-[var(--nx-warning)] shrink-0">
+                  <Activity className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-[var(--nx-text)]">Riwayat Aktivitas & Keamanan</div>
+                  <div className="text-[10px] text-[var(--nx-text-3)]">Catatan riwayat & perubahan resmi</div>
+                </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-appText-muted group-hover:text-primary transition-colors" />
+              <ArrowRight className="w-4 h-4 text-[var(--nx-text-3)] group-hover:text-[var(--nx-brand)] group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5 transition-all" />
             </button>
           </div>
         </div>
 
         {/* Multi-Tenant Branch Status Cards */}
-        <div className="neu-surface p-5 space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-appText dark:text-appText-dark flex items-center gap-1.5">
-            <Building2 className="w-4 h-4 text-primary" />
-            <span>Status Tenant Cabang Yayasan</span>
-          </h3>
+        <div className="bg-[var(--nx-surface)] p-5 sm:p-6 space-y-4 rounded-[20px] border border-[var(--nx-hairline)] flex flex-col justify-between">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-text)] flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[var(--nx-brand)]" />
+              <span>Status Cabang Yayasan</span>
+            </h3>
+            <p className="text-xs text-[var(--nx-text-2)] mt-1">
+              Pemantauan status cabang aktif dan keterhubungan mesin presensi.
+            </p>
 
-          <div className="space-y-2">
-            {institutions.map((inst) => (
-              <div
-                key={inst.id}
-                className="p-3 rounded-xl bg-gray-50 dark:bg-surface-darkElevated flex items-center justify-between text-xs"
-              >
-                <div>
-                  <div className="font-bold text-appText dark:text-appText-dark">{inst.name}</div>
-                  <div className="text-[10px] text-appText-muted font-mono">{inst.slug}</div>
+            <div className="space-y-2.5 mt-3.5">
+              {institutions.map((inst) => (
+                <div
+                  key={inst.id}
+                  className="p-3.5 rounded-[16px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex items-center justify-between text-xs"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
+                      <Building2 className="w-3.5 h-3.5" />
+                    </div>
+                    <div>
+                      <div className="font-semibold text-[var(--nx-text)]">{inst.name}</div>
+                      <div className="text-[10px] text-[var(--nx-text-3)] font-mono">{inst.slug}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-success)]" />
+                      <span>Aktif</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-[var(--nx-text-3)]">
+                      Presensi: Terhubung
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-feedback-success/10 text-feedback-success">
-                    Aktif
-                  </span>
-                  <span className="text-[10px] font-mono text-appText-muted">
-                    P208 Sync: OK
-                  </span>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
 
-          <div className="p-2.5 bg-blue-50/60 dark:bg-blue-900/10 border border-blue-200/50 rounded-xl text-[11px] text-blue-700 dark:text-blue-300 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>Seluruh data antar cabang diisolasi secara penuh via PostgreSQL Row Level Security (RLS).</span>
+          <div className="p-3.5 rounded-[16px] border border-[var(--nx-success)]/20 bg-[var(--nx-success-bg)] text-[var(--nx-text)] text-xs flex items-center gap-2.5 mt-2">
+            <ShieldCheck className="w-4 h-4 shrink-0 text-[var(--nx-success)]" />
+            <span className="leading-relaxed">
+              Seluruh data kepegawaian dikelola secara terpisah dan aman sesuai wewenang cabang masing-masing.
+            </span>
           </div>
         </div>
       </div>

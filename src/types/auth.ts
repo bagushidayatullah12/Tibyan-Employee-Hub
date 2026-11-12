@@ -6,7 +6,6 @@ export type RoleCode =
   | 'admin_hr'
   | 'admin_payroll'
   | 'pimpinan_pesantren'
-  | 'kepala_cabang'
   | 'kepala_divisi'
   | 'kepala_unit'
   | 'recruiter'
@@ -35,6 +34,9 @@ export type AppModule =
   | 'contracts'
   | 'leave_request'
   | 'leave_approval'
+  | 'leave_quota_config'
+  | 'permission_request'
+  | 'permission_approval'
   | 'payroll_import'
   | 'payroll_publish'
   | 'paycheck_view'
@@ -45,7 +47,12 @@ export type AppModule =
   | 'audit_logs'
   | 'migration'
   | 'reports'
-  | 'profile';
+  | 'profile'
+  | 'user_management'
+  | 'portal_jumper'
+  | 'disciplinary'
+  | 'kpi'
+  | 'work_sop';
 
 export type ProfileStatus = 'active' | 'inactive' | 'suspended';
 
@@ -120,3 +127,13 @@ export interface AuthSessionUser {
   currentInstitution: Institution;
   availableInstitutions: Institution[];
 }
+
+export interface ImpersonatedAccountMeta {
+  fullName: string;
+  roleCode: RoleCode;
+  roleName: string;
+  branchName: string;
+  employeeCode?: string | null;
+  avatarUrl?: string | null;
+}
+

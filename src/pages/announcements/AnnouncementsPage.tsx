@@ -1,17 +1,25 @@
 // src/pages/announcements/AnnouncementsPage.tsx
 // Announcements Hub: Targeted announcements, Mandatory Read, Read Receipts, and Publishing
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Announcement,
   AnnouncementPriority,
-  AnnouncementReadReceipt,
   AnnouncementTargetScope,
   CreateAnnouncementPayload,
+  UpdateAnnouncementPayload,
+  AnnouncementAudienceStatus,
+  ReadStatusFilter,
 } from '@/types/announcement';
 import { announcementService } from '@/services/announcementService';
-import { useAuthStore } from '@/stores/useAuthStore';
+import { useAuthStore, DEFAULT_INSTITUTIONS } from '@/stores/useAuthStore';
 import { getScopeLabel } from '@/utils/notificationEngine';
+import { PageHeader, ModalPortal } from '@/components/common';
+import { StatusBadge } from '@/components/common/StatusBadge';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { CardSkeleton } from '@/components/feedback/LoadingSkeleton';
+import { Button, NativeSelect } from '@/components/ui';
+import { showNativeAlert, showNativeConfirm } from '@/stores/useNativeModalStore';
 import {
   Megaphone,
   Plus,
@@ -21,12 +29,50 @@ import {
   Eye,
   Download,
   ShieldAlert,
+  X,
+  Pencil,
+  Trash2,
+  Clock,
+  Users,
+  Copy,
+  Check,
+  RefreshCw,
 } from 'lucide-react';
 
+const MODAL_INPUT_CLASS =
+  'w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]';
+
 export const AnnouncementsPage: React.FC = () => {
-  const { profile, roles } = useAuthStore();
-  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { profile, roles, assignedRoles, activeRoleCode, activeInstitution } = useAuthStore();
+
+  const userId = profile?.id || 'emp-uuid-ikhwan-a';
+  const employeeId = profile?.employee_id || 'emp-uuid-ikhwan-a';
+
+  // Synchronous cache hydration for immediate render without flashing spinners
+  const [announcements, setAnnouncements] = useState<Announcement[]>(() => {
+    try {
+      return announcementService.getCachedAnnouncements(
+        {
+          institutionId: profile?.institution_id,
+          employeeId,
+          userId,
+        },
+        userId
+      );
+    } catch {
+      return [];
+    }
+  });
+
+  // Track lifecycle flags to prevent flashing & stuttering
+  const hasLoadedOnceRef = useRef<boolean>(announcements.length > 0);
+  const isFetchingRef = useRef<boolean>(false);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFetchTimeRef = useRef<number>(0);
+
+  // loading is true only on first mount when no cached data exists
+  const [loading, setLoading] = useState<boolean>(() => announcements.length === 0);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -34,12 +80,21 @@ export const AnnouncementsPage: React.FC = () => {
 
   // Modals
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [editingAnnouncement, setEditingAnnouncement] = useState<Announcement | null>(null);
   const [selectedAnnouncementForReceipts, setSelectedAnnouncementForReceipts] =
     useState<Announcement | null>(null);
-  const [receiptsList, setReceiptsList] = useState<AnnouncementReadReceipt[]>([]);
-  const [loadingReceipts, setLoadingReceipts] = useState(false);
 
-  // New Announcement Form State
+  // Read & Unread Audience Monitoring State
+  const [selectedAnnouncementForAudience, setSelectedAnnouncementForAudience] =
+    useState<Announcement | null>(null);
+  const [audienceStatus, setAudienceStatus] =
+    useState<AnnouncementAudienceStatus | null>(null);
+  const [loadingAudience, setLoadingAudience] = useState(false);
+  const [audienceTab, setAudienceTab] = useState<ReadStatusFilter>('all');
+  const [audienceSearch, setAudienceSearch] = useState('');
+  const [copiedUnread, setCopiedUnread] = useState(false);
+
+  // Announcement Form State
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [targetScope, setTargetScope] = useState<AnnouncementTargetScope>('institution');
@@ -50,86 +105,389 @@ export const AnnouncementsPage: React.FC = () => {
   const [isMandatoryRead, setIsMandatoryRead] = useState(false);
   const [attachmentName, setAttachmentName] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const userId = profile?.id || 'emp-uuid-ikhwan-a';
-  const employeeId = profile?.employee_id || 'emp-uuid-ikhwan-a';
+  const allRoles = [...(roles || []), ...(assignedRoles || [])];
+  const isAdminHr = activeRoleCode === 'admin_hr' || allRoles.some((r) => r.role_code === 'admin_hr');
+  const isSuperAdminUser = activeRoleCode === 'super_admin' || allRoles.some((r) => r.role_code === 'super_admin');
+  const isPembinaUser = activeRoleCode === 'pembina_yayasan' || allRoles.some((r) => r.role_code === 'pembina_yayasan');
 
   // Check if user has publisher role
-  const canPublish = roles.some((r) =>
-    ['super_admin', 'pembina_yayasan', 'admin_hr', 'kepala_cabang', 'kepala_divisi'].includes(
-      r.role_code
-    )
+  const canPublish =
+    ['super_admin', 'pembina_yayasan', 'pimpinan_pesantren', 'admin_hr', 'kepala_divisi'].includes(
+      activeRoleCode as string
+    ) ||
+    allRoles.some((r) =>
+      ['super_admin', 'pembina_yayasan', 'pimpinan_pesantren', 'admin_hr', 'kepala_divisi'].includes(
+        r.role_code
+      )
+    );
+
+  // Admin HR and Super Admin have full control over ALL announcements (whether from Admin HR or not)
+  const canManageAnnouncement = (ann: Announcement) => {
+    if (isAdminHr || isSuperAdminUser || isPembinaUser) return true;
+    if (ann.author_id === userId && canPublish) return true;
+    return false;
+  };
+
+  const loadAnnouncements = useCallback(
+    async (options?: { silent?: boolean; force?: boolean }) => {
+      const isSilent = options?.silent ?? hasLoadedOnceRef.current;
+
+      // Only show full-page loading spinner if user has never loaded and has no cache
+      if (!isSilent) {
+        setLoading(true);
+      } else {
+        setIsRefreshing(true);
+      }
+
+      if (isFetchingRef.current && !options?.force) {
+        return;
+      }
+      isFetchingRef.current = true;
+
+      try {
+        const data = await announcementService.getAnnouncements(
+          {
+            institutionId: profile?.institution_id,
+            employeeId,
+            userId,
+          },
+          userId
+        );
+        setAnnouncements(data);
+        hasLoadedOnceRef.current = true;
+        lastFetchTimeRef.current = Date.now();
+      } catch {
+        // Keep existing announcements gracefully on network error
+      } finally {
+        isFetchingRef.current = false;
+        setLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [userId, profile?.institution_id, employeeId]
   );
 
   useEffect(() => {
-    loadAnnouncements();
-  }, [userId]);
+    // Initial fetch (silent if already populated from cache)
+    loadAnnouncements({ silent: hasLoadedOnceRef.current });
 
-  const loadAnnouncements = async () => {
-    setLoading(true);
-    try {
-      const data = await announcementService.getAnnouncements(
-        {
-          institutionId: profile?.institution_id,
-          employeeId,
-          userId,
-        },
-        userId
-      );
-      setAnnouncements(data);
-    } catch {
-      // Fallback
-    } finally {
-      setLoading(false);
-    }
+    const handleUpdatedDebounced = () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+      debounceTimerRef.current = setTimeout(() => {
+        loadAnnouncements({ silent: true });
+      }, 300);
+    };
+
+    window.addEventListener('tibyan:announcements-updated', handleUpdatedDebounced);
+
+    // Throttle focus and visibilitychange to avoid jitter/flashing when switching windows
+    const handleFocusOrVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastFetchTimeRef.current > 20000) {
+        handleUpdatedDebounced();
+      }
+    };
+
+    window.addEventListener('focus', handleFocusOrVisibility);
+    document.addEventListener('visibilitychange', handleFocusOrVisibility);
+
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+      window.removeEventListener('tibyan:announcements-updated', handleUpdatedDebounced);
+      window.removeEventListener('focus', handleFocusOrVisibility);
+      document.removeEventListener('visibilitychange', handleFocusOrVisibility);
+    };
+  }, [loadAnnouncements]);
+
+  const handleOpenCreateModal = () => {
+    setEditingAnnouncement(null);
+    setTitle('');
+    setBody('');
+    setTargetScope('institution');
+    setPriority('normal');
+    setEndsAt(new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString().split('T')[0]);
+    setIsMandatoryRead(false);
+    setAttachmentName('');
+    setFormError(null);
+    setCreateModalOpen(true);
   };
 
-  const handleCreateAnnouncement = async (e: React.FormEvent) => {
+  const handleOpenEditModal = (ann: Announcement) => {
+    setEditingAnnouncement(ann);
+    setTitle(ann.title);
+    setBody(ann.body);
+    setTargetScope(ann.target_scope);
+    setPriority(ann.priority);
+    setEndsAt(ann.ends_at.split('T')[0]);
+    setIsMandatoryRead(Boolean(ann.is_mandatory_read));
+    setAttachmentName(ann.attachment_name || '');
+    setFormError(null);
+    setCreateModalOpen(true);
+  };
+
+  const handleSubmitAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !body.trim()) return;
+    setFormError(null);
+
+    const cleanTitle = title.trim();
+    const cleanBody = body.trim();
+
+    if (!cleanTitle || !cleanBody) {
+      const errText = !cleanTitle
+        ? 'Mohon masukkan Judul Pengumuman terlebih dahulu.'
+        : 'Mohon masukkan Isi Pengumuman / Maklumat terlebih dahulu.';
+      setFormError(errText);
+      showNativeAlert(errText, {
+        type: 'warning',
+        title: 'Formulir Belum Lengkap',
+      });
+      return;
+    }
 
     setSubmitting(true);
     try {
-      const payload: CreateAnnouncementPayload = {
-        institution_id: targetScope === 'yayasan' ? null : profile?.institution_id,
-        title: title.trim(),
-        body: body.trim(),
-        target_scope: targetScope,
-        priority,
-        starts_at: new Date().toISOString(),
-        ends_at: new Date(endsAt).toISOString(),
-        is_mandatory_read: isMandatoryRead,
-        attachment_name: attachmentName.trim() || undefined,
-      };
+      const effectiveInstId =
+        profile?.institution_id ||
+        activeInstitution?.id ||
+        DEFAULT_INSTITUTIONS[0].id;
 
-      await announcementService.createAnnouncement(
-        payload,
-        userId,
-        profile?.full_name || 'Admin Yayasan At Tibyan'
-      );
+      const safeEndsAt = endsAt
+        ? new Date(endsAt + 'T23:59:59.999Z').toISOString()
+        : new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString();
+
+      if (editingAnnouncement) {
+        // REVISI PENGUMUMAN
+        const payload: UpdateAnnouncementPayload = {
+          institution_id: effectiveInstId,
+          title: cleanTitle,
+          body: cleanBody,
+          target_scope: targetScope,
+          priority,
+          ends_at: safeEndsAt,
+          is_mandatory_read: isMandatoryRead,
+          attachment_name: attachmentName.trim() || null,
+        };
+
+        await announcementService.updateAnnouncement(
+          editingAnnouncement.id,
+          payload,
+          userId,
+          profile?.full_name || 'Admin HR At Tibyan'
+        );
+
+        showNativeAlert('Pengumuman berhasil direvisi.', {
+          type: 'success',
+          title: 'Sukses',
+        });
+      } else {
+        // BUAT PENGUMUMAN BARU
+        const payload: CreateAnnouncementPayload = {
+          institution_id: effectiveInstId,
+          title: cleanTitle,
+          body: cleanBody,
+          target_scope: targetScope,
+          priority,
+          starts_at: new Date().toISOString(),
+          ends_at: safeEndsAt,
+          is_mandatory_read: isMandatoryRead,
+          attachment_name: attachmentName.trim() || undefined,
+        };
+
+        const created = await announcementService.createAnnouncement(
+          payload,
+          userId,
+          profile?.full_name || 'Admin Yayasan At Tibyan'
+        );
+
+        showNativeAlert(
+          `Pengumuman "${created.title}" berhasil diterbitkan dan disiarkan ke seluruh pegawai terkait.`,
+          {
+            type: 'success',
+            title: 'Pengumuman Diterbitkan',
+          }
+        );
+      }
 
       setCreateModalOpen(false);
+      setEditingAnnouncement(null);
       setTitle('');
       setBody('');
       setAttachmentName('');
-      loadAnnouncements();
+      setFormError(null);
+      await loadAnnouncements({ silent: true });
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Gagal membuat pengumuman.');
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : editingAnnouncement
+          ? 'Gagal merevisi pengumuman.'
+          : 'Gagal membuat pengumuman.';
+      setFormError(errMsg);
+      showNativeAlert(errMsg, {
+        type: 'danger',
+        title: 'Kesalahan',
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleViewReceipts = async (ann: Announcement) => {
-    setSelectedAnnouncementForReceipts(ann);
-    setLoadingReceipts(true);
+  const handleDeleteAnnouncement = async (ann: Announcement) => {
+    const confirmed = await showNativeConfirm(
+      `Apakah Anda yakin ingin menghapus pengumuman "${ann.title}"? Seluruh data dan riwayat baca pengumuman ini akan dihapus secara permanen.`,
+      {
+        title: 'Hapus Pengumuman',
+        type: 'danger',
+        confirmText: 'Ya, Hapus Pengumuman',
+        cancelText: 'Batal',
+      }
+    );
+    if (!confirmed) return;
+
+    // Optimistically remove from state immediately
+    setAnnouncements((prev) => prev.filter((a) => a.id !== ann.id));
+
     try {
-      const receipts = await announcementService.getReadReceipts(ann.id);
-      setReceiptsList(receipts);
-    } finally {
-      setLoadingReceipts(false);
+      await announcementService.deleteAnnouncement(
+        ann.id,
+        userId,
+        profile?.full_name || 'Admin HR At Tibyan'
+      );
+      showNativeAlert('Pengumuman berhasil dihapus.', {
+        type: 'success',
+        title: 'Sukses',
+      });
+      loadAnnouncements({ silent: true });
+    } catch (err: unknown) {
+      loadAnnouncements({ silent: true });
+      showNativeAlert(
+        err instanceof Error ? err.message : 'Gagal menghapus pengumuman.',
+        {
+          type: 'danger',
+          title: 'Kesalahan',
+        }
+      );
     }
   };
+
+  const handleMarkAsRead = async (ann: Announcement) => {
+    if (ann.is_read_by_me) return;
+    try {
+      await announcementService.confirmMandatoryRead(
+        ann.id,
+        userId,
+        employeeId,
+        profile?.full_name || 'Pegawai'
+      );
+      setAnnouncements((prev) =>
+        prev.map((item) =>
+          item.id === ann.id
+            ? { ...item, is_read_by_me: true, read_count: (item.read_count ?? 0) + 1 }
+            : item
+        )
+      );
+      // Synchronize audience status if modal is currently open for this announcement
+      if (selectedAnnouncementForAudience?.id === ann.id) {
+        const refreshed = await announcementService.getAudienceReadStatus(
+          ann.id,
+          profile?.institution_id || activeInstitution?.id
+        );
+        setAudienceStatus(refreshed);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleViewReceipts = async (ann: Announcement) => {
+    setSelectedAnnouncementForAudience(ann);
+    setSelectedAnnouncementForReceipts(ann);
+    setLoadingAudience(true);
+    setAudienceTab('all');
+    setAudienceSearch('');
+    setCopiedUnread(false);
+    try {
+      const audience = await announcementService.getAudienceReadStatus(
+        ann.id,
+        profile?.institution_id || activeInstitution?.id
+      );
+      setAudienceStatus(audience);
+      // Synchronize announcement list state so card outside modal immediately reflects audience.read_count
+      setAnnouncements((prev) =>
+        prev.map((item) =>
+          item.id === ann.id
+            ? {
+                ...item,
+                read_count: audience.read_count,
+                read_receipts_count: audience.read_count,
+              }
+            : item
+        )
+      );
+    } catch {
+      // Fallback
+    } finally {
+      setLoadingAudience(false);
+    }
+  };
+
+  const getEffectiveReadCount = (item: Announcement) => {
+    if (audienceStatus && audienceStatus.announcement_id === item.id) {
+      return audienceStatus.read_count;
+    }
+    return item.read_count ?? 0;
+  };
+
+  const handleCopyUnreadNames = () => {
+    if (!audienceStatus) return;
+    const unreadList = audienceStatus.members.filter((m) => !m.has_read);
+    if (unreadList.length === 0) {
+      showNativeAlert('Seluruh pegawai target telah membaca pengumuman ini!', {
+        type: 'info',
+        title: 'Semua Sudah Membaca',
+      });
+      return;
+    }
+
+    const textToCopy = unreadList
+      .map((m, idx) => `${idx + 1}. ${m.full_name} (${m.unit_name || 'Pegawai'})`)
+      .join('\n');
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(textToCopy);
+    }
+    setCopiedUnread(true);
+    showNativeAlert(
+      `Daftar ${unreadList.length} pegawai yang belum membaca berhasil disalin ke clipboard!`,
+      {
+        type: 'success',
+        title: 'Berhasil Disalin',
+      }
+    );
+    setTimeout(() => setCopiedUnread(false), 3000);
+  };
+
+  const filteredAudienceMembers = (audienceStatus?.members || []).filter((m) => {
+    if (audienceTab === 'read' && !m.has_read) return false;
+    if (audienceTab === 'unread' && m.has_read) return false;
+    if (audienceSearch) {
+      const q = audienceSearch.toLowerCase();
+      const matchName = m.full_name?.toLowerCase().includes(q);
+      const matchCode = m.employee_code?.toLowerCase().includes(q);
+      const matchUnit = m.unit_name?.toLowerCase().includes(q);
+      return matchName || matchCode || matchUnit;
+    }
+    return true;
+  });
 
   const filteredAnnouncements = announcements.filter((ann) => {
     if (priorityFilter !== 'all' && ann.priority !== priorityFilter) return false;
@@ -141,121 +499,125 @@ export const AnnouncementsPage: React.FC = () => {
   });
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className="space-y-6 pb-12 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Megaphone className="w-7 h-7 text-emerald-600" />
-            <span>Papan Pengumuman & Maklumat Yayasan</span>
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Informasi resmi, maklumat pimpinan, dan petunjuk teknis operasional Ponpes At Tibyan.
-          </p>
-        </div>
-
-        {canPublish && (
-          <button
-            type="button"
-            onClick={() => setCreateModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-xl shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Buat Pengumuman Baru</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Papan Pengumuman & Maklumat Yayasan"
+        description="Informasi resmi, maklumat pimpinan, dan petunjuk teknis operasional Ponpes At Tibyan."
+        icon={Megaphone}
+        actions={
+          canPublish ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleOpenCreateModal}
+            >
+              <Plus className="w-4 h-4" />
+              <span>Buat Pengumuman Baru</span>
+            </Button>
+          ) : undefined
+        }
+      />
 
       {/* Filter Bar */}
-      <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+      <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-[var(--nx-text-3)] pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cari isi pengumuman..."
-              className="pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 w-52 sm:w-72"
+              className="neuo-search-input ps-10 pe-4 py-2 text-xs w-52 sm:w-72"
             />
           </div>
 
-          <select
+          <NativeSelect
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
-            className="px-3 py-1.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-medium"
+            className="w-44 text-xs"
           >
             <option value="all">Semua Prioritas</option>
             <option value="urgent">Urgent / Mendesak</option>
             <option value="normal">Normal</option>
             <option value="low">Rendah</option>
-          </select>
+          </NativeSelect>
         </div>
 
-        <span className="text-xs text-slate-500 font-medium">
-          Menampilkan <strong>{filteredAnnouncements.length}</strong> pengumuman
-        </span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => loadAnnouncements({ silent: true, force: true })}
+            className="w-9 h-9 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors cursor-pointer"
+            title="Segarkan data pengumuman"
+            aria-label="Segarkan data pengumuman"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[var(--nx-brand)]' : ''}`} />
+          </button>
+          <span className="text-xs text-[var(--nx-text-2)] font-medium">
+            Menampilkan <strong className="nx-tabular text-[var(--nx-text)]">{filteredAnnouncements.length}</strong> pengumuman
+          </span>
+        </div>
       </div>
 
       {/* Announcements List */}
       {loading ? (
-        <div className="py-20 text-center text-slate-500">
-          <div className="inline-block w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mb-3"></div>
-          <p className="text-sm">Memuat pengumuman...</p>
+        <div className="space-y-4">
+          <CardSkeleton />
+          <CardSkeleton />
+          <div className="text-center py-2">
+            <p className="text-sm font-medium text-[var(--nx-text)]">Memuat pengumuman...</p>
+            <p className="text-xs text-[var(--nx-text-3)] mt-0.5">
+              Menyelaraskan maklumat terbaru dengan server
+            </p>
+          </div>
         </div>
       ) : filteredAnnouncements.length === 0 ? (
-        <div className="py-20 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 space-y-3">
-          <Megaphone className="w-12 h-12 text-slate-400 mx-auto" />
-          <h3 className="text-base font-bold text-slate-800 dark:text-slate-200">
-            Tidak Ada Pengumuman
-          </h3>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Tidak ada pengumuman aktif yang sesuai dengan scope penugasan atau filter pencarian Anda.
-          </p>
-        </div>
+        <EmptyState
+          icon={<Megaphone className="w-10 h-10 stroke-[1.5]" />}
+          title="Tidak Ada Pengumuman"
+          description="Tidak ada pengumuman aktif yang sesuai dengan scope penugasan atau filter pencarian Anda."
+        />
       ) : (
         <div className="space-y-4">
           {filteredAnnouncements.map((ann) => (
             <div
               key={ann.id}
-              className={`bg-white dark:bg-slate-900 rounded-2xl border p-6 shadow-sm hover:shadow-md transition-all space-y-4 ${
+              className={`rounded-[24px] bg-[var(--nx-surface)] border p-5 sm:p-6 space-y-4 transition-colors ${
                 ann.priority === 'urgent'
-                  ? 'border-amber-300 dark:border-amber-800/80'
-                  : 'border-slate-200 dark:border-slate-800'
+                  ? 'border-[var(--nx-gold)]/55'
+                  : 'border-[var(--nx-hairline)]'
               }`}
             >
               {/* Header Badges */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                      ann.priority === 'urgent'
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300'
-                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
-                    }`}
-                  >
-                    {ann.priority === 'urgent' ? 'Mendesak / Urgent' : 'Informasi'}
-                  </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <StatusBadge
+                    variant={ann.priority === 'urgent' ? 'warning' : 'success'}
+                    label={ann.priority === 'urgent' ? 'Mendesak / Urgent' : 'Informasi'}
+                    size="sm"
+                  />
 
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
                     Target: {getScopeLabel(ann.target_scope).id}
                   </span>
 
                   {ann.is_mandatory_read && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-300">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-danger-bg)] text-[var(--nx-danger)]">
                       <ShieldAlert className="w-3 h-3" />
                       <span>Wajib Baca</span>
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-3 text-xs text-slate-400">
-                  <span className="flex items-center gap-1">
+                <div className="flex items-center gap-3 text-xs text-[var(--nx-text-3)]">
+                  <span className="flex items-center gap-1 nx-tabular">
                     <Calendar className="w-3.5 h-3.5" />
                     <span>Hingga: {ann.ends_at.split('T')[0]}</span>
                   </span>
                   {ann.is_read_by_me && (
-                    <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold text-[11px]">
+                    <span className="flex items-center gap-1 text-[var(--nx-success)] font-semibold text-xs">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Sudah Dibaca</span>
                     </span>
@@ -265,13 +627,13 @@ export const AnnouncementsPage: React.FC = () => {
 
               {/* Title & Body */}
               <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white">{ann.title}</h3>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <h3 className="text-lg font-semibold text-[var(--nx-text)]">{ann.title}</h3>
+                <p className="text-xs text-[var(--nx-text-3)] mt-0.5">
                   Diterbitkan oleh: {ann.author_name || 'Sekretariat Yayasan'}
                 </p>
               </div>
 
-              <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-100 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300 whitespace-pre-line leading-relaxed">
+              <div className="p-4 bg-[var(--nx-field)] rounded-[16px] border border-[var(--nx-hairline)] text-xs text-[var(--nx-text-2)] whitespace-pre-line leading-relaxed">
                 {ann.body}
               </div>
 
@@ -280,28 +642,78 @@ export const AnnouncementsPage: React.FC = () => {
                 {ann.attachment_name ? (
                   <button
                     type="button"
-                    onClick={() => alert(`Mengunduh lampiran: ${ann.attachment_name}`)}
-                    className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold hover:underline"
+                    onClick={() =>
+                      showNativeAlert(`Mengunduh lampiran: ${ann.attachment_name}`, {
+                        title: 'Unduh Lampiran',
+                        type: 'info',
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Lampiran: {ann.attachment_name}</span>
                   </button>
                 ) : (
-                  <span className="text-slate-400 text-[11px]">Tidak ada lampiran berkas</span>
+                  <span className="text-[var(--nx-text-3)] text-xs">Tidak ada lampiran berkas</span>
                 )}
 
-                {canPublish && (
-                  <button
-                    type="button"
-                    onClick={() => handleViewReceipts(ann)}
-                    className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 font-medium text-[11px]"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>
-                      {ann.read_count ?? 0} Pegawai Membaca
-                    </span>
-                  </button>
-                )}
+                <div className="flex items-center gap-2 flex-wrap">
+                  {!ann.is_read_by_me && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => handleMarkAsRead(ann)}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--nx-success)]" />
+                      <span>Tandai Sudah Dibaca</span>
+                    </Button>
+                  )}
+
+                  {(canPublish || isAdminHr || isSuperAdminUser || isPembinaUser) && (
+                    <button
+                      type="button"
+                      onClick={() => handleViewReceipts(ann)}
+                      data-testid={`view-audience-btn-${ann.id}`}
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-[var(--nx-text)] font-medium text-xs transition-colors cursor-pointer"
+                      title="Lihat rincian siapa saja yang sudah dan belum membaca pengumuman ini"
+                      aria-label={`${getEffectiveReadCount(ann)} Pegawai Membaca`}
+                    >
+                      <Eye className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                      <span className="nx-tabular font-semibold">
+                        {getEffectiveReadCount(ann)} Pegawai Membaca
+                      </span>
+                    </button>
+                  )}
+
+                  {canManageAnnouncement(ann) && (
+                    <div className="flex items-center gap-1.5 ms-1 border-s border-[var(--nx-hairline)] ps-2.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(ann)}
+                        data-testid={`edit-announcement-btn-${ann.id}`}
+                        className="h-9 px-3 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-xs font-medium text-[var(--nx-text)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        title="Revisi isi atau ketentuan pengumuman"
+                        aria-label={`Revisi pengumuman ${ann.title}`}
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-[var(--nx-text-2)]" />
+                        <span>Revisi</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAnnouncement(ann)}
+                        data-testid={`delete-announcement-btn-${ann.id}`}
+                        className="h-9 px-3 rounded-full bg-[var(--nx-danger-bg)] hover:opacity-85 text-xs font-medium inline-flex items-center gap-1.5 text-[var(--nx-danger)] transition-opacity cursor-pointer"
+                        title="Hapus pengumuman secara permanen"
+                        aria-label={`Hapus pengumuman ${ann.title}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -310,207 +722,469 @@ export const AnnouncementsPage: React.FC = () => {
 
       {/* Modal: Create Announcement */}
       {createModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-xl w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Buat Pengumuman Baru
-              </h3>
-              <button
-                onClick={() => setCreateModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 p-1"
-              >
-                ✕
-              </button>
-            </div>
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn">
+            <div className="w-full max-w-xl rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden flex flex-col max-h-[92dvh]">
+              {/* Mobile drag handle */}
+              <div
+                className="mx-auto mt-3 mb-1 h-1 w-10 rounded-full bg-[var(--nx-hairline-strong)] md:hidden shrink-0"
+                aria-hidden="true"
+              />
 
-            <form onSubmit={handleCreateAnnouncement} className="space-y-4 text-xs">
-              <div>
-                <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                  Judul Pengumuman *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Maklumat Pelaksanaan Rapat Koordinasi Akbar"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                  Isi Pengumuman / Maklumat *
-                </label>
-                <textarea
-                  rows={4}
-                  required
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  placeholder="Tuliskan isi pengumuman lengkap..."
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 resize-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
+              <div className="px-6 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between gap-3 shrink-0">
                 <div>
-                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                    Target Penerima (Scope) *
-                  </label>
-                  <select
-                    value={targetScope}
-                    onChange={(e) => setTargetScope(e.target.value as AnnouncementTargetScope)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  >
-                    <option value="yayasan">Seluruh Yayasan (Global)</option>
-                    <option value="institution">Satu Cabang (Ikhwan/Akhwat)</option>
-                    <option value="division">Tingkat Divisi</option>
-                    <option value="unit">Tingkat Unit</option>
-                  </select>
+                  <h3 className="text-base font-semibold text-[var(--nx-text)]">
+                    {editingAnnouncement ? 'Revisi Pengumuman & Maklumat' : 'Buat Pengumuman Baru'}
+                  </h3>
+                  {editingAnnouncement && (
+                    <p className="text-xs text-[var(--nx-text-2)] mt-0.5">
+                      Mengubah pengumuman resmi yang diterbitkan oleh:{' '}
+                      {editingAnnouncement.author_name || 'Yayasan'}
+                    </p>
+                  )}
                 </div>
-
-                <div>
-                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                    Tingkat Prioritas
-                  </label>
-                  <select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value as AnnouncementPriority)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  >
-                    <option value="normal">Normal</option>
-                    <option value="urgent">Mendesak / Urgent</option>
-                    <option value="low">Rendah</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                    Batas Periode Tayang
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={endsAt}
-                    onChange={(e) => setEndsAt(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  >
-                  </input>
-                </div>
-
-                <div>
-                  <label className="text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                    Nama Dokumen Lampiran (Opsional)
-                  </label>
-                  <input
-                    type="text"
-                    value={attachmentName}
-                    onChange={(e) => setAttachmentName(e.target.value)}
-                    placeholder="e.g. Surat_Keputusan_1448H.pdf"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3 bg-amber-50 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-800">
-                <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-800 dark:text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={isMandatoryRead}
-                    onChange={(e) => setIsMandatoryRead(e.target.checked)}
-                    className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span>
-                    Wajib Baca (Pengguna harus membaca & mengonfirmasi sebelum menggunakan aplikasi)
-                  </span>
-                </label>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(false)}
-                  className="px-4 py-2 font-semibold text-slate-500 hover:text-slate-800"
+                  className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  aria-label="Tutup modal"
+                  title="Tutup modal"
                 >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-5 py-2 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-md shadow-emerald-600/20 cursor-pointer"
-                >
-                  {submitting ? 'Menerbitkan...' : 'Terbitkan Pengumuman'}
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </form>
+
+              <form
+                onSubmit={handleSubmitAnnouncement}
+                noValidate
+                className="p-6 space-y-4 text-xs overflow-y-auto flex-1"
+              >
+                <div>
+                  <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                    Judul Pengumuman *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g. Maklumat Pelaksanaan Rapat Koordinasi Akbar"
+                    className={MODAL_INPUT_CLASS}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                    Isi Pengumuman / Maklumat *
+                  </label>
+                  <textarea
+                    rows={4}
+                    required
+                    value={body}
+                    onChange={(e) => setBody(e.target.value)}
+                    placeholder="Tuliskan isi pengumuman lengkap..."
+                    className={`${MODAL_INPUT_CLASS} resize-none`}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                      Target Penerima (Scope) *
+                    </label>
+                    <NativeSelect
+                      value={targetScope}
+                      onChange={(e) => setTargetScope(e.target.value as AnnouncementTargetScope)}
+                      className="w-full"
+                    >
+                      <option value="yayasan">Seluruh Yayasan (Global)</option>
+                      <option value="institution">Satu Cabang (Ikhwan/Akhwat)</option>
+                      <option value="division">Tingkat Divisi</option>
+                      <option value="unit">Tingkat Unit</option>
+                    </NativeSelect>
+                  </div>
+
+                  <div>
+                    <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                      Tingkat Prioritas
+                    </label>
+                    <NativeSelect
+                      value={priority}
+                      onChange={(e) => setPriority(e.target.value as AnnouncementPriority)}
+                      className="w-full"
+                    >
+                      <option value="normal">Normal</option>
+                      <option value="urgent">Mendesak / Urgent</option>
+                      <option value="low">Rendah</option>
+                    </NativeSelect>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                      Batas Periode Tayang
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={endsAt}
+                      onChange={(e) => setEndsAt(e.target.value)}
+                      className={MODAL_INPUT_CLASS}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                      Nama Dokumen Lampiran (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={attachmentName}
+                      onChange={(e) => setAttachmentName(e.target.value)}
+                      placeholder="e.g. Surat_Keputusan_1448H.pdf"
+                      className={MODAL_INPUT_CLASS}
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3.5 bg-[var(--nx-field)] rounded-[16px] border border-[var(--nx-hairline)]">
+                  <label className="flex items-center gap-2.5 cursor-pointer font-medium text-[var(--nx-text)]">
+                    <input
+                      type="checkbox"
+                      checked={isMandatoryRead}
+                      onChange={(e) => setIsMandatoryRead(e.target.checked)}
+                      className="w-4 h-4 rounded accent-[var(--nx-brand)]"
+                    />
+                    <span>
+                      Wajib Baca (Pengguna harus membaca & mengonfirmasi sebelum menggunakan aplikasi)
+                    </span>
+                  </label>
+                </div>
+
+                {formError && (
+                  <div className="p-3.5 rounded-[16px] bg-[var(--nx-danger-bg)] border border-[var(--nx-danger)]/30 text-[var(--nx-danger)] text-xs flex items-center gap-2">
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <span>{formError}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--nx-hairline)]">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCreateModalOpen(false)}
+                  >
+                    Batal
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={submitting}
+                  >
+                    {submitting
+                      ? editingAnnouncement
+                        ? 'Menyimpan Revisi...'
+                        : 'Menerbitkan...'
+                      : editingAnnouncement
+                      ? 'Simpan Revisi Pengumuman'
+                      : 'Terbitkan Pengumuman'}
+                  </Button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
-      {/* Modal: Read Receipts Monitoring */}
-      {selectedAnnouncementForReceipts && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">
-                  Monitoring Bukti Baca (Read Receipts)
-                </span>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {selectedAnnouncementForReceipts.title}
-                </h3>
-              </div>
-              <button
-                onClick={() => setSelectedAnnouncementForReceipts(null)}
-                className="text-slate-400 hover:text-slate-600 p-1"
-              >
-                ✕
-              </button>
-            </div>
+      {/* Modal: Read & Unread Monitoring (Kepatuhan Baca Pegawai) */}
+      {(selectedAnnouncementForAudience || selectedAnnouncementForReceipts) && (
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn">
+            <div className="w-full max-w-2xl rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col">
+              {/* Mobile drag handle */}
+              <div
+                className="mx-auto mt-3 mb-1 h-1 w-10 rounded-full bg-[var(--nx-hairline-strong)] md:hidden shrink-0"
+                aria-hidden="true"
+              />
 
-            <div className="max-h-64 overflow-y-auto text-xs space-y-2">
-              {loadingReceipts ? (
-                <p className="text-center py-6 text-slate-500">Memuat bukti baca...</p>
-              ) : receiptsList.length === 0 ? (
-                <p className="text-center py-6 text-slate-500">Belum ada pegawai yang mencatat konfirmasi baca.</p>
-              ) : (
-                receiptsList.map((r) => (
-                  <div
-                    key={r.id}
-                    className="p-2.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-100 dark:border-slate-800 flex items-center justify-between"
-                  >
-                    <div>
-                      <p className="font-semibold text-slate-800 dark:text-slate-200">
-                        {r.user_name || 'Pegawai At Tibyan'}
-                      </p>
-                      <span className="text-[10px] text-slate-400 font-mono">
-                        {r.confirmed_read_at.split('T')[0]} •{' '}
-                        {new Date(r.confirmed_read_at).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-emerald-600 font-semibold inline-flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Terkonfirmasi</span>
+              {/* Header */}
+              <div className="flex items-start justify-between px-5 sm:px-6 py-4 border-b border-[var(--nx-hairline)] shrink-0 gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <StatusBadge
+                      variant="success"
+                      label="Monitoring Kepatuhan Baca Pegawai"
+                      size="sm"
+                    />
+                    <span className="text-[11px] text-[var(--nx-text-3)]">
+                      Scope:{' '}
+                      {
+                        getScopeLabel(
+                          selectedAnnouncementForAudience?.target_scope ||
+                            selectedAnnouncementForReceipts?.target_scope ||
+                            'institution'
+                        ).id
+                      }
                     </span>
                   </div>
-                ))
-              )}
-            </div>
+                  <h3 className="text-base font-semibold text-[var(--nx-text)] truncate mt-1.5">
+                    {selectedAnnouncementForAudience?.title ||
+                      selectedAnnouncementForReceipts?.title}
+                  </h3>
+                  <p className="text-xs text-[var(--nx-text-2)] mt-0.5">
+                    Diterbitkan oleh:{' '}
+                    {selectedAnnouncementForAudience?.author_name ||
+                      selectedAnnouncementForReceipts?.author_name ||
+                      'Sekretariat Yayasan'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedAnnouncementForAudience(null);
+                    setSelectedAnnouncementForReceipts(null);
+                  }}
+                  className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  aria-label="Tutup modal"
+                  title="Tutup modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-            <button
-              onClick={() => setSelectedAnnouncementForReceipts(null)}
-              className="w-full py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
-            >
-              Tutup
-            </button>
+              {/* Body */}
+              <div className="p-5 sm:p-6 space-y-4 overflow-hidden flex flex-col flex-1">
+                {loadingAudience ? (
+                  <div className="py-12 text-center text-[var(--nx-text-3)] text-xs">
+                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-[var(--nx-brand)]" />
+                    <span>Memuat data pembaca dan target pegawai...</span>
+                  </div>
+                ) : audienceStatus ? (
+                  <>
+                    <div className="grid grid-cols-3 gap-2.5 sm:gap-3 shrink-0">
+                      {/* Total Target */}
+                      <div className="p-3.5 rounded-[18px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex flex-col justify-between">
+                        <div className="flex items-center justify-between text-[var(--nx-text-2)] text-[11px] font-medium">
+                          <span>Total Target</span>
+                          <Users className="w-3.5 h-3.5 text-[var(--nx-text-3)]" />
+                        </div>
+                        <div className="text-xl font-medium text-[var(--nx-text)] mt-1 nx-tabular">
+                          {audienceStatus.total_targeted}
+                        </div>
+                        <div className="text-[11px] text-[var(--nx-text-3)] mt-0.5">Pegawai Wajib</div>
+                      </div>
+
+                      {/* Sudah Membaca */}
+                      <div className="p-3.5 rounded-[18px] bg-[var(--nx-success-bg)] border border-[var(--nx-success)]/25 flex flex-col justify-between">
+                        <div className="flex items-center justify-between text-[var(--nx-success)] text-[11px] font-semibold">
+                          <span>Sudah Membaca</span>
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="text-xl font-medium text-[var(--nx-success)] mt-1 nx-tabular">
+                          {audienceStatus.read_count}
+                        </div>
+                        <div className="text-[11px] text-[var(--nx-success)]/80 mt-0.5 font-medium nx-tabular">
+                          {audienceStatus.read_percentage}% Terbaca
+                        </div>
+                      </div>
+
+                      {/* Belum Membaca */}
+                      <div className="p-3.5 rounded-[18px] bg-[var(--nx-warning-bg)] border border-[var(--nx-gold)]/35 flex flex-col justify-between">
+                        <div className="flex items-center justify-between text-[var(--nx-warning)] text-[11px] font-semibold">
+                          <span>Belum Membaca</span>
+                          <Clock className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="text-xl font-medium text-[var(--nx-warning)] mt-1 nx-tabular">
+                          {audienceStatus.unread_count}
+                        </div>
+                        <div className="text-[11px] text-[var(--nx-warning)]/80 mt-0.5 font-medium nx-tabular">
+                          {100 - audienceStatus.read_percentage}% Tertunda
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Progress Bar */}
+                    <div className="space-y-1.5 shrink-0">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-[var(--nx-text-2)]">Progress Pembacaan:</span>
+                        <span className="font-semibold text-[var(--nx-text)] nx-tabular">
+                          {audienceStatus.read_count} dari {audienceStatus.total_targeted} Pegawai (
+                          {audienceStatus.read_percentage}%)
+                        </span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-[var(--nx-field)] overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--nx-brand)] transition-all duration-300 rounded-full"
+                          style={{ width: `${Math.max(audienceStatus.read_percentage, 0)}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Toolbar: Tabs & Copy Button */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-[var(--nx-hairline)] shrink-0">
+                      {/* Segmented Tabs */}
+                      <div className="nx-segmented overflow-x-auto max-w-full">
+                        <button
+                          type="button"
+                          onClick={() => setAudienceTab('all')}
+                          className="nx-segmented-item whitespace-nowrap nx-tabular text-xs"
+                          data-active={audienceTab === 'all' ? 'true' : 'false'}
+                        >
+                          Semua ({audienceStatus.total_targeted})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAudienceTab('read')}
+                          className="nx-segmented-item whitespace-nowrap nx-tabular text-xs"
+                          data-active={audienceTab === 'read' ? 'true' : 'false'}
+                        >
+                          Sudah Membaca ({audienceStatus.read_count})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAudienceTab('unread')}
+                          className="nx-segmented-item whitespace-nowrap nx-tabular text-xs"
+                          data-active={audienceTab === 'unread' ? 'true' : 'false'}
+                        >
+                          Belum Membaca ({audienceStatus.unread_count})
+                        </button>
+                      </div>
+
+                      {/* Actions: Copy unread list */}
+                      {audienceStatus.unread_count > 0 && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={handleCopyUnreadNames}
+                          title="Salin daftar nama pegawai yang belum membaca"
+                          className="shrink-0 whitespace-nowrap"
+                        >
+                          {copiedUnread ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-[var(--nx-success)]" />
+                              <span className="text-[var(--nx-success)]">Tersalin!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Salin Nama Belum Membaca</span>
+                            </>
+                          )}
+                        </Button>
+                      )}
+                    </div>
+
+                    {/* Search input */}
+                    <div className="relative shrink-0">
+                      <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+                      <input
+                        type="text"
+                        value={audienceSearch}
+                        onChange={(e) => setAudienceSearch(e.target.value)}
+                        placeholder="Cari nama pegawai, NIP, atau unit kerja..."
+                        className="w-full ps-10 pe-4 py-2 text-xs rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                      />
+                    </div>
+
+                    {/* List of Audience Members */}
+                    <div className="overflow-y-auto space-y-2 pe-1 flex-1 min-h-[200px] max-h-[360px]">
+                      {filteredAudienceMembers.length === 0 ? (
+                        <div className="py-10 text-center text-[var(--nx-text-3)] text-xs">
+                          {audienceSearch ? (
+                            <p>Tidak ada pegawai yang cocok dengan pencarian "{audienceSearch}".</p>
+                          ) : audienceTab === 'read' ? (
+                            <p>Belum ada pegawai yang mencatat konfirmasi baca.</p>
+                          ) : audienceTab === 'unread' ? (
+                            <p className="text-[var(--nx-success)] font-semibold">
+                              Alhamdulillah, seluruh pegawai target telah membaca pengumuman ini!
+                            </p>
+                          ) : (
+                            <p>Tidak ada pegawai dalam daftar audiens.</p>
+                          )}
+                        </div>
+                      ) : (
+                        filteredAudienceMembers.map((member) => (
+                          <div
+                            key={member.id}
+                            className={`p-3.5 rounded-[16px] border flex items-center justify-between gap-3 transition-colors ${
+                              member.has_read
+                                ? 'bg-[var(--nx-surface)] border-[var(--nx-hairline)]'
+                                : 'bg-[var(--nx-warning-bg)]/40 border-[var(--nx-gold)]/35'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <p className="font-semibold text-xs text-[var(--nx-text)] truncate">
+                                  {member.full_name}
+                                </p>
+                                {member.employee_code && (
+                                  <span className="nx-tabular text-[11px] text-[var(--nx-text-3)]">
+                                    {member.employee_code}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-[var(--nx-text-2)] truncate mt-0.5">
+                                {member.unit_name || 'Unit Operasional'} •{' '}
+                                {member.division_name || 'Pesantren At Tibyan'}
+                              </p>
+                            </div>
+
+                            <div className="text-end shrink-0">
+                              {member.has_read ? (
+                                <div className="flex flex-col items-end">
+                                  <StatusBadge variant="success" label="Sudah Membaca" size="sm" />
+                                  {member.read_at && (
+                                    <span className="text-[10px] text-[var(--nx-text-3)] nx-tabular mt-1">
+                                      {member.read_at.split('T')[0]} •{' '}
+                                      {new Date(member.read_at).toLocaleTimeString([], {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="flex flex-col items-end">
+                                  <StatusBadge variant="warning" label="Belum Membaca" size="sm" />
+                                  <span className="text-[10px] text-[var(--nx-text-3)] mt-1">
+                                    Menunggu konfirmasi
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="px-6 py-4 border-t border-[var(--nx-hairline)] flex items-center justify-between gap-3 shrink-0">
+                <span className="text-[11px] text-[var(--nx-text-3)] nx-tabular">
+                  {audienceStatus
+                    ? `Menampilkan ${filteredAudienceMembers.length} dari ${audienceStatus.total_targeted} pegawai target`
+                    : ''}
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedAnnouncementForAudience(null);
+                    setSelectedAnnouncementForReceipts(null);
+                  }}
+                >
+                  Tutup
+                </Button>
+              </div>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

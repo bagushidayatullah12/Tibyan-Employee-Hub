@@ -69,33 +69,63 @@ export interface BankAccount {
   account_holder: string;
 }
 
+export interface EducationRecord {
+  id: string;
+  level: string; // 'SD/MI' | 'SMP/MTs' | 'SMA/MA/SMK' | 'Pondok Pesantren' | "Ma'had Aly" | 'D3' | 'D4' | 'S1' | 'S2' | 'S3' | 'Lainnya'
+  institution_name: string;
+  major?: string;
+  start_year?: string;
+  graduation_year?: string;
+  degree_title?: string;
+  notes?: string;
+  is_highest?: boolean;
+}
+
 export interface Employee {
   id: string;
   institution_id: string;
   employee_code: string;
-  nik: string; // Masked when displayed
+  nik?: string; // Masked when displayed
   nip?: string | null;
   full_name: string;
   title_prefix?: string | null;
   title_suffix?: string | null;
   gender: Gender;
-  birth_place: string;
-  birth_date: string; // ISO YYYY-MM-DD
-  marital_status: MaritalStatus;
-  religion: string;
+  birth_place?: string;
+  birth_date?: string; // ISO YYYY-MM-DD
+  marital_status?: MaritalStatus;
+  religion?: string;
   blood_type?: 'A' | 'B' | 'AB' | 'O' | null;
-  phone: string;
+  phone?: string;
   email: string;
-  address: string;
+  address?: string;
   emergency_contact?: EmergencyContact | null;
   bank_account?: BankAccount | null;
   device_user_id?: string | null; // ID fingerprint P208
+  user_id?: string | null; // ID akun user terhubung
   employment_status: EmploymentStatus;
   joined_date: string;
   resign_date?: string | null;
   active: boolean;
   created_at: string;
   updated_at: string;
+
+  // Optional master data fields
+  education?: string | null;
+  education_history?: string | null;
+  education_records?: EducationRecord[] | null;
+  tenure_text?: string;
+  sk_number?: string;
+  sk_date?: string;
+  personnel_status?: string;
+  secondary_positions?: string[];
+  family_members?: {
+    spouse?: string;
+    children_count?: number;
+    __primary_assignment?: EmployeeAssignment | null;
+    [key: string]: unknown;
+  };
+  quality_data?: 'valid' | 'warning' | 'incomplete';
 
   // Joined fields for display
   primary_assignment?: EmployeeAssignment | null;
@@ -161,6 +191,7 @@ export interface EmployeeImportRow {
   joined_date: string;
   device_user_id?: string;
   employment_status?: EmploymentStatus;
+  personnel_status?: string;
 }
 
 export interface ImportValidationIssue {

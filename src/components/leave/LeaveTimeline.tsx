@@ -30,14 +30,14 @@ export function LeaveTimeline({ steps, currentStep, overallStatus }: LeaveTimeli
             {/* Step Icon */}
             <div className="flex flex-col items-center">
               <div
-                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs font-bold transition-all ${
+                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs font-medium nx-tabular transition-all ${
                   isApproved
-                    ? 'bg-feedback-success text-white shadow-sm shadow-feedback-success/30'
+                    ? 'bg-[var(--nx-success)] text-white'
                     : isRejected
-                    ? 'bg-feedback-danger text-white shadow-sm shadow-feedback-danger/30'
+                    ? 'bg-[var(--nx-danger)] text-white'
                     : isCurrent
-                    ? 'bg-feedback-warning text-white ring-4 ring-feedback-warning/20 animate-pulse'
-                    : 'bg-gray-100 dark:bg-surface-darkElevated text-appText-muted'
+                    ? 'bg-[var(--nx-gold-2)] text-white ring-4 ring-[var(--nx-gold)]/25'
+                    : 'bg-[var(--nx-field)] text-[var(--nx-text-2)]'
                 }`}
               >
                 {isApproved ? (
@@ -54,10 +54,10 @@ export function LeaveTimeline({ steps, currentStep, overallStatus }: LeaveTimeli
                 <div
                   className={`w-0.5 h-7 my-0.5 ${
                     isApproved
-                      ? 'bg-feedback-success/50'
+                      ? 'bg-[var(--nx-success)]/45'
                       : isRejected
-                      ? 'bg-feedback-danger/50'
-                      : 'bg-gray-200 dark:bg-surface-darkElevated'
+                      ? 'bg-[var(--nx-danger)]/45'
+                      : 'bg-[var(--nx-hairline-strong)]'
                   }`}
                 />
               )}
@@ -65,19 +65,19 @@ export function LeaveTimeline({ steps, currentStep, overallStatus }: LeaveTimeli
 
             {/* Step Content */}
             <div className="flex-1 pb-1">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold text-appText dark:text-appText-dark">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h4 className="text-xs font-semibold text-[var(--nx-text)]">
                   {step.step_label}
                 </h4>
                 <span
-                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                  className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${
                     isApproved
-                      ? 'bg-feedback-success/10 text-feedback-success'
+                      ? 'bg-[var(--nx-success-bg)] text-[var(--nx-success)]'
                       : isRejected
-                      ? 'bg-feedback-danger/10 text-feedback-danger'
+                      ? 'bg-[var(--nx-danger-bg)] text-[var(--nx-danger)]'
                       : isCurrent
-                      ? 'bg-feedback-warning/10 text-feedback-warning'
-                      : 'bg-gray-100 dark:bg-surface-darkElevated text-appText-muted'
+                      ? 'bg-[var(--nx-warning-bg)] text-[var(--nx-warning)]'
+                      : 'bg-[var(--nx-field)] text-[var(--nx-text-2)]'
                   }`}
                 >
                   {isApproved
@@ -90,20 +90,20 @@ export function LeaveTimeline({ steps, currentStep, overallStatus }: LeaveTimeli
                 </span>
               </div>
 
-              <div className="text-[11px] text-appText-muted dark:text-appText-darkMuted mt-0.5">
+              <div className="text-xs text-[var(--nx-text-2)] mt-0.5">
                 <span>Peran: </span>
-                <span className="font-medium text-appText dark:text-appText-dark capitalize">
+                <span className="font-medium text-[var(--nx-text)] capitalize">
                   {step.approver_role.replace(/_/g, ' ')}
                 </span>
                 {step.effective_approver && (
-                  <span className="ml-1 text-primary">
+                  <span className="ms-1 text-[var(--nx-brand)]">
                     • Oleh: {step.effective_approver.full_name}
                   </span>
                 )}
               </div>
 
               {step.action_date && (
-                <div className="text-[10px] text-appText-muted mt-0.5">
+                <div className="text-[11px] text-[var(--nx-text-3)] nx-tabular mt-0.5">
                   Waktu: {new Date(step.action_date).toLocaleString('id-ID')}
                 </div>
               )}
@@ -111,10 +111,10 @@ export function LeaveTimeline({ steps, currentStep, overallStatus }: LeaveTimeli
               {/* Rejection / Approval Notes */}
               {step.notes && (
                 <div
-                  className={`mt-1.5 p-2 rounded-xl text-[11px] border ${
+                  className={`mt-2 p-3 rounded-[16px] text-xs ${
                     isRejected
-                      ? 'bg-feedback-danger/10 border-feedback-danger/20 text-feedback-danger'
-                      : 'bg-gray-50 dark:bg-surface-darkElevated/50 border-gray-200/50 text-appText dark:text-appText-dark'
+                      ? 'bg-[var(--nx-danger-bg)] text-[var(--nx-danger)]'
+                      : 'bg-[var(--nx-field)] text-[var(--nx-text)]'
                   }`}
                 >
                   <span className="font-semibold">{isRejected ? 'Alasan Penolakan: ' : 'Catatan: '}</span>

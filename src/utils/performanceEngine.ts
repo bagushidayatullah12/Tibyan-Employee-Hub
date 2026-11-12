@@ -65,31 +65,31 @@ export function getGradeLabel(grade: PerformanceGrade): { id: string; ar: string
       return {
         id: 'Istimewa (Mumtaz)',
         ar: 'ممتاز',
-        badgeClass: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border-emerald-300',
+        badgeClass: 'bg-transparent text-emerald-700 dark:text-emerald-400 border border-emerald-500/30',
       };
     case 'B':
       return {
         id: 'Baik (Jayyid Jiddan)',
         ar: 'جيد جداً',
-        badgeClass: 'bg-blue-100 text-blue-800 dark:bg-blue-950/80 dark:text-blue-300 border-blue-300',
+        badgeClass: 'bg-transparent text-sky-700 dark:text-sky-400 border border-sky-500/30',
       };
     case 'C':
       return {
         id: 'Cukup (Jayyid)',
         ar: 'جيد',
-        badgeClass: 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border-amber-300',
+        badgeClass: 'bg-transparent text-amber-700 dark:text-amber-400 border border-amber-500/30',
       };
     case 'D':
       return {
         id: 'Kurang (Maqbul)',
         ar: 'مقبول',
-        badgeClass: 'bg-orange-100 text-orange-800 dark:bg-orange-950/80 dark:text-orange-300 border-orange-300',
+        badgeClass: 'bg-transparent text-orange-700 dark:text-orange-400 border border-orange-500/30',
       };
     case 'E':
       return {
         id: 'Sangat Kurang (Dhaif)',
         ar: 'ضعيف',
-        badgeClass: 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300 border-rose-300',
+        badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400 border border-rose-500/30',
       };
   }
 }

@@ -14,6 +14,7 @@ vi.mock('../lib/supabase', () => ({
   supabase: {
     from: vi.fn(),
   },
+  isSupabaseConfigured: vi.fn(() => true),
 }));
 
 type MockQueryBuilder = ReturnType<typeof supabase.from>;
@@ -171,18 +172,54 @@ describe('Tahap 6 — Dashboard Data, Error Handling, and Real Data Boundary', (
   describe('5. Employee Profile Completeness Calculation', () => {
     it('handles empty employeeId safely without throwing uncaught exceptions', async () => {
       const envelope = await employeeMetricService.getMetrics('');
-      expect(envelope.data.profileCompletenessScore).toBe(40);
+      expect(envelope.data.profileCompletenessScore).toBe(0);
       expect(envelope.data.latestPaycheckNumber).toBeNull();
       expect(envelope.hasPartialError).toBe(false);
     });
 
     it('calculates 100% score for employee with all contacts and documents complete', async () => {
       const mockEmp = {
+        title_prefix: 'Ust.',
+        full_name: 'MUHAMMAD AL-FATIH, Lc., M.A.',
+        title_suffix: 'Lc., M.A.',
         nik: '3201000000000001',
-        bank_account: { bank_name: 'BSI', account_no: '1234567890' },
+        nip: '26.00.01',
+        employee_code: 'TYB-IKH-260001',
+        gender: 'L',
+        marital_status: 'married',
+        blood_type: 'O',
+        birth_place: 'Bogor',
+        birth_date: '1990-01-01',
+        religion: 'Islam',
+        primary_assignment: {
+          division: { name: 'Pendidikan' },
+          unit: { name: 'Tahfidz' },
+          position: { name: 'Guru Al-Quran' },
+        },
+        personnel_status: 'Guru Tetap',
+        employment_status: 'permanent',
+        device_user_id: '001',
+        joined_date: '2020-01-01',
+        tenure_text: '6 Tahun',
+        sk_date: '2020-01-01',
+        sk_number: 'SK/2020/001',
         phone: '081234567890',
         email: 'ustadz@tibyan.sch.id',
-        emergency_contact: { name: 'Keluarga', phone: '081298765432' },
+        address: 'Jl. Pesantren No. 1',
+        emergency_contact: { name: 'Keluarga', relationship: 'Istri', phone: '081298765432' },
+        family_members: { spouse: 'Fatimah', children_count: 2 },
+        bank_account: { bank_name: 'BSI', account_number: '1234567890', account_holder: 'Muhammad Al-Fatih' },
+        education: 'S2 Pendidikan Islam',
+        education_records: [
+          {
+            id: 'edu-1',
+            level: 'S2',
+            institution_name: 'Universitas Ibnu Khaldun',
+            major: 'Pendidikan Islam',
+            graduation_year: '2016',
+            is_highest: true,
+          },
+        ],
       };
 
       vi.mocked(supabase.from).mockImplementation((table: string) => {
@@ -339,9 +376,9 @@ describe('Tahap 6 — Dashboard Data, Error Handling, and Real Data Boundary', (
     it('returns demo fixtures for Pembina Yayasan when isDemoSession is true', async () => {
       const envelope = await pembinaMetricService.getMetrics(undefined, true);
       expect(envelope.isRealData).toBe(false);
-      expect(envelope.data.totalEmployees).toBe(140);
-      expect(envelope.data.ikhwanCount).toBe(75);
-      expect(envelope.data.akhwatCount).toBe(65);
+      expect(envelope.data.totalEmployees).toBe(135);
+      expect(envelope.data.ikhwanCount).toBe(115);
+      expect(envelope.data.akhwatCount).toBe(20);
     });
   });
 });

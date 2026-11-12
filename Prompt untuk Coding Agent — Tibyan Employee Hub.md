@@ -99,7 +99,7 @@ Siapkan migrations untuk: institutions, profiles, roles, role_assignments, divis
 
 ## PWA dan UX
 
-Gunakan desktop-first admin, mobile-first employee. Support Indonesia/Arab dan RTL, light/dark mode, neumorphism modern dengan contrast WCAG AA, A4 print, loading/error/empty states, optimistic UI hanya untuk draft/queue, dan update prompt service worker. Semua page lazy-loaded.
+Gunakan desktop-first admin, mobile-first employee. Support Indonesia/Arab dan RTL, light/dark mode, Glassmorphism modern dengan contrast WCAG AA, A4 print, loading/error/empty states, optimistic UI hanya untuk draft/queue, dan update prompt service worker. Semua page lazy-loaded.
 
 ## Testing Wajib
 

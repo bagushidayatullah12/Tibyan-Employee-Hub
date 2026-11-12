@@ -232,7 +232,7 @@ describe('Document & Contract Security, RLS Scope, and Audit Trail', () => {
       return roles.some(
         (r) =>
           r.institution_id === contract.institution_id &&
-          ['admin_hr', 'admin_payroll', 'kepala_cabang', 'kepala_divisi', 'kepala_unit'].includes(
+          ['admin_hr', 'admin_payroll', 'pimpinan_pesantren', 'kepala_divisi', 'kepala_unit'].includes(
             r.role_code
           )
       );

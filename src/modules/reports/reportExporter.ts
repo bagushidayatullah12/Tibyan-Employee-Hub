@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { sanitizeCsvFormula } from '../../utils/security';
 
 /**
  * Masks sensitive Indonesian NIK (Nomor Induk Kependudukan - 16 digits)
@@ -28,6 +29,7 @@ export function maskBankAccount(accountNo?: string | null): string {
 
 /**
  * Generates official Excel (.xlsx) file buffer from headers and data rows
+ * Sanitizes formula injection while preserving clean numbers and dates
  */
 export function exportToExcel(
   sheetTitle: string,
@@ -36,8 +38,13 @@ export function exportToExcel(
 ): Uint8Array {
   const wb = XLSX.utils.book_new();
 
+  // Sanitize any cell strings starting with dangerous formula triggers (=, +, -, @)
+  const sanitizedRows = dataRows.map((row) =>
+    row.map((cell) => (typeof cell === 'string' ? sanitizeCsvFormula(cell) : cell))
+  );
+
   // Combine headers and rows
-  const aoaData = [headers, ...dataRows];
+  const aoaData = [headers, ...sanitizedRows];
   const ws = XLSX.utils.aoa_to_sheet(aoaData);
 
   // Auto-estimate column widths based on maximum character length
@@ -63,6 +70,7 @@ export function exportToExcel(
 
 /**
  * Generates RFC 4180 compliant CSV string with UTF-8 BOM for perfect Excel compatibility
+ * Immunized against Formula Injection (CWE-1236)
  */
 export function exportToCsv(
   headers: string[],
@@ -70,7 +78,8 @@ export function exportToCsv(
 ): string {
   const escapeCell = (val: string | number | null | undefined): string => {
     if (val === null || val === undefined) return '';
-    const str = String(val);
+    // Prepend single quote if string starts with formula trigger (=, +, -, @, \t, \r)
+    const str = typeof val === 'string' ? sanitizeCsvFormula(val) : String(val);
     // If contains quote, comma, or newline, escape and quote
     if (str.includes('"') || str.includes(',') || str.includes('\n') || str.includes('\r')) {
       return `"${str.replace(/"/g, '""')}"`;

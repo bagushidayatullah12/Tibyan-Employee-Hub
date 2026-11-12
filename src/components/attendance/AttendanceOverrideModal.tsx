@@ -4,6 +4,8 @@
 import React, { useState } from 'react';
 import { AttendanceDailyReportRow, AttendanceStatusExpanded } from '@/types/schedule';
 import { ShieldAlert, Check, X, AlertCircle } from 'lucide-react';
+import { NativeSelect } from '@/components/ui/NativeSelect';
+import { ModalPortal } from '@/components/common';
 
 interface AttendanceOverrideModalProps {
   row: AttendanceDailyReportRow | null;
@@ -72,156 +74,173 @@ export const AttendanceOverrideModal: React.FC<AttendanceOverrideModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        {/* Header */}
-        <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 rounded-lg">
-              <ShieldAlert className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-semibold text-slate-900 dark:text-white">
-                Koreksi / Override Presensi Manual
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Semua override wajib memiliki alasan dan tercatat di Audit Trail
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto"
+        onClick={onClose}
+      >
+        <div
+          className="bg-[var(--nx-surface)] text-[var(--nx-text)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] max-w-lg w-full overflow-hidden max-h-[92dvh] flex flex-col my-auto animate-in fade-in zoom-in-95 duration-200"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Mobile Sheet Handle Pill */}
+          <div className="mx-auto mt-3 mb-1 h-1 w-10 rounded-full bg-[var(--nx-hairline-strong)] md:hidden shrink-0" aria-hidden="true" />
 
-        {/* Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
-          {error && (
-            <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl flex items-center gap-2 text-rose-700 dark:text-rose-300">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
+          {/* Header */}
+          <div className="px-6 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-sm sm:text-base text-[var(--nx-text)] truncate">
+                  Koreksi / Override Presensi Manual
+                </h3>
+                <p className="text-xs text-[var(--nx-text-2)] truncate">
+                  Semua override wajib memiliki alasan dan tercatat di Audit Trail
+                </p>
+              </div>
             </div>
-          )}
-
-          {/* Current Row Info */}
-          <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/70 dark:border-slate-800 space-y-1.5">
-            <div className="flex justify-between">
-              <span className="text-slate-500 dark:text-slate-400">Pegawai:</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                {row.employeeName} ({row.employeeCode})
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500 dark:text-slate-400">Tanggal & Jadwal:</span>
-              <span className="font-medium text-slate-700 dark:text-slate-300">
-                {row.date} &bull; {row.shiftName}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500 dark:text-slate-400">Status Saat Ini:</span>
-              <span className="font-bold text-amber-600 uppercase">{row.status}</span>
-            </div>
-          </div>
-
-          {/* New Status Selection */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Status Baru Yang Ditetapkan <span className="text-rose-500">*</span>
-            </label>
-            <select
-              value={newStatus}
-              onChange={(e) => setNewStatus(e.target.value as AttendanceStatusExpanded)}
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-slate-900 dark:text-white"
-              required
-            >
-              <option value="on_time">Hadir Tepat Waktu (On Time)</option>
-              <option value="late">Hadir Terlambat (Late)</option>
-              <option value="early_leave">Pulang Cepat (Early Leave)</option>
-              <option value="permit">Izin Resmi (Permit)</option>
-              <option value="sick">Sakit dengan Surat Dokter (Sick)</option>
-              <option value="leave">Cuti Disetujui (Leave)</option>
-              <option value="business_trip">Dinas Luar / Tugas Pondok (Business Trip)</option>
-              <option value="overtime">Lembur Diakui (Overtime)</option>
-            </select>
-          </div>
-
-          {/* Optional adjusted times */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs text-slate-600 dark:text-slate-400">
-                Koreksi Jam Masuk (Opsional)
-              </label>
-              <input
-                type="time"
-                value={adjustedInTime}
-                onChange={(e) => setAdjustedInTime(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs text-slate-600 dark:text-slate-400">
-                Koreksi Jam Pulang (Opsional)
-              </label>
-              <input
-                type="time"
-                value={adjustedOutTime}
-                onChange={(e) => setAdjustedOutTime(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none"
-              />
-            </div>
-          </div>
-
-          {/* Mandatory Reason */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-              <span>Alasan Penyesuaian (Wajib Audit) <span className="text-rose-500">*</span></span>
-              <span className="text-[10px] text-slate-400 font-normal">Wajib diisi</span>
-            </label>
-            <textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Contoh: Pegawai lupa tap pulang karena mati lampu di kantor TU / Dinas luar mengantar santri lomba"
-              rows={3}
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-slate-900 dark:text-white"
-              required
-            />
-          </div>
-
-          {/* Security Notice */}
-          <div className="p-3 bg-amber-50 dark:bg-amber-950/30 rounded-xl border border-amber-200/60 dark:border-amber-800/40 text-[11px] text-amber-800 dark:text-amber-300">
-            Pemberitahuan: Penyesuaian ini akan dicatat permanen dalam audit trail atas nama akun Anda.
-          </div>
-
-          {/* Footer Actions */}
-          <div className="pt-3 flex justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
-              disabled={loading}
-              className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition"
+              aria-label="Tutup modal"
+              className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer shrink-0"
             >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-xl flex items-center gap-1.5 shadow-sm transition disabled:opacity-50"
-            >
-              {loading ? (
-                <span>Menyimpan...</span>
-              ) : (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>Simpan Override & Audit</span>
-                </>
-              )}
+              <X className="w-4 h-4" />
             </button>
           </div>
-        </form>
+
+          {/* Body */}
+          <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs overflow-y-auto flex-1">
+            {error && (
+              <div className="p-3.5 rounded-[14px] bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* Current Row Info */}
+            <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-1.5">
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--nx-text-2)]">Pegawai:</span>
+                <span className="font-semibold text-[var(--nx-text)] text-end">
+                  {row.employeeName} ({row.employeeCode})
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--nx-text-2)]">Tanggal & Jadwal:</span>
+                <span className="font-medium text-[var(--nx-text)] nx-tabular text-end">
+                  {row.date} &bull; {row.shiftName}
+                </span>
+              </div>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-[var(--nx-text-2)]">Status Saat Ini:</span>
+                <span className="font-semibold text-[var(--nx-brand)] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-2.5 py-0.5 rounded-full uppercase">
+                  {row.status}
+                </span>
+              </div>
+            </div>
+
+            {/* New Status Selection */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[var(--nx-text)] block">
+                Status Baru Yang Ditetapkan <span className="text-[var(--nx-danger)]">*</span>
+              </label>
+              <NativeSelect
+                value={newStatus}
+                onChange={(e) => setNewStatus(e.target.value as AttendanceStatusExpanded)}
+                fullWidth
+                required
+              >
+                <option value="on_time">Hadir Tepat Waktu (On Time)</option>
+                <option value="late">Hadir Terlambat (Late)</option>
+                <option value="early_leave">Pulang Cepat (Early Leave)</option>
+                <option value="permit">Izin Resmi (Permit)</option>
+                <option value="sick">Sakit dengan Surat Dokter (Sick)</option>
+                <option value="leave">Cuti Disetujui (Leave)</option>
+                <option value="business_trip">Dinas Luar / Tugas Pondok (Business Trip)</option>
+                <option value="overtime">Lembur Diakui (Overtime)</option>
+              </NativeSelect>
+            </div>
+
+            {/* Optional adjusted times */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--nx-text)] block">
+                  Koreksi Jam Masuk (Opsional)
+                </label>
+                <input
+                  type="time"
+                  value={adjustedInTime}
+                  onChange={(e) => setAdjustedInTime(e.target.value)}
+                  className="w-full px-3.5 py-2 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-text)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none nx-tabular"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--nx-text)] block">
+                  Koreksi Jam Pulang (Opsional)
+                </label>
+                <input
+                  type="time"
+                  value={adjustedOutTime}
+                  onChange={(e) => setAdjustedOutTime(e.target.value)}
+                  className="w-full px-3.5 py-2 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-text)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none nx-tabular"
+                />
+              </div>
+            </div>
+
+            {/* Mandatory Reason */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[var(--nx-text)] flex items-center justify-between">
+                <span>Alasan Penyesuaian (Wajib Audit) <span className="text-[var(--nx-danger)]">*</span></span>
+                <span className="text-[11px] text-[var(--nx-text-3)] font-normal">Wajib diisi</span>
+              </label>
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Contoh: Pegawai lupa tap pulang karena mati lampu di kantor TU / Dinas luar mengantar santri lomba"
+                rows={3}
+                className="w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-text)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none placeholder:text-[var(--nx-text-3)]"
+                required
+              />
+            </div>
+
+            {/* Security Notice */}
+            <div className="p-3.5 rounded-[14px] bg-[var(--nx-warning-bg)] text-[11px] text-[var(--nx-warning)] font-medium">
+              Pemberitahuan: Penyesuaian ini akan dicatat permanen dalam audit trail atas nama akun Anda.
+            </div>
+
+            {/* Footer Actions */}
+            <div className="pt-3 flex justify-end gap-2 border-t border-[var(--nx-hairline)]">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={loading}
+                className="px-4 py-2 rounded-full text-xs font-medium bg-[var(--nx-field)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer disabled:opacity-45"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-5 py-2 rounded-full text-xs font-semibold bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+              >
+                {loading ? (
+                  <span>Menyimpan...</span>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Simpan Override & Audit</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

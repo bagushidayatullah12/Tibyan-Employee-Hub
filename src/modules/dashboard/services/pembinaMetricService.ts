@@ -1,5 +1,6 @@
-import { supabase } from '../../../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
 import type { PembinaDashboardMetrics } from '../../../types/dashboard';
+import { getStoredEmployees } from '../../employees/initialEmployees';
 import {
   executeDbQuery,
   executeCountQuery,
@@ -12,20 +13,30 @@ export const pembinaMetricService = {
     institutionId?: string,
     isDemoSession = false
   ): Promise<DashboardEnvelope<PembinaDashboardMetrics>> {
-    if (isDemoSession) {
+    if (isDemoSession || !isSupabaseConfigured()) {
+      const stored = getStoredEmployees().filter(
+        (e) => !institutionId || e.institution_id === institutionId
+      );
+      const ikhwan = stored.filter(
+        (e) => e.institution_id === '11111111-1111-1111-1111-111111111111'
+      ).length;
+      const akhwat = stored.filter(
+        (e) => e.institution_id === '22222222-2222-2222-2222-222222222222'
+      ).length;
+      const skCount = stored.filter((e) => Boolean(e.sk_number)).length;
       return createSuccessEnvelope(
         {
-          totalEmployees: 140,
-          ikhwanCount: 75,
-          akhwatCount: 65,
-          activeContractsCount: 138,
-          expiringContractsCount: 12,
-          pendingLeaveApprovals: 4,
-          verifiedDocumentsCount: 420,
-          pendingDocumentsCount: 15,
-          latestPayrollPeriod: 'Syawwal 1447 H',
-          totalMonthlyPayrollNet: 550000000,
-          recentAuditCount: 24,
+          totalEmployees: stored.length,
+          ikhwanCount: ikhwan,
+          akhwatCount: akhwat,
+          activeContractsCount: skCount,
+          expiringContractsCount: 0,
+          pendingLeaveApprovals: 0,
+          verifiedDocumentsCount: 0,
+          pendingDocumentsCount: 0,
+          latestPayrollPeriod: 'Belum Ada',
+          totalMonthlyPayrollNet: 0,
+          recentAuditCount: 0,
         },
         false
       );
@@ -143,12 +154,15 @@ export const pembinaMetricService = {
         const paychecks = (await executeDbQuery(
           supabase
             .from('paychecks')
-            .select('take_home_pay')
+            .select('net')
             .eq('period_id', latestPeriod.id)
             .in('status', ['published', 'locked']),
           'paychecks'
-        )) as Array<{ take_home_pay: number }>;
-        totalMonthlyNet = (paychecks || []).reduce((sum, p) => sum + Number(p.take_home_pay || 0), 0);
+        )) as Array<{ net?: number; take_home_pay?: number }>;
+        totalMonthlyNet = (paychecks || []).reduce(
+          (sum, p) => sum + Number(p.net ?? p.take_home_pay ?? 0),
+          0
+        );
       }
     } catch (err) {
       partialErrors.payroll = err instanceof Error ? err.message : String(err);

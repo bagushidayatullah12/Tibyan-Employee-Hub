@@ -1,6 +1,10 @@
 # Design System dan UX — Tibyan Employee Hub
 
-## 1. Arah Desain
+> [!WARNING]
+> **STATUS: ARSIP / RIWAYAT SEJARAH**
+> Dokumen ini dipertahankan hanya sebagai arsip riwayat desain lama (Glassmorphism & Neumorphism). Rujukan implementasi aktif resmi saat ini adalah **[Design System — Nusuk Style.md](file:///d:/Tibyan%20Employee%20Hub/Design%20System%20%E2%80%94%20Nusuk%20Style.md)** berbasis token batu hangat (`--nx-*`).
+
+## 1. Arah Desain (Arsip)
 
 Tibyan Employee Hub menggunakan gaya **modern, profesional, elegan, dan mewah dengan Glassmorphism yang terkontrol**. Glassmorphism dipakai untuk surface utama, card, sidebar, topbar, modal, filter panel, dan bottom navigation; bukan untuk semua elemen.
 

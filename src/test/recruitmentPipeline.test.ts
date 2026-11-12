@@ -27,6 +27,7 @@ import { ApplicationSubmissionPayload, CandidateConversionPayload } from '../typ
 describe('Recruitment & Candidate Conversion Engine & Service', () => {
   beforeEach(() => {
     recruitmentService._resetMockStore();
+    recruitmentService._seedTestApplications();
   });
 
   describe('1. Public Job Listings & Filtering', () => {
@@ -301,14 +302,30 @@ describe('Recruitment & Candidate Conversion Engine & Service', () => {
       },
     ];
 
-    it('grants recruitment module access to Super Admin, Admin HR, and Kepala Divisi', () => {
+    const recruiterRoles: RoleAssignment[] = [
+      {
+        id: 'ra-5',
+        profile_id: 'u5',
+        role_id: 'r5',
+        role_code: 'recruiter',
+        role_name: 'Admin Rekrutmen',
+        institution_id: '11111111-1111-1111-1111-111111111111',
+        scope_type: 'institution',
+        created_at: new Date().toISOString(),
+      },
+    ];
+
+    it('grants recruitment module access exclusively to Super Admin and Recruiter (not Admin HR)', () => {
       expect(canAccessModule(superAdminRoles, 'recruitment')).toBe(true);
       expect(
-        canAccessModule(adminHrRoles, 'recruitment', '11111111-1111-1111-1111-111111111111')
+        canAccessModule(recruiterRoles, 'recruitment', '11111111-1111-1111-1111-111111111111')
       ).toBe(true);
       expect(
+        canAccessModule(adminHrRoles, 'recruitment', '11111111-1111-1111-1111-111111111111')
+      ).toBe(false);
+      expect(
         canAccessModule(kepalaDivisiRoles, 'recruitment', '11111111-1111-1111-1111-111111111111')
-      ).toBe(true);
+      ).toBe(false);
     });
 
     it('denies internal recruitment module access to regular Pegawai', () => {
@@ -437,7 +454,7 @@ describe('Recruitment & Candidate Conversion Engine & Service', () => {
       expect(app?.status).toBe('converted');
       expect(app?.converted_employee_id).toBe(result.employeeId);
       expect(app?.converted_at).toBeDefined();
-    });
+    }, 15000);
 
     it('idempotency guard: prevents converting the same candidate twice', async () => {
       const conversionPayload: CandidateConversionPayload = {

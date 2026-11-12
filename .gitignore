@@ -48,6 +48,7 @@ dist-ssr/
 .env
 .env.*
 !.env.example
+.web-push-secrets.json
 *.pem
 *.key
 *.cert
@@ -68,3 +69,18 @@ dist-ssr/
 .supabase/
 supabase/.temp/
 supabase/.branches/
+
+.vercel
+
+# Android Keystore & Signing Certificates (NEVER commit signing keys!)
+*.keystore
+*.jks
+
+# Sensitive employee data & local references
+employee data reference/
+reference neumorphism style/
+
+# Agent local cache & tool skills
+.gemini/
+.agents/
+.github/prompts/

@@ -2,49 +2,78 @@
 // Permission-safe prompt banner to subscribe to PWA Web Push notifications
 
 import React, { useState, useEffect } from 'react';
-import { Bell, Check, X } from 'lucide-react';
+import { Bell, Check, X, Smartphone } from 'lucide-react';
 import { getPushPermissionStatus, isPushSupported } from '@/utils/notificationEngine';
+import { isIosDevice, isStandaloneDisplay } from '@/utils/pushPlatform';
 import { notificationService } from '@/services/notificationService';
+import { webPushService } from '@/services/webPushService';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useUIStore } from '@/stores/useUIStore';
 
 export const PushNotificationBanner: React.FC = () => {
   const { profile } = useAuthStore();
+  const { locale } = useUIStore();
+  const isAr = locale === 'ar';
+
   const [showPrompt, setShowPrompt] = useState(false);
   const [subscribing, setSubscribing] = useState(false);
   const [activatedSuccess, setActivatedSuccess] = useState(false);
+  const [isIosBrowserTab, setIsIosBrowserTab] = useState(false);
 
   const userId = profile?.id || 'emp-uuid-ikhwan-a';
 
   useEffect(() => {
+    const isIos = isIosDevice();
+    const isStandalone = isStandaloneDisplay();
+
+    // On iOS Safari tab, inform user to Add to Home Screen to enable Web Push
+    if (isIos && !isStandalone) {
+      const dismissed = sessionStorage.getItem('pwa_ios_install_prompt_dismissed');
+      if (!dismissed) {
+        setIsIosBrowserTab(true);
+        setShowPrompt(true);
+      }
+      return;
+    }
+
     // Only prompt if browser supports push and permission is 'default' (not yet asked)
-    if (isPushSupported() && getPushPermissionStatus() === 'default') {
+    // OR if permission is granted but server push is not yet registered on this device
+    const perm = getPushPermissionStatus();
+    const needsServerPush =
+      perm === 'granted' &&
+      webPushService.isConfigured() &&
+      !webPushService.isServerPushActiveOnDevice();
+
+    if ((isPushSupported() && perm === 'default') || needsServerPush) {
       const dismissed = sessionStorage.getItem('pwa_push_prompt_dismissed');
       if (!dismissed) {
         setShowPrompt(true);
       }
     }
+
+    const handlePermissionChange = (event: Event) => {
+      const customEvent = event as CustomEvent<{ status: string }>;
+      if (customEvent.detail?.status !== 'default' && !webPushService.isConfigured()) {
+        setShowPrompt(false);
+      }
+    };
+
+    window.addEventListener('tibyan:push-permission-changed', handlePermissionChange);
+    return () => {
+      window.removeEventListener('tibyan:push-permission-changed', handlePermissionChange);
+    };
   }, []);
 
   const handleRequestPush = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-
     setSubscribing(true);
     try {
-      const permission = await Notification.requestPermission();
-      if (permission === 'granted') {
-        // Register push subscription record
-        await notificationService.savePushSubscription(
-          {
-            endpoint: `https://fcm.googleapis.com/fcm/send/sub-${Date.now()}`,
-            keys: {
-              p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QT9h0qvqUKQD7ZWO8mn2o',
-              auth: 'tBHItJI5svbpez7KI4CCXg',
-            },
-            userAgent: navigator.userAgent,
-          },
-          userId
-        );
+      const res = await notificationService.requestPushPermissionAndSubscribe({
+        userId,
+        employeeId: profile?.employee_id || undefined,
+        institutionId: profile?.institution_id || undefined,
+      });
 
+      if (res.status === 'granted') {
         setActivatedSuccess(true);
         setTimeout(() => setShowPrompt(false), 2500);
       } else {
@@ -58,63 +87,91 @@ export const PushNotificationBanner: React.FC = () => {
   };
 
   const handleDismiss = () => {
-    sessionStorage.setItem('pwa_push_prompt_dismissed', 'true');
+    if (isIosBrowserTab) {
+      sessionStorage.setItem('pwa_ios_install_prompt_dismissed', 'true');
+    } else {
+      sessionStorage.setItem('pwa_push_prompt_dismissed', 'true');
+    }
     setShowPrompt(false);
   };
 
   if (!showPrompt) return null;
 
   return (
-    <div className="bg-gradient-to-r from-emerald-700 to-teal-800 text-white px-4 py-3 shadow-md relative z-30">
-      <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+    <div className="bg-[#0B3E22] text-white px-4 py-3 relative z-30 border-b border-white/15">
+      <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2.5">
-          <div className="p-1.5 bg-white/20 rounded-lg">
-            <Bell className="w-4 h-4 text-emerald-200" />
+          <div className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+            {isIosBrowserTab ? (
+              <Smartphone className="w-4 h-4 text-white" />
+            ) : (
+              <Bell className="w-4 h-4 text-white" />
+            )}
           </div>
           <div>
             <p className="font-semibold text-white">
-              {activatedSuccess
-                ? 'Notifikasi PWA Aktif!'
-                : 'Aktifkan Notifikasi Langsung (PWA Push)'}
+              {isIosBrowserTab
+                ? isAr ? 'تثبيت التطبيق على آيفون' : 'Pasang ke Layar Utama iPhone (iOS)'
+                : activatedSuccess
+                ? isAr ? 'تم تفعيل إشعارات PWA بنجاح!' : 'Notifikasi PWA Aktif!'
+                : isAr ? 'تفعيل الإشعارات الفورية (PWA Push)' : 'Aktifkan Notifikasi Langsung (PWA Push)'}
             </p>
-            <p className="text-emerald-100 text-[11px]">
-              {activatedSuccess
-                ? 'Anda akan menerima pemberitahuan penting terkait cuti, slip gaji, dan pengumuman.'
-                : 'Dapatkan pemberitahuan cepat untuk status izin/cuti, slip gaji, pengumuman, dan jadwal.'}
+            <p className="text-white/85 text-[11px]">
+              {isIosBrowserTab
+                ? isAr
+                  ? 'اضغط زر المشاركة ⎋ في متصفح Safari ثم اختر "إضافة إلى الشاشة الرئيسية" لتلقي التنبيهات.'
+                  : 'Ketuk tombol Bagikan ⎋ di Safari, lalu pilih "Tambah ke Layar Utama" agar notifikasi dapat muncul di iPhone.'
+                : activatedSuccess
+                ? isAr
+                  ? 'ستتلقى تنبيهات هامة بخصوص الإجازات والرواتب والإعلانات.'
+                  : 'Anda akan menerima pemberitahuan penting terkait cuti, izin, slip gaji, dan pengumuman.'
+                : isAr
+                  ? 'احصل على إشعارات فورية عند الموافقة على الإجازات وإصدار قسائم الرواتب.'
+                  : 'Dapatkan pemberitahuan cepat untuk status cuti, izin, slip gaji, dan pengumuman resmi.'}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
-          {!activatedSuccess ? (
+          {isIosBrowserTab ? (
+            <button
+              type="button"
+              onClick={handleDismiss}
+              className="px-4 py-1.5 bg-white text-[#0A0A0A] font-medium rounded-full hover:bg-white/90 transition-colors cursor-pointer text-[11px]"
+            >
+              {isAr ? 'حسناً، فهمت' : 'Saya Mengerti'}
+            </button>
+          ) : !activatedSuccess ? (
             <>
               <button
                 type="button"
                 onClick={handleDismiss}
-                className="px-3 py-1.5 text-[11px] font-medium text-emerald-100 hover:text-white"
+                className="px-3 py-1.5 text-[11px] font-medium text-white/85 hover:text-white cursor-pointer"
               >
-                Nanti Saja
+                {isAr ? 'لاحقاً' : 'Nanti Saja'}
               </button>
               <button
                 type="button"
                 disabled={subscribing}
                 onClick={handleRequestPush}
-                className="px-3.5 py-1.5 bg-white text-emerald-800 font-bold rounded-lg shadow-sm hover:bg-emerald-50 transition-colors cursor-pointer text-[11px]"
+                className="px-4 py-1.5 bg-white text-[#0A0A0A] font-medium rounded-full hover:bg-white/90 transition-colors cursor-pointer text-[11px]"
               >
-                {subscribing ? 'Mengaktifkan...' : 'Aktifkan Notifikasi'}
+                {subscribing
+                  ? isAr ? 'جارٍ التفعيل...' : 'Mengaktifkan...'
+                  : isAr ? 'تفعيل الإشعارات' : 'Aktifkan Notifikasi'}
               </button>
             </>
           ) : (
-            <span className="inline-flex items-center gap-1 font-bold text-emerald-200">
+            <span className="inline-flex items-center gap-1 font-semibold text-white">
               <Check className="w-4 h-4" />
-              <span>Terhubung</span>
+              <span>{isAr ? 'متصل' : 'Terhubung'}</span>
             </span>
           )}
           <button
             type="button"
             onClick={handleDismiss}
-            className="p-1 text-white/70 hover:text-white"
-            title="Tutup"
+            className="w-8 h-8 rounded-full inline-flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+            title={isAr ? 'إغلاق' : 'Tutup'}
           >
             <X className="w-3.5 h-3.5" />
           </button>

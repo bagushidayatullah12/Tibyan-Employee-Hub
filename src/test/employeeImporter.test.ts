@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   normalizeDate,
@@ -5,6 +7,7 @@ import {
   normalizeEmploymentStatus,
   normalizeNik,
   dryRunValidateEmployeeRows,
+  parseSpreadsheetBuffer,
 } from '../modules/employees/employeeImporter';
 
 describe('Employee Importer & Normalizer', () => {
@@ -146,4 +149,35 @@ describe('Employee Importer & Normalizer', () => {
       expect(result.issues.some((i) => i.type === 'warning' && i.field === 'ID Fingerprint')).toBe(true);
     });
   });
+
+  describe('At-Tibyan Reference Files Integration', () => {
+    it('mampu mem-parsing file real Ponpes At-Tibyan (CSV) dengan presisi', () => {
+      const csvPath = path.resolve(process.cwd(), 'employee data reference/1. DATA UMUM PEGAWAI & GURU PONPES AT-TIBYAN 2026 - DATA MASTER.csv');
+      if (fs.existsSync(csvPath)) {
+        const csvBuffer = fs.readFileSync(csvPath);
+        const parsed = parseSpreadsheetBuffer(csvBuffer);
+        expect(parsed.length).toBeGreaterThanOrEqual(130);
+
+        const dryRun = dryRunValidateEmployeeRows(parsed);
+        expect(dryRun.canImport).toBe(true);
+        expect(dryRun.errorRows).toBe(0);
+        expect(dryRun.validRows).toBeGreaterThanOrEqual(130);
+      }
+    });
+
+    it('mampu mem-parsing file real Ponpes At-Tibyan (XLSX) dengan presisi', () => {
+      const xlsxPath = path.resolve(process.cwd(), 'employee data reference/1. DATA UMUM PEGAWAI & GURU PONPES AT-TIBYAN 2026.xlsx');
+      if (fs.existsSync(xlsxPath)) {
+        const xlsxBuffer = fs.readFileSync(xlsxPath);
+        const parsed = parseSpreadsheetBuffer(xlsxBuffer);
+        expect(parsed.length).toBeGreaterThanOrEqual(130);
+
+        const dryRun = dryRunValidateEmployeeRows(parsed);
+        expect(dryRun.canImport).toBe(true);
+        expect(dryRun.errorRows).toBe(0);
+        expect(dryRun.validRows).toBeGreaterThanOrEqual(130);
+      }
+    });
+  });
 });
+

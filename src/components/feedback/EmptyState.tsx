@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Inbox } from 'lucide-react';
 import { cn } from '../../utils/cn';
+import { Button } from '@/components/ui';
 
 interface EmptyStateProps {
   icon?: ReactNode;
@@ -23,30 +24,33 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'neu-surface p-8 text-center flex flex-col items-center justify-center space-y-4 max-w-md mx-auto my-6',
+        'rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-8 text-center flex flex-col items-center justify-center max-w-md mx-auto my-6',
         className
       )}
     >
-      <div className="w-14 h-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
-        {icon || <Inbox className="w-7 h-7" />}
+      <div className="w-28 h-28 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] flex items-center justify-center mb-5 [&_svg]:w-10 [&_svg]:h-10 [&_svg]:stroke-[1.5]">
+        {icon || <Inbox className="w-10 h-10 stroke-[1.5]" />}
       </div>
-      <div className="space-y-1">
-        <h3 className="text-base font-semibold text-appText dark:text-appText-dark">
+      <div className="space-y-2">
+        <h3 className="text-[22px] leading-[1.2] [font-weight:var(--nx-display-weight,300)] tracking-[-0.005em] text-[var(--nx-text)]">
           {title}
         </h3>
         {description && (
-          <p className="text-xs text-appText-muted dark:text-appText-darkMuted max-w-xs">
+          <p className="text-[15px] leading-relaxed text-[var(--nx-text-2)] max-w-[32ch] mx-auto">
             {description}
           </p>
         )}
       </div>
       {action && (
-        <button
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
           onClick={action.onClick}
-          className="btn-primary text-xs px-3 py-2"
+          className="mt-6 h-11 px-6 rounded-full"
         >
           {action.label}
-        </button>
+        </Button>
       )}
     </div>
   );

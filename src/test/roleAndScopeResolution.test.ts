@@ -43,24 +43,22 @@ describe('Tahap 1: Authorization Model & Role Context', () => {
   const adminHrRole = makeRole('admin_hr', IKHWAN_ID, 'institution');
   const adminPayrollRole = makeRole('admin_payroll', IKHWAN_ID, 'institution');
   const pimpinanRole = makeRole('pimpinan_pesantren', IKHWAN_ID, 'institution');
-  const kepalaCabangRole = makeRole('kepala_cabang', IKHWAN_ID, 'institution');
   const kepalaDivisiRole = makeRole('kepala_divisi', IKHWAN_ID, 'division', DIV_AKADEMIK_ID);
   const kepalaUnitRole = makeRole('kepala_unit', IKHWAN_ID, 'unit', UNIT_DINIYAH_ID);
   const recruiterRole = makeRole('recruiter', IKHWAN_ID, 'institution');
   const pegawaiRole = makeRole('pegawai', IKHWAN_ID, 'institution');
 
   describe('1. Role Hierarchy & Priority Resolution', () => {
-    it('memastikan hierarki numerik 10 role terdefinisi dengan tepat', () => {
+    it('memastikan hierarki numerik 9 role terdefinisi dengan tepat', () => {
       expect(ROLE_HIERARCHY.super_admin).toBe(1);
       expect(ROLE_HIERARCHY.pembina_yayasan).toBe(2);
       expect(ROLE_HIERARCHY.admin_hr).toBe(3);
       expect(ROLE_HIERARCHY.admin_payroll).toBe(4);
       expect(ROLE_HIERARCHY.pimpinan_pesantren).toBe(5);
-      expect(ROLE_HIERARCHY.kepala_cabang).toBe(6);
-      expect(ROLE_HIERARCHY.kepala_divisi).toBe(7);
-      expect(ROLE_HIERARCHY.kepala_unit).toBe(8);
-      expect(ROLE_HIERARCHY.recruiter).toBe(9);
-      expect(ROLE_HIERARCHY.pegawai).toBe(10);
+      expect(ROLE_HIERARCHY.kepala_divisi).toBe(6);
+      expect(ROLE_HIERARCHY.kepala_unit).toBe(7);
+      expect(ROLE_HIERARCHY.recruiter).toBe(8);
+      expect(ROLE_HIERARCHY.pegawai).toBe(9);
     });
 
     it('mengurutkan multi-role berdasarkan prioritas tertinggi dengan getEffectiveRoles()', () => {
@@ -84,7 +82,6 @@ describe('Tahap 1: Authorization Model & Role Context', () => {
       expect(getPrimaryRole([adminHrRole])).toBe('admin_hr');
       expect(getPrimaryRole([adminPayrollRole])).toBe('admin_payroll');
       expect(getPrimaryRole([pimpinanRole])).toBe('pimpinan_pesantren');
-      expect(getPrimaryRole([kepalaCabangRole])).toBe('kepala_cabang');
       expect(getPrimaryRole([kepalaDivisiRole])).toBe('kepala_divisi');
       expect(getPrimaryRole([kepalaUnitRole])).toBe('kepala_unit');
       expect(getPrimaryRole([recruiterRole])).toBe('recruiter');
@@ -103,7 +100,6 @@ describe('Tahap 1: Authorization Model & Role Context', () => {
       expect(getPrimaryDashboard([adminHrRole])).toBe('hr');
       expect(getPrimaryDashboard([adminPayrollRole])).toBe('payroll');
       expect(getPrimaryDashboard([pimpinanRole])).toBe('leader');
-      expect(getPrimaryDashboard([kepalaCabangRole])).toBe('leader');
       expect(getPrimaryDashboard([kepalaDivisiRole])).toBe('leader');
       expect(getPrimaryDashboard([kepalaUnitRole])).toBe('unit');
       expect(getPrimaryDashboard([recruiterRole])).toBe('recruiter');
@@ -132,7 +128,6 @@ describe('Tahap 1: Authorization Model & Role Context', () => {
       expect(getShellForRoles([adminHrRole])).toBe('admin');
       expect(getShellForRoles([adminPayrollRole])).toBe('admin');
       expect(getShellForRoles([pimpinanRole])).toBe('admin');
-      expect(getShellForRoles([kepalaCabangRole])).toBe('admin');
       expect(getShellForRoles([kepalaDivisiRole])).toBe('admin');
       expect(getShellForRoles([kepalaUnitRole])).toBe('admin');
       expect(getShellForRoles([recruiterRole])).toBe('admin');
@@ -206,13 +201,14 @@ describe('Tahap 1: Authorization Model & Role Context', () => {
       expect(canAccessModule([pegawaiRole], 'reports')).toBe(false);
     });
 
-    it('Admin Payroll hanya boleh mengakses modul payroll & laporan terkait, bukan leave approval atau contracts', () => {
+    it('Admin Payroll hanya boleh mengakses modul payroll & laporan terkait, bukan data pegawai master, leave approval atau contracts', () => {
       expect(canAccessModule([adminPayrollRole], 'payroll_import')).toBe(true);
       expect(canAccessModule([adminPayrollRole], 'payroll_publish')).toBe(true);
       expect(canAccessModule([adminPayrollRole], 'paycheck_view')).toBe(true);
-      expect(canAccessModule([adminPayrollRole], 'employees')).toBe(true);
       expect(canAccessModule([adminPayrollRole], 'reports')).toBe(true);
 
+      // Data pegawai secara keseluruhan mutlak tidak boleh diakses selain Super Admin & Admin HR
+      expect(canAccessModule([adminPayrollRole], 'employees')).toBe(false);
       expect(canAccessModule([adminPayrollRole], 'leave_approval')).toBe(false);
       expect(canAccessModule([adminPayrollRole], 'contracts')).toBe(false);
       expect(canAccessModule([adminPayrollRole], 'recruitment')).toBe(false);
@@ -283,11 +279,11 @@ describe('Tahap 1: Authorization Model & Role Context', () => {
       expect(allItemPaths).not.toContain('/attendance');
     });
 
-    it('hanya menampilkan menu payroll, pegawai, laporan, pengumuman untuk Admin Payroll', () => {
+    it('hanya menampilkan menu payroll, laporan, pengumuman untuk Admin Payroll (tanpa data master pegawai)', () => {
       const nav = getNavigationForRoles([adminPayrollRole]);
       const allItemPaths = nav.flatMap((s) => s.items.map((i) => i.path));
       expect(allItemPaths).toContain('/');
-      expect(allItemPaths).toContain('/employees');
+      expect(allItemPaths).not.toContain('/employees');
       expect(allItemPaths).toContain('/payroll');
       expect(allItemPaths).toContain('/reports');
       expect(allItemPaths).toContain('/announcements');

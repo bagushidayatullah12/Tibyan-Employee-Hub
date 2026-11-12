@@ -19,6 +19,9 @@ import {
 import { generatePayrollTemplateBuffer } from '../../modules/payroll/payrollImporter';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
+import { NativeSelect } from '../ui/NativeSelect';
+import { showNativeConfirm } from '../../stores/useNativeModalStore';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface PayrollImportModalProps {
   isOpen: boolean;
@@ -151,13 +154,20 @@ export function PayrollImportModal({
       return;
     }
 
-    const confirmMsg =
+    const confirmed = await showNativeConfirm(
       `Apakah Anda yakin ingin mempublikasikan slip gaji untuk ${stagedRows.length} pegawai?\n\n` +
       `Total Net: Rp ${stagedImport.total_net.toLocaleString('id-ID')}\n` +
       `Periode: ${period.hijri_month_name} ${period.hijri_year} H (${period.period_code})\n\n` +
-      `Setelah diterbitkan, slip gaji akan langsung dapat diakses oleh pegawai.`;
+      `Setelah diterbitkan, slip gaji akan langsung dapat diakses oleh pegawai.`,
+      {
+        title: 'Publikasi Slip Gaji',
+        type: 'confirm',
+        confirmText: 'Publikasikan Sekarang',
+        cancelText: 'Batal',
+      }
+    );
 
-    if (!window.confirm(confirmMsg)) return;
+    if (!confirmed) return;
 
     try {
       setIsPublishing(true);
@@ -178,27 +188,32 @@ export function PayrollImportModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div className="bg-white dark:bg-surface-dark border border-gray-200 dark:border-surface-darkElevated rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl animate-scale-in">
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 overflow-y-auto animate-fadeIn"
+      >
+      <div className="rounded-t-[28px] sm:rounded-[24px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] w-full max-w-4xl max-h-[92vh] flex flex-col animate-scaleIn overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-surface-darkElevated">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-[var(--nx-hairline)]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-2xl bg-[var(--nx-brand-soft)] border border-[var(--nx-hairline)] text-[var(--nx-brand)] flex items-center justify-center">
               <Upload className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-appText dark:text-appText-dark">
+              <h2 className="text-sm font-bold text-[var(--nx-text)]">
                 {isAr ? 'استيراد جدول الرواتب' : 'Import Penggajian & Validasi Staging'}
               </h2>
-              <p className="text-[11px] text-appText-muted dark:text-appText-darkMuted">
-                Periode: <span className="font-semibold">{period.hijri_month_name} {period.hijri_year} H</span> ({period.period_code})
+              <p className="text-[11px] text-[var(--nx-text-2)]">
+                Periode: <span className="font-semibold text-[var(--nx-text)]">{period.hijri_month_name} {period.hijri_year} H</span> (<span className="nx-tabular">{period.period_code}</span>)
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={handleDownloadTemplate}
-              className="btn-secondary px-2.5 py-1.5 text-xs flex items-center gap-1.5"
+              className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] font-semibold px-3 py-1.5 text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Unduh format spreadsheet resmi"
             >
               <Download className="w-3.5 h-3.5" />
@@ -206,7 +221,8 @@ export function PayrollImportModal({
             </button>
             <button
               onClick={onClose}
-              className="p-1 text-appText-muted hover:text-appText rounded-lg"
+              className="p-1.5 text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)] rounded-full transition-colors cursor-pointer"
+              aria-label="Tutup"
             >
               <X className="w-4 h-4" />
             </button>
@@ -214,9 +230,9 @@ export function PayrollImportModal({
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 overflow-y-auto space-y-4 flex-1 text-xs">
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 text-xs">
           {errorMsg && (
-            <div className="p-3 bg-feedback-danger/10 border border-feedback-danger/20 text-feedback-danger rounded-xl flex items-start gap-2">
+            <div className="p-3 bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline-strong)] text-[var(--nx-danger)] rounded-2xl flex items-start gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
               <div className="flex-1 font-medium">{errorMsg}</div>
             </div>
@@ -226,7 +242,7 @@ export function PayrollImportModal({
           {!stagedImport && (
             <div
               onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-gray-300 dark:border-gray-700 hover:border-primary dark:hover:border-primary rounded-2xl p-8 text-center cursor-pointer transition-colors bg-gray-50/50 dark:bg-surface-darkElevated/30"
+              className="border-2 border-dashed border-[var(--nx-hairline-strong)] hover:border-[var(--nx-brand)] rounded-2xl p-8 text-center cursor-pointer transition-colors bg-[var(--nx-field)]"
             >
               <input
                 ref={fileInputRef}
@@ -236,21 +252,21 @@ export function PayrollImportModal({
                 className="hidden"
               />
               <div className="flex flex-col items-center gap-2">
-                <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                <div className="w-12 h-12 rounded-2xl bg-[var(--nx-brand-soft)] border border-[var(--nx-hairline)] text-[var(--nx-brand)] flex items-center justify-center">
                   <FileSpreadsheet className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="font-semibold text-appText dark:text-appText-dark text-sm">
+                  <p className="font-semibold text-[var(--nx-text)] text-sm">
                     {selectedFile ? selectedFile.name : 'Pilih atau Tarik Berkas Payroll ke Sini'}
                   </p>
-                  <p className="text-[11px] text-appText-muted dark:text-appText-darkMuted">
+                  <p className="text-[11px] text-[var(--nx-text-2)]">
                     Mendukung format .XLSX, .XLS, dan .CSV (Gunakan Template Resmi)
                   </p>
                 </div>
                 {isStaging && (
-                  <div className="flex items-center gap-2 text-primary font-medium mt-2">
+                  <div className="flex items-center gap-2 text-[var(--nx-brand)] font-medium mt-2">
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Membaca berkas & menjalankan validasi dry-run...</span>
+                    <span>Membaca berkas & memeriksa kelayakan data...</span>
                   </div>
                 )}
               </div>
@@ -262,38 +278,44 @@ export function PayrollImportModal({
             <div className="space-y-4">
               {/* Summary Stats Cards */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-                <div className="p-3 bg-gray-50 dark:bg-surface-darkElevated rounded-xl border border-gray-200/60 dark:border-gray-700/60">
-                  <span className="text-[10px] uppercase font-bold text-appText-muted dark:text-appText-darkMuted">
+                <div className="p-3.5 bg-[var(--nx-surface)] rounded-2xl border border-[var(--nx-hairline-strong)]">
+                  <span className="text-[10px] uppercase font-bold text-[var(--nx-text-2)]">
                     Total Baris
                   </span>
-                  <div className="text-base font-bold text-appText dark:text-appText-dark">
+                  <div className="text-base font-bold text-[var(--nx-text)] nx-tabular">
                     {stagedRows.length} Baris
                   </div>
                 </div>
 
-                <div className="p-3 bg-feedback-success/5 border border-feedback-success/20 rounded-xl">
-                  <span className="text-[10px] uppercase font-bold text-feedback-success">
+                <div className="p-3.5 bg-[var(--nx-success-bg)] border border-[var(--nx-hairline-strong)] rounded-2xl">
+                  <span className="text-[10px] uppercase font-bold text-[var(--nx-success)]">
                     Baris Valid
                   </span>
-                  <div className="text-base font-bold text-feedback-success">
+                  <div className="text-base font-bold text-[var(--nx-success)] nx-tabular">
                     {stagedImport.valid_count} Baris
                   </div>
                 </div>
 
-                <div className={`p-3 rounded-xl border ${hasBlockingErrors ? 'bg-feedback-danger/10 border-feedback-danger/30 text-feedback-danger' : 'bg-gray-50 dark:bg-surface-darkElevated border-gray-200/60 dark:border-gray-700/60'}`}>
+                <div
+                  className={`p-3.5 rounded-2xl border border-[var(--nx-hairline-strong)] ${
+                    hasBlockingErrors
+                      ? 'bg-[var(--nx-danger-bg)] text-[var(--nx-danger)]'
+                      : 'bg-[var(--nx-surface)] text-[var(--nx-text)]'
+                  }`}
+                >
                   <span className="text-[10px] uppercase font-bold">
                     Error Pemblokir
                   </span>
-                  <div className="text-base font-bold">
+                  <div className="text-base font-bold nx-tabular">
                     {stagedImport.error_count} Baris
                   </div>
                 </div>
 
-                <div className="p-3 bg-primary/5 border border-primary/20 rounded-xl">
-                  <span className="text-[10px] uppercase font-bold text-primary">
+                <div className="p-3.5 bg-[var(--nx-brand-soft)] border border-[var(--nx-hairline-strong)] rounded-2xl">
+                  <span className="text-[10px] uppercase font-bold text-[var(--nx-brand)]">
                     Total Gaji Bersih
                   </span>
-                  <div className="text-base font-bold text-primary dark:text-primary-light">
+                  <div className="text-base font-bold text-[var(--nx-brand)] nx-tabular">
                     Rp {stagedImport.total_net.toLocaleString('id-ID')}
                   </div>
                 </div>
@@ -301,11 +323,11 @@ export function PayrollImportModal({
 
               {/* Status Banner */}
               {hasBlockingErrors ? (
-                <div className="p-3 bg-feedback-danger/10 border border-feedback-danger/30 rounded-xl flex items-start gap-2.5 text-feedback-danger">
+                <div className="p-3.5 bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline-strong)] rounded-2xl flex items-start gap-2.5 text-[var(--nx-danger)]">
                   <ShieldAlert className="w-5 h-5 flex-shrink-0 mt-0.5" />
                   <div>
                     <h4 className="font-bold">Publikasi Terblokir</h4>
-                    <p className="text-[11px] mt-0.5">
+                    <p className="text-[11px] mt-0.5 nx-tabular">
                       Ditemukan {stagedImport.error_count} baris dengan kesalahan pemblokir.
                       Sistem melarang keras mempublikasikan slip gaji sebelum seluruh baris terselesaikan.
                       Gunakan dropdown resolusi di bawah untuk memetakan nama yang tidak cocok.
@@ -313,58 +335,58 @@ export function PayrollImportModal({
                   </div>
                 </div>
               ) : (
-                <div className="p-3 bg-feedback-success/10 border border-feedback-success/30 rounded-xl flex items-center gap-2.5 text-feedback-success">
+                <div className="p-3.5 bg-[var(--nx-success-bg)] border border-[var(--nx-hairline-strong)] rounded-2xl flex items-center gap-2.5 text-[var(--nx-success)]">
                   <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
                   <div>
                     <h4 className="font-bold">Seluruh Baris Valid & Terverifikasi</h4>
                     <p className="text-[11px] mt-0.5">
-                      Semua pegawai terdaftar aktif dan nominal telah lolos uji dry-run. Siap dipublikasikan.
+                      Semua pegawai terdaftar aktif dan nominal telah lolos pemeriksaan data. Siap dipublikasikan.
                     </p>
                   </div>
                 </div>
               )}
 
               {/* Staged Rows Table */}
-              <div className="border border-gray-200 dark:border-surface-darkElevated rounded-xl overflow-hidden">
+              <div className="border border-[var(--nx-hairline-strong)] bg-[var(--nx-surface)] rounded-2xl overflow-hidden">
                 <div className="max-h-80 overflow-y-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead className="bg-gray-50 dark:bg-surface-darkElevated sticky top-0 text-[10px] uppercase font-bold text-appText-muted dark:text-appText-darkMuted border-b border-gray-200 dark:border-gray-700">
+                  <table className="w-full text-start border-collapse">
+                    <thead className="bg-[var(--nx-surface-soft)] sticky top-0 text-[10px] uppercase font-bold text-[var(--nx-text-2)] border-b border-[var(--nx-hairline-strong)]">
                       <tr>
                         <th className="p-2.5 w-12 text-center">#</th>
                         <th className="p-2.5">Pegawai (File vs DB)</th>
-                        <th className="p-2.5 text-right">Bruto</th>
-                        <th className="p-2.5 text-right">Potongan</th>
-                        <th className="p-2.5 text-right">Bersih</th>
+                        <th className="p-2.5 text-end">Bruto</th>
+                        <th className="p-2.5 text-end">Potongan</th>
+                        <th className="p-2.5 text-end">Bersih</th>
                         <th className="p-2.5 text-center">Status / Resolusi</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100 dark:divide-surface-darkElevated">
+                    <tbody className="divide-y divide-[var(--nx-hairline)]">
                       {stagedRows.map((row) => (
                         <tr
                           key={row.row_number}
-                          className={`hover:bg-gray-50/50 dark:hover:bg-surface-darkElevated/40 transition-colors ${row.has_errors ? 'bg-feedback-danger/5' : ''}`}
+                          className={`hover:bg-[var(--nx-surface-soft)] transition-colors ${row.has_errors ? 'bg-[var(--nx-danger-bg)]' : ''}`}
                         >
-                          <td className="p-2.5 text-center font-mono font-medium text-appText-muted">
+                          <td className="p-2.5 text-center font-mono font-semibold nx-tabular text-[var(--nx-text-2)]">
                             {row.row_number}
                           </td>
                           <td className="p-2.5">
-                            <div className="font-semibold text-appText dark:text-appText-dark">
+                            <div className="font-semibold text-[var(--nx-text)]">
                               {row.source_name || '-'}
                             </div>
-                            <div className="text-[10px] text-appText-muted dark:text-appText-darkMuted font-mono">
+                            <div className="text-[10px] text-[var(--nx-text-2)] font-mono nx-tabular">
                               Kode File: {row.source_code || 'Tidak ada'}
                             </div>
 
                             {/* Database Matched Info */}
                             {row.matched_employee ? (
-                              <div className="mt-1 flex items-center gap-1 text-[11px] text-primary dark:text-primary-light font-medium">
+                              <div className="mt-1 flex items-center gap-1 text-[11px] text-[var(--nx-brand)] font-medium">
                                 <UserCheck className="w-3 h-3 flex-shrink-0" />
                                 <span>
                                   Cocok: {row.matched_employee.full_name} ({row.matched_employee.employee_code})
                                 </span>
                               </div>
                             ) : (
-                              <div className="mt-1 flex items-center gap-1 text-[11px] text-feedback-danger font-medium">
+                              <div className="mt-1 flex items-center gap-1 text-[11px] text-[var(--nx-danger)] font-medium">
                                 <AlertTriangle className="w-3 h-3 flex-shrink-0" />
                                 <span>Belum cocok dengan pegawai manapun</span>
                               </div>
@@ -376,7 +398,7 @@ export function PayrollImportModal({
                                 {row.errors_json.map((err, errIdx) => (
                                   <div
                                     key={errIdx}
-                                    className="text-[10px] text-feedback-danger font-semibold bg-feedback-danger/10 px-1.5 py-0.5 rounded"
+                                    className="text-[10px] text-[var(--nx-danger)] font-semibold bg-[var(--nx-danger-bg)] px-2 py-0.5 rounded-lg"
                                   >
                                     • {err}
                                   </div>
@@ -384,25 +406,27 @@ export function PayrollImportModal({
                               </div>
                             )}
                           </td>
-                          <td className="p-2.5 text-right font-mono">
+                          <td className="p-2.5 text-end font-mono font-medium nx-tabular text-[var(--nx-text)]">
                             Rp {row.gross.toLocaleString('id-ID')}
                           </td>
-                          <td className="p-2.5 text-right font-mono text-feedback-danger">
+                          <td className="p-2.5 text-end font-mono font-medium nx-tabular text-[var(--nx-danger)]">
                             Rp {row.deductions.toLocaleString('id-ID')}
                           </td>
-                          <td className="p-2.5 text-right font-mono font-bold text-primary dark:text-primary-light">
+                          <td className="p-2.5 text-end font-mono font-bold nx-tabular text-[var(--nx-brand)]">
                             Rp {row.net.toLocaleString('id-ID')}
                           </td>
                           <td className="p-2.5 text-center">
                             {row.has_errors ? (
                               <div className="space-y-1">
-                                <select
+                                <NativeSelect
                                   disabled={resolvingRowId === row.id}
                                   onChange={(e) =>
                                     row.id && handleManualResolve(row.id, e.target.value)
                                   }
                                   defaultValue=""
-                                  className="w-full text-[11px] p-1 bg-white dark:bg-surface-dark border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-1 focus:ring-primary"
+                                  size="sm"
+                                  fullWidth
+                                  placeholder="Pilih Pegawai..."
                                 >
                                   <option value="" disabled>
                                     Pilih Pegawai...
@@ -412,16 +436,16 @@ export function PayrollImportModal({
                                       {emp.full_name} ({emp.employee_code})
                                     </option>
                                   ))}
-                                </select>
+                                </NativeSelect>
                                 {resolvingRowId === row.id && (
-                                  <div className="text-[10px] text-primary flex items-center justify-center gap-1">
+                                  <div className="text-[10px] text-[var(--nx-brand)] flex items-center justify-center gap-1">
                                     <Loader2 className="w-3 h-3 animate-spin" />
                                     <span>Memetakan...</span>
                                   </div>
                                 )}
                               </div>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-feedback-success bg-feedback-success/10 px-2 py-0.5 rounded-full">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--nx-success)] bg-[var(--nx-success-bg)] px-2.5 py-0.5 rounded-full">
                                 <CheckCircle2 className="w-3 h-3" />
                                 <span>Valid</span>
                               </span>
@@ -438,7 +462,7 @@ export function PayrollImportModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between p-4 border-t border-gray-100 dark:border-surface-darkElevated">
+        <div className="flex items-center justify-between p-4 sm:p-5 border-t border-[var(--nx-hairline)]">
           <div>
             {stagedImport && (
               <button
@@ -448,7 +472,7 @@ export function PayrollImportModal({
                   setStagedRows([]);
                   setSelectedFile(null);
                 }}
-                className="text-xs text-appText-muted hover:text-feedback-danger underline"
+                className="text-xs text-[var(--nx-text-2)] hover:text-[var(--nx-danger)] underline cursor-pointer"
               >
                 Ganti Berkas Lain
               </button>
@@ -460,7 +484,7 @@ export function PayrollImportModal({
               type="button"
               onClick={onClose}
               disabled={isPublishing}
-              className="btn-secondary px-3 py-2 text-xs"
+              className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] font-semibold px-4 py-2 text-xs transition-colors cursor-pointer"
             >
               Batal
             </button>
@@ -470,10 +494,10 @@ export function PayrollImportModal({
                 type="button"
                 onClick={handlePublish}
                 disabled={isPublishing || hasBlockingErrors}
-                className={`px-4 py-2 text-xs font-semibold rounded-xl transition-all flex items-center gap-1.5 ${
+                className={`px-4 py-2 text-xs font-semibold rounded-full transition-colors flex items-center gap-1.5 ${
                   hasBlockingErrors
-                    ? 'bg-gray-200 dark:bg-gray-800 text-gray-400 cursor-not-allowed'
-                    : 'btn-primary shadow-lg shadow-primary/20'
+                    ? 'bg-[var(--nx-disabled-bg)] text-[var(--nx-disabled-text)] cursor-not-allowed'
+                    : 'bg-[#064e3b] hover:bg-[#053f30] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white cursor-pointer'
                 }`}
                 title={
                   hasBlockingErrors
@@ -489,7 +513,7 @@ export function PayrollImportModal({
                 ) : (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Terbitkan {stagedRows.length} Slip Gaji</span>
+                    <span className="nx-tabular">Terbitkan {stagedRows.length} Slip Gaji</span>
                   </>
                 )}
               </button>
@@ -498,5 +522,6 @@ export function PayrollImportModal({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

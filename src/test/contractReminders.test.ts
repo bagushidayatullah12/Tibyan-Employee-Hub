@@ -1,10 +1,21 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import {
   calculateContractExpiry,
   formatContractStatus,
 } from '../utils/contractReminders';
+import {
+  contractService,
+  getStoredContracts,
+  _seedTestContracts,
+  LOCAL_CONTRACTS_STORAGE_KEY,
+} from '../modules/contracts/contractService';
+import { getStoredEmployees, STORAGE_EMPLOYEES_KEY } from '../modules/employees/initialEmployees';
 
 describe('Contract Reminders & Expiry Calculation', () => {
+  beforeEach(() => {
+    localStorage.removeItem(LOCAL_CONTRACTS_STORAGE_KEY);
+    localStorage.removeItem(STORAGE_EMPLOYEES_KEY);
+  });
   const fixedReferenceDate = new Date('2026-10-22T00:00:00Z');
 
   it('marks permanent contracts (PKWTT without end date) as safe', () => {
@@ -71,5 +82,57 @@ describe('Contract Reminders & Expiry Calculation', () => {
     const format = formatContractStatus('renewed');
     expect(format.labelId).toBe('Diperpanjang');
     expect(format.badgeClass).toContain('text-primary');
+  });
+
+  it('edits an existing employment contract via contractService.updateContract and persists changes', async () => {
+    _seedTestContracts();
+    const contracts = getStoredContracts();
+    expect(contracts.length).toBeGreaterThan(0);
+
+    const target = contracts[0];
+    const updated = await contractService.updateContract(target.id, {
+      contract_no: 'SK/EDIT/2026/999',
+      contract_type: 'pkwt',
+      start_date: '2026-01-01',
+      end_date: '2027-01-01',
+      effective_date: '2026-01-01',
+      status: 'renewed',
+      salary_rate: 4750000,
+      notes: 'Diperbarui melalui fitur Edit Kontrak Kerja HR',
+    });
+
+    expect(updated.contract_no).toBe('SK/EDIT/2026/999');
+    expect(updated.contract_type).toBe('pkwt');
+    expect(updated.start_date).toBe('2026-01-01');
+    expect(updated.end_date).toBe('2027-01-01');
+    expect(updated.status).toBe('renewed');
+    expect(updated.salary_rate).toBe(4750000);
+    expect(updated.notes).toBe('Diperbarui melalui fitur Edit Kontrak Kerja HR');
+
+    // Verify persistence in localStorage
+    const reloaded = getStoredContracts().find((c) => c.id === target.id);
+    expect(reloaded?.contract_no).toBe('SK/EDIT/2026/999');
+    expect(reloaded?.status).toBe('renewed');
+
+    // Verify employee SK number & employment status synced
+    const syncedEmp = getStoredEmployees().find((e) => e.id === target.employee_id);
+    expect(syncedEmp?.sk_number).toBe('SK/EDIT/2026/999');
+    expect(syncedEmp?.employment_status).toBe('contract');
+  });
+
+  it('clears end_date automatically when contract_type is edited to pkwtt', async () => {
+    _seedTestContracts();
+    const contracts = getStoredContracts();
+    const target = contracts[0];
+
+    const updated = await contractService.updateContract(target.id, {
+      contract_type: 'pkwtt',
+      start_date: '2025-07-01',
+      end_date: '2026-07-01',
+    });
+
+    expect(updated.contract_type).toBe('pkwtt');
+    expect(updated.end_date).toBeNull();
+    expect(updated.days_remaining).toBeNull();
   });
 });

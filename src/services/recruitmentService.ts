@@ -1,7 +1,7 @@
 // src/services/recruitmentService.ts
 // Service layer for Public Recruitment, Pipeline Management, and Candidate-to-Employee Conversion
 
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
   ApplicationSubmissionPayload,
   CandidateConversionPayload,
@@ -20,14 +20,14 @@ import {
   resetRateLimitStore,
   validateApplicationForm,
 } from '@/utils/recruitmentEngine';
+import { sanitizeFileName } from '@/utils/documentValidation';
 import { employeeService } from '@/modules/employees/employeeService';
+import { isValidUuid } from '@/utils/uuid';
 
-const useLiveSupabase = Boolean(
+const useLiveSupabase = () =>
   typeof import.meta !== 'undefined' &&
-  import.meta.env?.VITE_SUPABASE_URL &&
-  !import.meta.env.VITE_SUPABASE_URL.includes('localhost') &&
-  import.meta.env.MODE !== 'test'
-);
+  import.meta.env?.MODE !== 'test' &&
+  isSupabaseConfigured();
 
 // Initial Mock Job Postings
 const INITIAL_MOCK_JOBS: JobPosting[] = [
@@ -53,7 +53,7 @@ const INITIAL_MOCK_JOBS: JobPosting[] = [
     division_name: 'Pendidikan & Kepengasuhan',
     unit_name: 'Unit Tahfidz & Asrama',
     position_name: 'Guru Tahfidz',
-    applicant_count: 3,
+    applicant_count: 0,
     created_at: '2026-10-01T00:00:00Z',
     updated_at: '2026-10-01T00:00:00Z',
   },
@@ -79,7 +79,7 @@ const INITIAL_MOCK_JOBS: JobPosting[] = [
     division_name: 'Kepengasuhan',
     unit_name: 'Unit Asrama',
     position_name: 'Musyrif Asrama',
-    applicant_count: 2,
+    applicant_count: 0,
     created_at: '2026-10-05T00:00:00Z',
     updated_at: '2026-10-05T00:00:00Z',
   },
@@ -105,14 +105,17 @@ const INITIAL_MOCK_JOBS: JobPosting[] = [
     division_name: 'Administrasi & Umum',
     unit_name: 'Unit Tata Usaha',
     position_name: 'Staf Administrasi',
-    applicant_count: 1,
+    applicant_count: 0,
     created_at: '2026-10-10T00:00:00Z',
     updated_at: '2026-10-10T00:00:00Z',
   },
 ];
 
-// Initial Mock Applications representing different pipeline stages
-const INITIAL_MOCK_APPLICATIONS: JobApplication[] = [
+// Initial Applications - Default empty (seluruh data dummy pelamar telah dihapus dari sistem)
+const INITIAL_MOCK_APPLICATIONS: JobApplication[] = [];
+
+// Test fixture applications for pipeline progression and conversion tests only
+export const TEST_FIXTURE_APPLICATIONS: JobApplication[] = [
   {
     id: 'app-001',
     job_id: 'c0000000-0000-0000-0000-000000000001',
@@ -248,7 +251,7 @@ export const recruitmentService = {
     search?: string;
     employmentType?: string;
   }): Promise<JobPosting[]> {
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         let query = supabase
           .from('job_postings')
@@ -305,7 +308,7 @@ export const recruitmentService = {
    * Fetch single job detail for public applicants
    */
   async getPublicJobById(id: string): Promise<JobPosting | null> {
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         const { data, error } = await supabase
           .from('job_postings')
@@ -373,8 +376,8 @@ export const recruitmentService = {
       unit_preference_id: payload.unit_preference_id || targetJob?.unit_id,
       education: payload.education?.trim(),
       cover_letter: payload.cover_letter?.trim(),
-      cv_path: `recruitment-cvs/${appNo}-${payload.cv_file.name}`,
-      cv_file_name: payload.cv_file.name,
+      cv_path: `recruitment-cvs/${appNo}-${sanitizeFileName(payload.cv_file.name)}`,
+      cv_file_name: sanitizeFileName(payload.cv_file.name),
       cv_file_size: payload.cv_file.size,
       cv_mime_type: payload.cv_file.type,
       status: 'applied',
@@ -396,7 +399,7 @@ export const recruitmentService = {
     }
 
     // Live Supabase sync & Audit log
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         await supabase.from('applications').insert({
           job_id: newApp.job_id,
@@ -455,6 +458,31 @@ export const recruitmentService = {
     // Security Guard: Regular employee cannot access recruitment internal data
     if (filter?.userRole === 'pegawai') {
       return [];
+    }
+
+    if (useLiveSupabase() && supabase) {
+      try {
+        let query = supabase.from('applications').select('*, job:job_postings(*)');
+        if (filter?.jobId && isValidUuid(filter.jobId)) {
+          query = query.eq('job_id', filter.jobId);
+        }
+        if (filter?.institutionId && isValidUuid(filter.institutionId)) {
+          query = query.eq('institution_id', filter.institutionId);
+        }
+        if (filter?.stage) {
+          query = query.eq('pipeline_stage', filter.stage);
+        }
+        if (filter?.status) {
+          query = query.eq('status', filter.status);
+        }
+
+        const { data, error } = await query;
+        if (!error && Array.isArray(data) && data.length > 0) {
+          return data as JobApplication[];
+        }
+      } catch {
+        // Fallback
+      }
     }
 
     let list = [...MOCK_APPLICATIONS];
@@ -534,14 +562,29 @@ export const recruitmentService = {
     if (params.decisionReason !== undefined) app.decision_reason = params.decisionReason;
     app.updated_at = new Date().toISOString();
 
-    // Audit log
-    if (useLiveSupabase && supabase) {
+    // Live Supabase update & Audit log
+    if (useLiveSupabase() && supabase) {
       try {
+        if (isValidUuid(app.id)) {
+          await supabase
+            .from('applications')
+            .update({
+              pipeline_stage: params.stage,
+              status: params.status,
+              stage_notes: params.stageNotes,
+              interview_score: params.interviewScore,
+              practical_score: params.practicalScore,
+              decision_reason: params.decisionReason,
+              updated_at: app.updated_at,
+            })
+            .eq('id', app.id);
+        }
+
         await supabase.from('audit_logs').insert({
-          actor_id: params.actorId,
+          actor_id: params.actorId && isValidUuid(params.actorId) ? params.actorId : null,
           action: 'recruitment.stage_updated',
           entity_type: 'applications',
-          entity_id: app.id,
+          entity_id: isValidUuid(app.id) ? app.id : null,
           before_json: beforeState,
           after_json: { stage: app.pipeline_stage, status: app.status },
           reason: `Pembaruan tahap seleksi menjadi ${params.stage} (${params.status})`,
@@ -656,7 +699,7 @@ export const recruitmentService = {
     app.updated_at = now;
 
     // 6. Audit Trail
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         await supabase.from('audit_logs').insert({
           actor_id: actorId,
@@ -682,11 +725,32 @@ export const recruitmentService = {
   },
 
   /**
-   * Reset mock store for test suites
+   * Clears all applications from the in-memory store
+   */
+  clearAllApplications(): void {
+    MOCK_APPLICATIONS = [];
+    for (const j of MOCK_JOBS) {
+      j.applicant_count = 0;
+    }
+  },
+
+  /**
+   * Seed test applications for unit & pipeline integration tests only
+   */
+  _seedTestApplications(): void {
+    MOCK_APPLICATIONS = JSON.parse(JSON.stringify(TEST_FIXTURE_APPLICATIONS));
+    const j1 = MOCK_JOBS.find((j) => j.id === 'c0000000-0000-0000-0000-000000000001');
+    if (j1) j1.applicant_count = 3;
+    const j2 = MOCK_JOBS.find((j) => j.id === 'c0000000-0000-0000-0000-000000000002');
+    if (j2) j2.applicant_count = 2;
+  },
+
+  /**
+   * Reset mock store for test suites (defaults to clean empty state)
    */
   _resetMockStore(): void {
     MOCK_JOBS = JSON.parse(JSON.stringify(INITIAL_MOCK_JOBS));
-    MOCK_APPLICATIONS = JSON.parse(JSON.stringify(INITIAL_MOCK_APPLICATIONS));
+    MOCK_APPLICATIONS = [];
     resetRateLimitStore();
     resetApplicationSequence();
   },

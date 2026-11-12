@@ -29,8 +29,8 @@ export function ScopeGuard({ requiredRole, requiredModule, fallbackRoute = '/', 
   if (!isAllowed) {
     return (
       <div className="min-h-[50vh] flex items-center justify-center p-6" data-testid="scope-guard-denied">
-        <div className="neu-surface p-8 max-w-md w-full text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-feedback-danger/10 text-feedback-danger flex items-center justify-center mx-auto shadow-inner">
+        <div className="min-elevated rounded-lg p-8 max-w-md w-full text-center space-y-4">
+          <div className="w-14 h-14 rounded-lg bg-feedback-danger/10 text-feedback-danger flex items-center justify-center mx-auto">
             <ShieldAlert className="w-8 h-8" />
           </div>
           <div className="space-y-1">
@@ -44,7 +44,7 @@ export function ScopeGuard({ requiredRole, requiredModule, fallbackRoute = '/', 
           </div>
           <button
             onClick={() => navigate(fallbackRoute)}
-            className="btn-primary text-xs px-4 py-2 w-full flex items-center justify-center gap-1.5"
+            className="min-button-primary text-xs px-4 py-2 w-full flex items-center justify-center gap-1.5"
             data-testid="return-home-button"
           >
             <ArrowLeft className="w-3.5 h-3.5" />

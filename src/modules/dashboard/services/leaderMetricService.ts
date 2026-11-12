@@ -1,8 +1,10 @@
-import { supabase } from '../../../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
 import type { LeaderDashboardMetrics, BranchLeaderDashboardMetrics } from '../../../types/dashboard';
+import { getStoredEmployees } from '../../employees/initialEmployees';
 import {
   executeDbQuery,
   executeCountQuery,
+  createSuccessEnvelope,
   type DashboardEnvelope,
 } from '../dashboardResult';
 
@@ -15,6 +17,22 @@ export const leaderMetricService = {
     divisionId?: string,
     isDemoSession = false
   ): Promise<DashboardEnvelope<LeaderDashboardMetrics>> {
+    if (isDemoSession || !isSupabaseConfigured()) {
+      const stored = getStoredEmployees();
+      const divEmps = stored.filter(
+        (e) => e.primary_assignment?.division?.name === 'Pendidikan & Pengajaran'
+      );
+      return createSuccessEnvelope(
+        {
+          subordinatesCount: divEmps.length || stored.length,
+          pendingTeamApprovals: 0,
+          onLeaveTodayCount: 0,
+          expiringTeamContractsCount: 0,
+        },
+        false
+      );
+    }
+
     const partialErrors: Record<string, string> = {};
     const lastUpdated = new Date().toISOString();
     const today = new Date().toISOString().split('T')[0];
@@ -116,12 +134,28 @@ export const leaderMetricService = {
   },
 
   /**
-   * For Branch Leaders (Pimpinan Pesantren / Kepala Cabang): Institution-wide scope
+   * For Branch Leaders (Pimpinan Pesantren): Institution-wide scope
    */
   async getBranchLeaderMetrics(
     institutionId: string,
     isDemoSession = false
   ): Promise<DashboardEnvelope<BranchLeaderDashboardMetrics>> {
+    if (isDemoSession || !isSupabaseConfigured()) {
+      const branchEmps = getStoredEmployees().filter(
+        (e) => !institutionId || e.institution_id === institutionId
+      );
+      return createSuccessEnvelope(
+        {
+          branchEmployeesCount: branchEmps.length,
+          pendingBranchApprovals: 0,
+          expiringContractsCount: 0,
+          attendanceRateToday: 100,
+          activeShiftsCount: 2,
+        },
+        false
+      );
+    }
+
     const partialErrors: Record<string, string> = {};
     const lastUpdated = new Date().toISOString();
 

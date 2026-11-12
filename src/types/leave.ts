@@ -1,10 +1,19 @@
 export type LeaveTypeCode =
   | 'cuti_tahunan'
   | 'izin_sakit'
+  | 'cuti_sakit_jangka_pendek'
+  | 'cuti_sakit_berkepanjangan'
   | 'izin_keperluan_mendesak'
   | 'cuti_melahirkan'
   | 'cuti_ibadah_umrah_haji'
-  | 'cuti_khusus_asrama';
+  | 'cuti_khusus_asrama'
+  | 'cuti_menikah'
+  | 'cuti_menikahkan_anak'
+  | 'cuti_haji'
+  | 'cuti_umrah'
+  | 'cuti_istri_melahirkan'
+  | 'cuti_saudara_meninggal'
+  | 'cuti_khitanan_anak';
 
 export type LeaveRequestStatus =
   | 'submitted'
@@ -165,4 +174,60 @@ export interface ApprovalActionPayload {
   action: 'approve' | 'reject';
   actor_profile_id: string;
   notes?: string;
+}
+
+export interface UnitLeaveQuota {
+  id: string;
+  divisionId: string;
+  divisionName: string;
+  unitId: string;
+  unitName: string;
+  unitCode: string;
+  annualLeaveQuota: number; // Hak cuti tahunan (mencakup cuti sakit & cuti mendadak)
+  description?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface AnnualLeavePeriodConfig {
+  startDay: number;   // 1 - 31
+  startMonth: number; // 1 - 12
+  endDay: number;     // 1 - 31
+  endMonth: number;   // 1 - 12
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface EmployeeLeaveOverride {
+  id: string;
+  employee_id: string;
+  employee_name?: string;
+  employee_code?: string;
+  institution_id?: string | null;
+  unit_name?: string | null;
+  division_name?: string | null;
+  year: number;
+  annual_leave_quota: number; // Jatah cuti tahunan hasil override (hari)
+  used_leave_adjustment?: number; // Penyesuaian cuti terpakai (opsional)
+  standard_unit_quota?: number; // Kuota standar unit sebelum override (hari)
+  reason: string; // Alasan override (wajib)
+  created_at?: string;
+  updated_at?: string;
+  updated_by?: string; // Nama Admin HR / Super Admin
+  updated_by_profile_id?: string;
+}
+
+export interface SetEmployeeLeaveOverridePayload {
+  employee_id: string;
+  employee_name?: string;
+  employee_code?: string;
+  institution_id?: string | null;
+  unit_name?: string | null;
+  division_name?: string | null;
+  year?: number;
+  annual_leave_quota: number;
+  used_leave_adjustment?: number;
+  reason: string;
+  updated_by?: string;
+  updated_by_profile_id?: string;
 }

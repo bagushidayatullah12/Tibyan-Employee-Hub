@@ -2,7 +2,13 @@
 // Pure utility engine for Announcement targeting, notification deduplication, retry tracking, and permission-safe PWA Web Push
 
 import { Announcement, AnnouncementTargetScope } from '@/types/announcement';
-import { NotificationEventType, DeliveryStatus } from '@/types/notification';
+import {
+  NotificationEventType,
+  DeliveryStatus,
+  NotificationCategory,
+  AppNotification,
+  NotificationRecipientContext,
+} from '@/types/notification';
 
 export interface UserTargetContext {
   institutionId?: string | null;
@@ -121,6 +127,179 @@ export function getScopeLabel(scope: AnnouncementTargetScope): { id: string; ar:
 }
 
 /**
+ * Resolves notification module category, color classes, and bilingual labels
+ */
+export function resolveNotificationCategory(eventType: NotificationEventType): {
+  category: NotificationCategory;
+  labelId: string;
+  labelAr: string;
+  colorClass: string;
+  badgeBg: string;
+} {
+  if (eventType.startsWith('leave.')) {
+    return {
+      category: 'leave',
+      labelId: 'Cuti',
+      labelAr: 'الإجازة',
+      colorClass: 'text-emerald-700 dark:text-emerald-400',
+      badgeBg: 'bg-transparent border-emerald-500/30',
+    };
+  }
+  if (eventType.startsWith('permission.')) {
+    return {
+      category: 'permission',
+      labelId: 'Izin',
+      labelAr: 'الاستئذان',
+      colorClass: 'text-amber-700 dark:text-amber-400',
+      badgeBg: 'bg-transparent border-amber-500/30',
+    };
+  }
+  if (eventType.startsWith('paycheck.')) {
+    return {
+      category: 'payroll',
+      labelId: 'Slip Gaji',
+      labelAr: 'الراتب',
+      colorClass: 'text-cyan-700 dark:text-cyan-400',
+      badgeBg: 'bg-transparent border-cyan-500/30',
+    };
+  }
+  if (eventType.startsWith('announcement.')) {
+    return {
+      category: 'announcement',
+      labelId: 'Pengumuman',
+      labelAr: 'الإعلانات',
+      colorClass: 'text-purple-700 dark:text-purple-400',
+      badgeBg: 'bg-transparent border-purple-500/30',
+    };
+  }
+  if (eventType.startsWith('fingerprint.')) {
+    return {
+      category: 'attendance',
+      labelId: 'Presensi',
+      labelAr: 'الحضور',
+      colorClass: 'text-rose-700 dark:text-rose-400',
+      badgeBg: 'bg-transparent border-rose-500/30',
+    };
+  }
+  return {
+    category: 'system',
+    labelId: 'Sistem',
+    labelAr: 'النظام',
+    colorClass: 'text-slate-700 dark:text-slate-300',
+    badgeBg: 'bg-transparent border-slate-500/30',
+  };
+}
+
+/**
+ * Extracts canonical numeric sequence from employee IDs like 'emp-095' or 'bbbbbbbb-0095-0000-0000-...'
+ */
+export function extractEmployeeSequenceNumber(id?: string | null): number | null {
+  if (!id || typeof id !== 'string') return null;
+  const trimmed = id.trim();
+  const empMatch = trimmed.match(/^emp[-_]?(\d+)$/i);
+  if (empMatch) {
+    const n = parseInt(empMatch[1], 10);
+    return Number.isNaN(n) ? null : n;
+  }
+  const uuidMatch = trimmed.match(/^bbbbbbbb-(\d{4})-0000-0000-[0-9a-f]{12}$/i);
+  if (uuidMatch) {
+    const n = parseInt(uuidMatch[1], 10);
+    return Number.isNaN(n) ? null : n;
+  }
+  return null;
+}
+
+/**
+ * Checks whether two employee/recipient identifiers refer to the same employee
+ * (e.g. 'emp-095' vs 'bbbbbbbb-0095-0000-0000-000000000095' vs 'bbbbbbbb-0095-0000-0000-00000000005f')
+ */
+export function isSameEmployeeIdentifier(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const cleanA = a.trim().toLowerCase();
+  const cleanB = b.trim().toLowerCase();
+  if (!cleanA || !cleanB) return false;
+  if (cleanA === cleanB) return true;
+
+  const seqA = extractEmployeeSequenceNumber(cleanA);
+  const seqB = extractEmployeeSequenceNumber(cleanB);
+  if (seqA !== null && seqB !== null && seqA === seqB) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Checks whether an AppNotification is addressed to the specified user context
+ * (supporting Profile ID, Employee ID, Role-based targeting, and Broadcast scope).
+ */
+export function isNotificationMatchedForUser(
+  notification: AppNotification,
+  context?: NotificationRecipientContext
+): boolean {
+  if (!context) return true;
+
+  const userId = context.userId || context.profileId;
+  const employeeId = context.employeeId;
+  const institutionId = context.institutionId;
+  const divisionId = context.divisionId;
+  const unitId = context.unitId;
+  const positionId = context.positionId;
+  const roleCodes = context.roleCodes || context.roles;
+
+  // Direct recipient match (including cross-format employee sequence resolution)
+  if (userId && isSameEmployeeIdentifier(notification.recipient_id, userId)) return true;
+  if (userId && notification.employee_id && isSameEmployeeIdentifier(notification.employee_id, userId)) return true;
+  if (employeeId && isSameEmployeeIdentifier(notification.recipient_id, employeeId)) return true;
+  if (employeeId && notification.employee_id && isSameEmployeeIdentifier(notification.employee_id, employeeId)) return true;
+  if (employeeId && notification.target_id && isSameEmployeeIdentifier(notification.target_id, employeeId)) return true;
+
+  // Role-targeted match (e.g. recipient_id is 'role:admin_hr' or 'role:kepala_divisi')
+  if (notification.recipient_id?.startsWith('role:')) {
+    const requiredRole = notification.recipient_id.replace(/^role:/, '');
+    if (roleCodes?.includes(requiredRole)) {
+      // If scoped by institution, verify matching institution
+      if (!notification.institution_id || !institutionId || notification.institution_id === institutionId) {
+        return true;
+      }
+    }
+  }
+
+  if (notification.target_role && roleCodes?.includes(notification.target_role)) {
+    if (!notification.institution_id || !institutionId || notification.institution_id === institutionId) {
+      return true;
+    }
+  }
+
+  // Broadcast targeting
+  if (notification.recipient_id === 'broadcast-target' || notification.target_scope === 'broadcast') {
+    const scope = notification.target_scope || 'yayasan';
+    if (scope === 'yayasan' || scope === 'broadcast') return true;
+
+    if (scope === 'institution') {
+      return !notification.institution_id || !institutionId || notification.institution_id === institutionId;
+    }
+    if (scope === 'division') {
+      return Boolean(notification.target_id && divisionId && notification.target_id === divisionId);
+    }
+    if (scope === 'unit') {
+      return Boolean(notification.target_id && unitId && notification.target_id === unitId);
+    }
+    if (scope === 'position') {
+      return Boolean(notification.target_id && positionId && notification.target_id === positionId);
+    }
+    if (scope === 'employee') {
+      return Boolean(
+        notification.target_id &&
+          ((employeeId && isSameEmployeeIdentifier(notification.target_id, employeeId)) ||
+            (userId && isSameEmployeeIdentifier(notification.target_id, userId)))
+      );
+    }
+  }
+
+  return false;
+}
+
+/**
  * Generates deterministic deduplication key for event notifications
  * Format: {eventType}:{entityId}:{recipientId}[:dateWindow]
  */
@@ -206,6 +385,54 @@ export function evaluatePushRetry(
     delayMs: 0,
     newRetryCount: currentRetryCount,
     finalStatus: 'failed',
+  };
+}
+
+/**
+ * Converts a base64 string to a Uint8Array (for VAPID applicationServerKey)
+ */
+export function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+/**
+ * Constructs a standardized OS Notification options object with Ponpes At Tibyan branding
+ * Optimized for Desktop (Windows 11 / Chrome / Edge) when browser is minimized or in background.
+ */
+export function buildOsNotificationPayload(notification: AppNotification): {
+  title: string;
+  options: NotificationOptions;
+} {
+  return {
+    title: notification.title || 'Tibyan Employee Hub',
+    options: {
+      body: notification.body,
+      icon: '/tibyan-icon-192.png',
+      badge: '/tibyan-badge-96.png',
+      // Unique tag per notification ensures mobile & desktop OS renders a distinct toast pop-up even when minimized
+      tag: notification.deduplication_key || (notification.id ? `tibyan-${notification.id}` : `tibyan-${Date.now()}`),
+      renotify: true,
+      requireInteraction: false,
+      silent: false,
+      vibrate: [300, 100, 300, 100, 300],
+      timestamp: notification.created_at ? new Date(notification.created_at).getTime() : Date.now(),
+      actions: [
+        { action: 'open', title: 'Buka Sekarang' },
+        { action: 'dismiss', title: 'Tutup' },
+      ],
+      data: {
+        url: notification.action_url || '/',
+        id: notification.id,
+        event_type: notification.event_type,
+      },
+    } as NotificationOptions,
   };
 }
 

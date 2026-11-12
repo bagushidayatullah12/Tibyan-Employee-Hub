@@ -1,7 +1,8 @@
 // src/services/performanceService.ts
 // Service layer for performance cycles, rubrics, reviews, release security, objections, and decision support
 
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { resolveLiveEmployeeUuid, isValidUuid } from '@/utils/uuid';
 import {
   DecisionSupportSummary,
   PerformanceCycle,
@@ -15,12 +16,10 @@ import {
   summarizeDecisionSupport,
 } from '@/utils/performanceEngine';
 
-const useLiveSupabase = Boolean(
+const useLiveSupabase = () =>
   typeof import.meta !== 'undefined' &&
-  import.meta.env?.VITE_SUPABASE_URL &&
-  !import.meta.env.VITE_SUPABASE_URL.includes('localhost') &&
-  import.meta.env.MODE !== 'test'
-);
+  import.meta.env?.MODE !== 'test' &&
+  isSupabaseConfigured();
 
 // In-Memory Seed / Fallback Data
 const MOCK_CYCLES: PerformanceCycle[] = [
@@ -162,7 +161,7 @@ export const performanceService = {
    * Get all performance review cycles
    */
   async getCycles(institutionId?: string): Promise<PerformanceCycle[]> {
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         let query = supabase.from('performance_cycles').select('*').order('period_start', { ascending: false });
         if (institutionId) {
@@ -181,7 +180,7 @@ export const performanceService = {
    * Get performance rubrics by division or position
    */
   async getRubrics(divisionId?: string, positionId?: string): Promise<PerformanceRubric[]> {
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         let query = supabase.from('performance_rubrics').select('*').eq('active', true);
         if (divisionId) query = query.eq('division_id', divisionId);
@@ -208,6 +207,38 @@ export const performanceService = {
     userProfileId?: string;
     userEmployeeId?: string;
   }): Promise<PerformanceReview[]> {
+    if (useLiveSupabase() && supabase) {
+      try {
+        let query = supabase.from('performance_reviews').select(`
+          *,
+          employees (id, full_name, employee_code),
+          reviewer:profiles!performance_reviews_reviewer_id_fkey(id, full_name)
+        `);
+
+        if (filter.cycleId && isValidUuid(filter.cycleId)) {
+          query = query.eq('cycle_id', filter.cycleId);
+        }
+        if (filter.employeeId) {
+          const empUuid = await resolveLiveEmployeeUuid(filter.employeeId);
+          if (empUuid) query = query.eq('employee_id', empUuid);
+        }
+        if (filter.status) {
+          query = query.eq('status', filter.status);
+        }
+
+        const { data, error } = await query;
+        if (!error && Array.isArray(data) && data.length > 0) {
+          return data.map((d) => ({
+            ...d,
+            employee: d.employees || undefined,
+            reviewer: d.reviewer || undefined,
+          })) as PerformanceReview[];
+        }
+      } catch {
+        // Fallback
+      }
+    }
+
     let list = [...MOCK_REVIEWS];
 
     // Security Check: If requesting user is 'pegawai', enforce strict release policy
@@ -318,7 +349,7 @@ export const performanceService = {
     review.updated_at = new Date().toISOString();
 
     // Audit log
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         await supabase.from('audit_logs').insert({
           actor_id: reviewerId,
@@ -337,7 +368,7 @@ export const performanceService = {
   },
 
   /**
-   * Approve review by Approver / Kepala Cabang (status: 'approved')
+   * Approve review by Approver / Pimpinan Pesantren (status: 'approved')
    */
   async approveReview(
     reviewId: string,
@@ -356,7 +387,7 @@ export const performanceService = {
     review.updated_at = new Date().toISOString();
 
     // Audit log
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         await supabase.from('audit_logs').insert({
           actor_id: approverId,
@@ -388,7 +419,7 @@ export const performanceService = {
     review.updated_at = new Date().toISOString();
 
     // Audit log
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         await supabase.from('audit_logs').insert({
           actor_id: releaserId,
@@ -460,7 +491,7 @@ export const performanceService = {
     MOCK_OBJECTIONS.push(objection);
 
     // Audit log
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         await supabase.from('audit_logs').insert({
           actor_id: params.employeeId,
@@ -509,7 +540,7 @@ export const performanceService = {
     obj.resolved_at = new Date().toISOString();
 
     // Audit log
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         await supabase.from('audit_logs').insert({
           actor_id: resolution.resolver_id,

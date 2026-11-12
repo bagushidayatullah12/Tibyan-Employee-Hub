@@ -1,8 +1,10 @@
-import { supabase } from '../../../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
 import type { HRDashboardMetrics } from '../../../types/dashboard';
+import { getStoredEmployees } from '../../employees/initialEmployees';
 import {
   executeDbQuery,
   executeCountQuery,
+  createSuccessEnvelope,
   type DashboardEnvelope,
 } from '../dashboardResult';
 
@@ -11,13 +13,35 @@ export const hrMetricService = {
     institutionId: string,
     isDemoSession = false
   ): Promise<DashboardEnvelope<HRDashboardMetrics>> {
-    const partialErrors: Record<string, string> = {};
-    const lastUpdated = new Date().toISOString();
-    const today = new Date();
-
     if (!institutionId) {
       throw new Error('Institusi belum dipilih untuk metrik Admin HR.');
     }
+
+    if (isDemoSession || !isSupabaseConfigured()) {
+      const branchEmps = getStoredEmployees().filter(
+        (e) => e.institution_id === institutionId
+      );
+      const incomplete = branchEmps.filter((e) => !e.nik || !e.phone).length;
+      const inactive = branchEmps.filter((e) => !e.active).length;
+      return createSuccessEnvelope(
+        {
+          totalEmployees: branchEmps.length,
+          incompleteDataCount: incomplete,
+          pendingDocumentVerifications: 0,
+          expiredDocumentsCount: 0,
+          expiringContracts1Month: 0,
+          expiringContracts2Months: 0,
+          expiringContracts3Months: 0,
+          pendingLeaveApprovals: 0,
+          resignedThisYear: inactive,
+        },
+        false
+      );
+    }
+
+    const partialErrors: Record<string, string> = {};
+    const lastUpdated = new Date().toISOString();
+    const today = new Date();
 
     // 1. Employees & Data Completeness
     let totalEmployees = 0;

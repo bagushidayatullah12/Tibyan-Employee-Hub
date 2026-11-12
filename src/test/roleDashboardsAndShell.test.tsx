@@ -1,17 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useAuthStore } from '../stores/useAuthStore';
 import { useUIStore } from '../stores/useUIStore';
 import {
   getPrimaryDashboard,
+  getDashboardsForRoles,
   getShellForRoles,
   isSuperAdmin,
 } from '../modules/auth/scopeResolver';
 import { DEMO_USERS, DEMO_INSTITUTIONS } from '../modules/auth/demoUsers';
 import type { RoleCode } from '../types/auth';
 import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
+import { AdminSidebar } from '../components/layout/AdminSidebar';
 
 import { AppShell } from '../components/layout/AppShell';
 
@@ -207,13 +209,10 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
       expect(getPrimaryDashboard(demo.roles, demo.profile)).not.toBe('pembina');
     });
 
-    it('resolves pimpinan_pesantren and kepala_cabang to AdminShell and leader dashboard', () => {
+    it('resolves pimpinan_pesantren to AdminShell and leader dashboard', () => {
       const pimpinan = getDemoUser('pimpinan_pesantren');
-      const cabang = getDemoUser('kepala_cabang');
       expect(getShellForRoles(pimpinan.roles)).toBe('admin');
       expect(getPrimaryDashboard(pimpinan.roles, pimpinan.profile)).toBe('leader');
-      expect(getShellForRoles(cabang.roles)).toBe('admin');
-      expect(getPrimaryDashboard(cabang.roles, cabang.profile)).toBe('leader');
     });
 
     it('resolves kepala_divisi to AdminShell and leader dashboard', () => {
@@ -250,7 +249,6 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
       expect(isSuperAdmin(getDemoUser('pembina_yayasan').roles)).toBe(false);
       expect(isSuperAdmin(getDemoUser('admin_hr').roles)).toBe(false);
       expect(isSuperAdmin(getDemoUser('admin_payroll').roles)).toBe(false);
-      expect(isSuperAdmin(getDemoUser('kepala_cabang').roles)).toBe(false);
       expect(isSuperAdmin(getDemoUser('kepala_divisi').roles)).toBe(false);
       expect(isSuperAdmin(getDemoUser('kepala_unit').roles)).toBe(false);
       expect(isSuperAdmin(getDemoUser('recruiter').roles)).toBe(false);
@@ -391,9 +389,98 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
       );
 
       // Must render EmployeeShell navigation, NOT AdminShell sidebar!
-      expect(screen.getByText('Ustadz Abdullah Halim, S.Ag.')).toBeInTheDocument();
+      expect(screen.getByText('SUHENDRI, S.Pd.I, M.Sos.')).toBeInTheDocument();
       expect(screen.queryByText('Pusat Laporan')).not.toBeInTheDocument();
       expect(screen.queryByText('Audit Trail')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('4. Multi-Role Active Lens Resolution and Dashboard Switching', () => {
+    it('resolves exact number and hierarchy order of dashboards via getDashboardsForRoles', () => {
+      const hrDemo = getDemoUser('admin_hr');
+      const pegDemo = getDemoUser('pegawai');
+      const payrollDemo = getDemoUser('admin_payroll');
+      const recruiterDemo = getDemoUser('recruiter');
+
+      // Single role -> 1 dashboard
+      expect(getDashboardsForRoles(hrDemo.roles)).toHaveLength(1);
+      expect(getDashboardsForRoles(hrDemo.roles)[0].roleCode).toBe('admin_hr');
+
+      // 2 roles (Admin HR + Pegawai) -> 2 dashboards ordered by hierarchy
+      const twoRoles = [...pegDemo.roles, ...hrDemo.roles];
+      const twoDashboards = getDashboardsForRoles(twoRoles);
+      expect(twoDashboards).toHaveLength(2);
+      expect(twoDashboards.map((d) => d.roleCode)).toEqual(['admin_hr', 'pegawai']);
+
+      // 4 roles -> 4 dashboards ordered by hierarchy
+      const fourRoles = [
+        ...pegDemo.roles,
+        ...recruiterDemo.roles,
+        ...payrollDemo.roles,
+        ...hrDemo.roles,
+      ];
+      const fourDashboards = getDashboardsForRoles(fourRoles);
+      expect(fourDashboards).toHaveLength(4);
+      expect(fourDashboards.map((d) => d.roleCode)).toEqual([
+        'admin_hr',
+        'admin_payroll',
+        'recruiter',
+        'pegawai',
+      ]);
+    });
+
+    it('renders single focused dashboard with active role lens banner and allows switching active role', async () => {
+      const hrDemo = getDemoUser('admin_hr');
+      const pegDemo = getDemoUser('pegawai');
+      const combinedRoles = [...hrDemo.roles, ...pegDemo.roles];
+
+      useAuthStore.getState().setMockSession(hrDemo.profile, combinedRoles, hrDemo.targetInstitution);
+
+      render(
+        <MemoryRouter>
+          <AdminDashboardPage />
+        </MemoryRouter>
+      );
+
+      // Active role lens banner indicates current active role
+      const banner = await screen.findByTestId('active-role-lens-banner');
+      expect(banner).toBeInTheDocument();
+      expect(banner).toHaveTextContent('Admin HR');
+
+      // Focused HR dashboard is active
+      expect(await screen.findByTestId('hr-dashboard')).toBeInTheDocument();
+
+      // Quick switch button to Pegawai
+      const quickPegBtn = screen.getByTestId('quick-role-switch-btn-pegawai');
+      expect(quickPegBtn).toBeInTheDocument();
+      fireEvent.click(quickPegBtn);
+
+      // Store switched to Pegawai
+      expect(useAuthStore.getState().activeRoleCode).toBe('pegawai');
+      expect(useAuthStore.getState().shellKind).toBe('employee');
+    });
+
+    it('renders clean single NavLink for Dashboard in AdminSidebar without submenu', async () => {
+      const hrDemo = getDemoUser('admin_hr');
+      const payrollDemo = getDemoUser('admin_payroll');
+      const fourRoles = [
+        ...hrDemo.roles,
+        ...payrollDemo.roles,
+      ];
+
+      useAuthStore.getState().setMockSession(hrDemo.profile, fourRoles, hrDemo.targetInstitution);
+      useUIStore.setState({ isSidebarOpen: true });
+
+      render(
+        <MemoryRouter>
+          <AdminSidebar />
+        </MemoryRouter>
+      );
+
+      // Sidebar has clean single Dashboard item (no count badge and no multi-dashboard submenu)
+      expect(screen.queryByTestId('sidebar-dashboard-count-badge')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('sidebar-multi-dashboard-menu')).not.toBeInTheDocument();
+      expect(screen.getByText('Dashboard')).toBeInTheDocument();
     });
   });
 });

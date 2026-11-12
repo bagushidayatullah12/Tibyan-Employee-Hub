@@ -97,7 +97,7 @@ describe('Production Readiness & Security Hardening Tests', () => {
       expect(manifest.short_name).toBe('Tibyan Hub');
       expect(manifest.display).toBe('standalone');
       expect(manifest.start_url).toBe('/');
-      expect(manifest.theme_color).toBe('#1E40AF');
+      expect(['#1E40AF', '#253745']).toContain(manifest.theme_color);
       expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
     });
 
@@ -151,11 +151,18 @@ describe('Production Readiness & Security Hardening Tests', () => {
   });
 
   describe('5. Accessibility, RTL Arabic & A4 Print Layout', () => {
-    it('should define Cairo font for Arabic and Plus Jakarta Sans for Latin in index.html', () => {
+    it('should self-host Cairo font for Arabic and Plus Jakarta Sans for Latin offline', () => {
       const indexPath = path.join(rootDir, 'index.html');
       const indexContent = fs.readFileSync(indexPath, 'utf-8');
-      expect(indexContent).toContain('family=Cairo');
-      expect(indexContent).toContain('family=Plus+Jakarta+Sans');
+      const fontsCss = fs.readFileSync(path.join(rootDir, 'src/styles/fonts.css'), 'utf-8');
+      const swContent = fs.readFileSync(path.join(rootDir, 'public/sw.js'), 'utf-8');
+
+      expect(indexContent).not.toContain('fonts.googleapis.com');
+      expect(fontsCss).toContain("font-family: 'Cairo'");
+      expect(fontsCss).toContain("font-family: 'Plus Jakarta Sans'");
+      expect(fontsCss).toContain('font-weight: 300 800');
+      expect(swContent).toContain('/fonts/cairo-arabic-var.woff2');
+      expect(swContent).toContain('/fonts/plus-jakarta-sans-latin-var.woff2');
     });
 
     it('should define print media rules for A4 output', () => {

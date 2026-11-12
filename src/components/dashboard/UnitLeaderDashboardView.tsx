@@ -83,16 +83,16 @@ export function UnitLeaderDashboardView() {
       <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
 
       {/* Scope Banner */}
-      <div className="neu-surface p-4 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-primary/10 text-primary">
+      <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 sm:p-5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] border border-[var(--nx-hairline)] flex items-center justify-center shrink-0">
             <Users className="w-5 h-5" />
           </div>
           <div>
-            <span className="text-[10px] uppercase font-bold text-primary">
+            <span className="text-[10px] uppercase font-semibold text-[var(--nx-brand)] tracking-wider">
               Kepala Unit Operasional
             </span>
-            <h2 className="text-sm font-bold text-appText dark:text-appText-dark">
+            <h2 className="text-sm sm:text-base font-bold text-[var(--nx-text)]">
               {metrics?.unitName || 'Unit Ponpes At Tibyan'} — {activeInstitution?.name || 'Cabang'}
             </h2>
           </div>
@@ -100,7 +100,7 @@ export function UnitLeaderDashboardView() {
 
         <button
           onClick={() => navigate('/leave')}
-          className="btn-primary text-xs px-3 py-1.5"
+          className="bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 active:scale-[0.98] transition-all text-xs px-4 py-2 rounded-full font-medium cursor-pointer shrink-0"
         >
           Approval Tingkat 1
         </button>
@@ -116,18 +116,18 @@ export function UnitLeaderDashboardView() {
           {/* Main KPI Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Unit Members */}
-            <div className="neu-card p-4 flex flex-col justify-between">
+            <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-appText-muted">Anggota Unit</span>
-                <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
+                <span className="text-xs font-medium text-[var(--nx-text-2)]">Anggota Unit</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center">
                   <Users className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-appText dark:text-appText-dark">
+                <div className="text-2xl font-semibold text-[var(--nx-text)] nx-tabular">
                   {metrics.unitMembersCount} Pegawai
                 </div>
-                <div className="text-[11px] text-appText-muted mt-0.5">
+                <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
                   Bawahan langsung di unit ini
                 </div>
               </div>
@@ -135,74 +135,78 @@ export function UnitLeaderDashboardView() {
 
             {/* Subordinate Approvals Pending */}
             <div
+              role="button"
+              tabIndex={0}
               onClick={() => navigate('/leave')}
-              className="neu-card p-4 flex flex-col justify-between cursor-pointer hover:border-amber-500/40 transition-all"
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/leave'); } }}
+              className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-field)]/50 p-4 flex flex-col justify-between transition-colors focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)] cursor-pointer"
+              aria-label="Approval Cuti Pending"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-amber-600">Approval Cuti Pending</span>
-                <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600">
+                <span className="text-xs font-medium text-[var(--nx-warning)]">Approval Cuti Pending</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-warning-bg)] text-[var(--nx-warning)] flex items-center justify-center">
                   <CalendarClock className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-amber-600">
+                <div className="text-2xl font-semibold text-[var(--nx-warning)] nx-tabular">
                   {metrics.pendingUnitApprovals}
                 </div>
-                <div className="text-[11px] text-appText-muted mt-0.5">Menunggu respon Anda</div>
+                <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">Menunggu respon Anda</div>
               </div>
             </div>
 
             {/* Hadir Hari Ini */}
-            <div className="neu-card p-4 flex flex-col justify-between">
+            <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-feedback-success">Hadir Hari Ini</span>
-                <div className="p-2.5 rounded-xl bg-feedback-success/10 text-feedback-success">
+                <span className="text-xs font-medium text-[var(--nx-success)]">Hadir Hari Ini</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-success-bg)] text-[var(--nx-success)] flex items-center justify-center">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-feedback-success">
+                <div className="text-2xl font-semibold text-[var(--nx-success)] nx-tabular">
                   {metrics.presentTodayCount} Orang
                 </div>
-                <div className="text-[11px] text-appText-muted mt-0.5">
-                  Tingkat Kehadiran: {metrics.attendanceRateToday}%
+                <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+                  Tingkat Kehadiran: <span className="nx-tabular font-medium">{metrics.attendanceRateToday}%</span>
                 </div>
               </div>
             </div>
 
             {/* On Leave Today */}
-            <div className="neu-card p-4 flex flex-col justify-between">
+            <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-appText-muted">Izin/Cuti Hari Ini</span>
-                <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600">
+                <span className="text-xs font-medium text-[var(--nx-text-2)]">Izin/Cuti Hari Ini</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-info-bg)] text-[var(--nx-info)] flex items-center justify-center">
                   <Clock className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-blue-600">
+                <div className="text-2xl font-semibold text-[var(--nx-info)] nx-tabular">
                   {metrics.onLeaveTodayCount} Orang
                 </div>
-                <div className="text-[11px] text-appText-muted mt-0.5">Sedang izin dinas / cuti</div>
+                <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">Sedang izin dinas / cuti</div>
               </div>
             </div>
           </div>
 
           {/* Quick Attendance Check */}
-          <div className="neu-surface p-5 space-y-3">
+          <div className="bg-[var(--nx-surface)] rounded-[20px] border border-[var(--nx-hairline)] p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-appText dark:text-appText-dark flex items-center gap-1.5">
-                <Fingerprint className="w-4 h-4 text-primary" />
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-text)] flex items-center gap-1.5">
+                <Fingerprint className="w-4 h-4 text-[var(--nx-brand)]" />
                 <span>Monitoring Presensi Harian Unit</span>
               </h3>
               <button
                 onClick={() => navigate('/attendance')}
-                className="text-xs text-primary font-semibold hover:underline flex items-center gap-1"
+                className="text-xs text-[var(--nx-brand)] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>Buka Jadwal & Presensi</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
               </button>
             </div>
-            <p className="text-xs text-appText-muted">
+            <p className="text-xs text-[var(--nx-text-2)]">
               Pastikan seluruh asatidz dan staf pada unit Anda telah melakukan check-in via mesin Solution P208 atau jadwal shift yang ditentukan.
             </p>
           </div>

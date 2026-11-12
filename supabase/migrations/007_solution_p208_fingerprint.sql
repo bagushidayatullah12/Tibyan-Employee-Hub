@@ -1,6 +1,17 @@
 -- Migration: 007_solution_p208_fingerprint.sql
 -- Description: Solution P208 Fingerprint Gateway, Device Config, Mappings, Raw Event Quarantine, and Attendance Normalization
 
+-- Security Definer Helper: Current User Single Primary Institution ID
+CREATE OR REPLACE FUNCTION public.current_user_institution_id()
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT institution_id FROM public.profiles WHERE auth_user_id = auth.uid() AND status = 'active' LIMIT 1;
+$$;
+
 -- 1. FINGERPRINT DEVICES TABLE
 CREATE TABLE IF NOT EXISTS public.fingerprint_devices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -83,6 +94,13 @@ CREATE INDEX IF NOT EXISTS idx_att_records_inst_date ON public.attendance_record
 CREATE INDEX IF NOT EXISTS idx_att_records_status ON public.attendance_records(status);
 
 -- 6. SEED DEVICES (One Solution P208 per Branch)
+-- Ensure foundational institutions exist for foreign key integrity
+INSERT INTO public.institutions (id, name, slug, branch_type, address, phone, email, active)
+VALUES
+    ('11111111-1111-1111-1111-111111111111', 'Ponpes At Tibyan Ikhwan', 'ikhwan', 'ikhwan', 'Jl. Pesantren No. 1, Kampus Ikhwan At Tibyan', '+62 812-1111-2222', 'ikhwan@tibyan.sch.id', true),
+    ('22222222-2222-2222-2222-222222222222', 'Ponpes At Tibyan Akhwat', 'akhwat', 'akhwat', 'Jl. Pesantren No. 2, Kampus Akhwat At Tibyan', '+62 812-3333-4444', 'akhwat@tibyan.sch.id', true)
+ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO public.fingerprint_devices (
     id,
     institution_id,

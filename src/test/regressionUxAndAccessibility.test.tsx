@@ -29,6 +29,7 @@ vi.mock('../lib/supabase', () => ({
     },
     from: vi.fn(),
   },
+  isSupabaseConfigured: vi.fn(() => true),
 }));
 
 // Mock metric envelope for modular dashboard views
@@ -374,8 +375,8 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
       cleanup();
     });
 
-    it('executes full smoke flow for Kepala Cabang (branch leader dashboard)', async () => {
-      const fixture = getFixture('kepala_cabang');
+    it('executes full smoke flow for Pimpinan Pesantren (branch leader dashboard)', async () => {
+      const fixture = getFixture('pimpinan_pesantren');
       useAuthStore.getState().setMockSession(fixture.profile, fixture.roles, fixture.targetInstitution);
 
       expect(useAuthStore.getState().primaryDashboard).toBe('leader');
@@ -493,7 +494,8 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
       );
       expect(screen.getByText(fixture.profile.full_name)).toBeInTheDocument();
       expect(screen.getByText('Beranda')).toBeInTheDocument();
-      expect(screen.getByText('Izin/Cuti')).toBeInTheDocument();
+      expect(screen.getByText('Cuti')).toBeInTheDocument();
+      expect(screen.getByText('Izin')).toBeInTheDocument();
       expect(screen.getByText('Paycheck')).toBeInTheDocument();
       expect(screen.getByText('Dokumen')).toBeInTheDocument();
       expect(screen.getByText('Profil')).toBeInTheDocument();
@@ -659,14 +661,14 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
 
   describe('6. Browser Refresh Session Recovery & Demo State Persistence', () => {
     it('persists session in sessionStorage and restores exact role & dashboard upon initializeAuth', async () => {
-      const kacab = getFixture('kepala_cabang');
-      useAuthStore.getState().setMockSession(kacab.profile, kacab.roles, kacab.targetInstitution);
+      const pimpinan = getFixture('pimpinan_pesantren');
+      useAuthStore.getState().setMockSession(pimpinan.profile, pimpinan.roles, pimpinan.targetInstitution);
 
       // Verify stored in sessionStorage
       const rawStored = sessionStorage.getItem('tibyan_demo_session');
       expect(rawStored).toBeTruthy();
       const parsed = JSON.parse(rawStored!);
-      expect(parsed.profile.id).toBe(kacab.profile.id);
+      expect(parsed.profile.id).toBe(pimpinan.profile.id);
 
       // Clear in-memory Zustand store to simulate a fresh page reload
       useAuthStore.setState({
@@ -684,7 +686,7 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
 
       // Assert state restored
       expect(useAuthStore.getState().isAuthenticated).toBe(true);
-      expect(useAuthStore.getState().profile?.id).toBe(kacab.profile.id);
+      expect(useAuthStore.getState().profile?.id).toBe(pimpinan.profile.id);
       expect(useAuthStore.getState().primaryDashboard).toBe('leader');
       expect(useAuthStore.getState().shellKind).toBe('admin');
     });

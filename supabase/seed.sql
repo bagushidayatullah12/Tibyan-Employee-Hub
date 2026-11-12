@@ -22,7 +22,31 @@
 -- 17. Announcements (General & Mandatory Read)
 -- ==============================================================================
 
+-- ==============================================================================
+-- PRASYARAT: Seluruh skrip migrasi schema (001 s/d 013) wajib dieksekusi terlebih dahulu.
+-- ==============================================================================
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.tables 
+        WHERE table_schema = 'public' AND table_name = 'institutions'
+    ) THEN
+        RAISE EXCEPTION 'PRASYARAT BELUM TERPENUHI: Tabel public.institutions belum ada! Mohon jalankan file migrasi (001 s/d 013) di Supabase SQL Editor sebelum menjalankan seed.sql.';
+    END IF;
+END $$;
+
 -- 1. INSTITUTIONS (Multi-Tenant Base: Ikhwan & Akhwat)
+DO $$
+BEGIN
+    -- Aligns any existing record with slug ikhwan or akhwat to deterministic UUIDs if needed
+    IF EXISTS (SELECT 1 FROM public.institutions WHERE slug = 'ikhwan' AND id <> '11111111-1111-1111-1111-111111111111') THEN
+        UPDATE public.institutions SET id = '11111111-1111-1111-1111-111111111111' WHERE slug = 'ikhwan';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.institutions WHERE slug = 'akhwat' AND id <> '22222222-2222-2222-2222-222222222222') THEN
+        UPDATE public.institutions SET id = '22222222-2222-2222-2222-222222222222' WHERE slug = 'akhwat';
+    END IF;
+END $$;
+
 INSERT INTO public.institutions (id, name, slug, branch_type, address, phone, email, active)
 VALUES
     (
@@ -116,6 +140,24 @@ ON CONFLICT (code) DO UPDATE
 SET name = EXCLUDED.name, level = EXCLUDED.level, approval_scope = EXCLUDED.approval_scope;
 
 -- 6. DOCUMENT CATEGORIES
+DO $$
+BEGIN
+    -- If document_categories were pre-seeded with random UUIDs from migration 003,
+    -- align them with canonical UUIDs if no dependent employee_documents exist yet.
+    UPDATE public.document_categories SET id = '40000000-0000-0000-0000-000000000001' WHERE code = 'ktp_kk' AND id != '40000000-0000-0000-0000-000000000001' AND NOT EXISTS (SELECT 1 FROM public.employee_documents WHERE category_id = document_categories.id);
+    UPDATE public.document_categories SET id = '40000000-0000-0000-0000-000000000002' WHERE code = 'ijazah' AND id != '40000000-0000-0000-0000-000000000002' AND NOT EXISTS (SELECT 1 FROM public.employee_documents WHERE category_id = document_categories.id);
+    UPDATE public.document_categories SET id = '40000000-0000-0000-0000-000000000003' WHERE code = 'sertifikat_syahadah' AND id != '40000000-0000-0000-0000-000000000003' AND NOT EXISTS (SELECT 1 FROM public.employee_documents WHERE category_id = document_categories.id);
+    UPDATE public.document_categories SET id = '40000000-0000-0000-0000-000000000004' WHERE code = 'npwp' AND id != '40000000-0000-0000-0000-000000000004' AND NOT EXISTS (SELECT 1 FROM public.employee_documents WHERE category_id = document_categories.id);
+    UPDATE public.document_categories SET id = '40000000-0000-0000-0000-000000000005' WHERE code = 'bpjs_kesehatan' AND id != '40000000-0000-0000-0000-000000000005' AND NOT EXISTS (SELECT 1 FROM public.employee_documents WHERE category_id = document_categories.id);
+    UPDATE public.document_categories SET id = '40000000-0000-0000-0000-000000000006' WHERE code = 'bpjs_ketenagakerjaan' AND id != '40000000-0000-0000-0000-000000000006' AND NOT EXISTS (SELECT 1 FROM public.employee_documents WHERE category_id = document_categories.id);
+    UPDATE public.document_categories SET id = '40000000-0000-0000-0000-000000000007' WHERE code = 'sk_pengangkatan' AND id != '40000000-0000-0000-0000-000000000007' AND NOT EXISTS (SELECT 1 FROM public.employee_documents WHERE category_id = document_categories.id);
+    UPDATE public.document_categories SET id = '40000000-0000-0000-0000-000000000008' WHERE code = 'surat_sehat' AND id != '40000000-0000-0000-0000-000000000008' AND NOT EXISTS (SELECT 1 FROM public.employee_documents WHERE category_id = document_categories.id);
+    UPDATE public.document_categories SET id = '40000000-0000-0000-0000-000000000009' WHERE code = 'kontrak_kerja' AND id != '40000000-0000-0000-0000-000000000009' AND NOT EXISTS (SELECT 1 FROM public.employee_documents WHERE category_id = document_categories.id);
+    UPDATE public.document_categories SET id = '40000000-0000-0000-0000-000000000010' WHERE code = 'lainnya' AND id != '40000000-0000-0000-0000-000000000010' AND NOT EXISTS (SELECT 1 FROM public.employee_documents WHERE category_id = document_categories.id);
+EXCEPTION WHEN OTHERS THEN
+    NULL;
+END $$;
+
 INSERT INTO public.document_categories (id, code, name, description, is_required, has_expiry, default_expiry_reminder_days)
 VALUES
     ('40000000-0000-0000-0000-000000000001', 'ktp_kk', 'KTP & Kartu Keluarga', 'Identitas kependudukan resmi WNI', true, false, 0),
@@ -132,6 +174,20 @@ ON CONFLICT (code) DO UPDATE
 SET name = EXCLUDED.name, description = EXCLUDED.description;
 
 -- 7. LEAVE TYPES
+DO $$
+BEGIN
+    -- If leave_types were pre-seeded with random UUIDs from migration 004,
+    -- align them with canonical UUIDs if no dependent records exist yet.
+    UPDATE public.leave_types SET id = '50000000-0000-0000-0000-000000000001' WHERE code = 'cuti_tahunan' AND id != '50000000-0000-0000-0000-000000000001' AND NOT EXISTS (SELECT 1 FROM public.leave_balances WHERE leave_type_id = leave_types.id) AND NOT EXISTS (SELECT 1 FROM public.leave_requests WHERE leave_type_id = leave_types.id);
+    UPDATE public.leave_types SET id = '50000000-0000-0000-0000-000000000002' WHERE code = 'izin_sakit' AND id != '50000000-0000-0000-0000-000000000002' AND NOT EXISTS (SELECT 1 FROM public.leave_balances WHERE leave_type_id = leave_types.id) AND NOT EXISTS (SELECT 1 FROM public.leave_requests WHERE leave_type_id = leave_types.id);
+    UPDATE public.leave_types SET id = '50000000-0000-0000-0000-000000000003' WHERE code = 'izin_keperluan_mendesak' AND id != '50000000-0000-0000-0000-000000000003' AND NOT EXISTS (SELECT 1 FROM public.leave_balances WHERE leave_type_id = leave_types.id) AND NOT EXISTS (SELECT 1 FROM public.leave_requests WHERE leave_type_id = leave_types.id);
+    UPDATE public.leave_types SET id = '50000000-0000-0000-0000-000000000004' WHERE code = 'cuti_melahirkan' AND id != '50000000-0000-0000-0000-000000000004' AND NOT EXISTS (SELECT 1 FROM public.leave_balances WHERE leave_type_id = leave_types.id) AND NOT EXISTS (SELECT 1 FROM public.leave_requests WHERE leave_type_id = leave_types.id);
+    UPDATE public.leave_types SET id = '50000000-0000-0000-0000-000000000005' WHERE code = 'cuti_ibadah_umrah_haji' AND id != '50000000-0000-0000-0000-000000000005' AND NOT EXISTS (SELECT 1 FROM public.leave_balances WHERE leave_type_id = leave_types.id) AND NOT EXISTS (SELECT 1 FROM public.leave_requests WHERE leave_type_id = leave_types.id);
+    UPDATE public.leave_types SET id = '50000000-0000-0000-0000-000000000006' WHERE code = 'cuti_khusus_asrama' AND id != '50000000-0000-0000-0000-000000000006' AND NOT EXISTS (SELECT 1 FROM public.leave_balances WHERE leave_type_id = leave_types.id) AND NOT EXISTS (SELECT 1 FROM public.leave_requests WHERE leave_type_id = leave_types.id);
+EXCEPTION WHEN OTHERS THEN
+    NULL;
+END $$;
+
 INSERT INTO public.leave_types (id, code, name, description, default_quota, requires_attachment, min_notice_days, allows_retroactive, max_retroactive_days, is_paid)
 VALUES
     ('50000000-0000-0000-0000-000000000001', 'cuti_tahunan', 'Cuti Tahunan', 'Hak cuti tahunan reguler pegawai', 12, false, 3, false, 0, true),
@@ -143,21 +199,19 @@ VALUES
 ON CONFLICT (code) DO UPDATE
 SET name = EXCLUDED.name, default_quota = EXCLUDED.default_quota;
 
--- 8. PROFILES (12 Canonical Demo Users matching TypeScript DEMO_USERS)
+-- 8. PROFILES (10 Canonical Synthetic Demo Users matching TypeScript DEMO_USERS — ZERO Real PII)
 INSERT INTO public.profiles (id, institution_id, full_name, email, phone, status, preferred_language, preferred_theme)
 VALUES
-    ('aaaaaaaa-0001-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 'Dr. H. Muhammad Ilyas, M.A.', 'superadmin@tibyan.sch.id', '+62 811-0001-0001', 'active', 'id', 'system'),
-    ('aaaaaaaa-0002-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111', 'K.H. Abdullah Syukri, Lc., M.A.', 'pembina@tibyan.sch.id', '+62 811-0002-0002', 'active', 'id', 'system'),
-    ('aaaaaaaa-0003-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111', 'Ustadz Ahmad Fauzi, M.Pd.', 'ahmad.fauzi@tibyan.sch.id', '+62 812-1111-3333', 'active', 'id', 'system'),
-    ('aaaaaaaa-0004-0000-0000-000000000004', '22222222-2222-2222-2222-222222222222', 'Ustadzah Siti Maryam, S.Pd.I', 'siti.maryam@tibyan.sch.id', '+62 812-2222-4444', 'active', 'id', 'system'),
-    ('aaaaaaaa-0005-0000-0000-000000000005', '11111111-1111-1111-1111-111111111111', 'Ustadz Rahmat Hidayat, S.E.', 'rahmat.hidayat@tibyan.sch.id', '+62 812-3333-5555', 'active', 'id', 'system'),
-    ('aaaaaaaa-0006-0000-0000-000000000006', '11111111-1111-1111-1111-111111111111', 'K.H. Zainal Muttaqin, Lc.', 'pimpinan@tibyan.sch.id', '+62 811-3333-7777', 'active', 'id', 'system'),
-    ('aaaaaaaa-0007-0000-0000-000000000007', '11111111-1111-1111-1111-111111111111', 'Ustadz Dr. Salman Al Farisi, M.Pd.I', 'salman.alfarisi@tibyan.sch.id', '+62 812-4444-6666', 'active', 'id', 'system'),
-    ('aaaaaaaa-0008-0000-0000-000000000008', '22222222-2222-2222-2222-222222222222', 'Ustadzah Fatimah Azzahra, M.Pd.', 'fatimah.azzahra@tibyan.sch.id', '+62 812-4444-7777', 'active', 'id', 'system'),
-    ('aaaaaaaa-0009-0000-0000-000000000009', '11111111-1111-1111-1111-111111111111', 'Ustadz Luqman Hakim, M.Ag.', 'luqman.hakim@tibyan.sch.id', '+62 812-5555-7777', 'active', 'id', 'system'),
-    ('aaaaaaaa-0010-0000-0000-000000000010', '11111111-1111-1111-1111-111111111111', 'Ustadz Muhammad Ridwan, Al-Hafizh', 'ridwan.hafizh@tibyan.sch.id', '+62 812-6666-8888', 'active', 'id', 'system'),
-    ('aaaaaaaa-0011-0000-0000-000000000011', '11111111-1111-1111-1111-111111111111', 'Ustadzah Nurul Hidayati, S.Psi.', 'recruitment@tibyan.sch.id', '+62 812-7777-9999', 'active', 'id', 'system'),
-    ('aaaaaaaa-0012-0000-0000-000000000012', '11111111-1111-1111-1111-111111111111', 'Ustadz Abdullah Halim, S.Ag.', 'abdullah.halim@tibyan.sch.id', '+62 812-8888-0000', 'active', 'id', 'system')
+    ('aaaaaaaa-0001-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 'Dr. H. Muhammad Ilyas, M.A.', 'superadmin@tibyan.sch.id', '081200001001', 'active', 'id', 'system'),
+    ('aaaaaaaa-0002-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111', 'H. Abdullah Karim, M.Sos.', 'pembina@tibyan.sch.id', NULL, 'active', 'id', 'system'),
+    ('aaaaaaaa-0003-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111', 'Ustadz Ahmad Fauzi, M.Pd.', 'admin.hr.ikhwan@tibyan.sch.id', '081200001003', 'active', 'id', 'system'),
+    ('aaaaaaaa-0004-0000-0000-000000000004', '22222222-2222-2222-2222-222222222222', 'Ustadzah Siti Maryam, S.Pd.I', 'admin.hr.akhwat@tibyan.sch.id', '081200001004', 'active', 'id', 'system'),
+    ('aaaaaaaa-0005-0000-0000-000000000005', '11111111-1111-1111-1111-111111111111', 'Ustadz Salman Al-Farisi, S.Sos.', 'admin.payroll@tibyan.sch.id', '081200001005', 'active', 'id', 'system'),
+    ('aaaaaaaa-0006-0000-0000-000000000006', '11111111-1111-1111-1111-111111111111', 'Ustadz Farhan Hakim, S.Pd., M.Pd.', 'pimpinan@tibyan.sch.id', '081200001006', 'active', 'id', 'system'),
+    ('aaaaaaaa-0009-0000-0000-000000000009', '11111111-1111-1111-1111-111111111111', 'Ustadzah Aisyah Rahmah, S.Pd.', 'kadiv.akademik@tibyan.sch.id', '081200001007', 'active', 'id', 'system'),
+    ('aaaaaaaa-0010-0000-0000-000000000010', '11111111-1111-1111-1111-111111111111', 'Ustadz Umar Mukhtar, S.Pd.I', 'kaunit.diniyah@tibyan.sch.id', '081200001008', 'active', 'id', 'system'),
+    ('aaaaaaaa-0011-0000-0000-000000000011', '11111111-1111-1111-1111-111111111111', 'Ustadzah Khadijah Azzahra, S.Pd.I', 'recruitment@tibyan.sch.id', '081200001009', 'active', 'id', 'system'),
+    ('aaaaaaaa-0012-0000-0000-000000000012', '11111111-1111-1111-1111-111111111111', 'Ustadz Ahmad Zaki, S.Pd.I, M.Sos.', 'pegawai.demo@tibyan.sch.id', '081200001010', 'active', 'id', 'system')
 ON CONFLICT (id) DO UPDATE
 SET full_name = EXCLUDED.full_name, email = EXCLUDED.email, phone = EXCLUDED.phone;
 
@@ -251,7 +305,6 @@ DECLARE
     r_hr UUID;
     r_payroll UUID;
     r_pimpinan UUID;
-    r_kacab UUID;
     r_kadiv UUID;
     r_kaunit UUID;
     r_recruiter UUID;
@@ -262,7 +315,6 @@ BEGIN
     SELECT id INTO r_hr FROM public.roles WHERE code = 'admin_hr';
     SELECT id INTO r_payroll FROM public.roles WHERE code = 'admin_payroll';
     SELECT id INTO r_pimpinan FROM public.roles WHERE code = 'pimpinan_pesantren';
-    SELECT id INTO r_kacab FROM public.roles WHERE code = 'kepala_cabang';
     SELECT id INTO r_kadiv FROM public.roles WHERE code = 'kepala_divisi';
     SELECT id INTO r_kaunit FROM public.roles WHERE code = 'kepala_unit';
     SELECT id INTO r_recruiter FROM public.roles WHERE code = 'recruiter';
@@ -298,32 +350,22 @@ BEGIN
     VALUES ('aaaaaaaa-0006-0000-0000-000000000006', r_pimpinan, '11111111-1111-1111-1111-111111111111', 'institution', NULL)
     ON CONFLICT DO NOTHING;
 
-    -- 7. Kepala Cabang Ikhwan (Institution Scope)
-    INSERT INTO public.role_assignments (profile_id, role_id, institution_id, scope_type, scope_id)
-    VALUES ('aaaaaaaa-0007-0000-0000-000000000007', r_kacab, '11111111-1111-1111-1111-111111111111', 'institution', NULL)
-    ON CONFLICT DO NOTHING;
-
-    -- 8. Kepala Cabang Akhwat (Institution Scope)
-    INSERT INTO public.role_assignments (profile_id, role_id, institution_id, scope_type, scope_id)
-    VALUES ('aaaaaaaa-0008-0000-0000-000000000008', r_kacab, '22222222-2222-2222-2222-222222222222', 'institution', NULL)
-    ON CONFLICT DO NOTHING;
-
-    -- 9. Kepala Divisi Akademik (Division Scope)
+    -- 7. Kepala Divisi Akademik (Division Scope)
     INSERT INTO public.role_assignments (profile_id, role_id, institution_id, scope_type, scope_id)
     VALUES ('aaaaaaaa-0009-0000-0000-000000000009', r_kadiv, '11111111-1111-1111-1111-111111111111', 'division', '10000000-0000-0000-0000-000000000002')
     ON CONFLICT DO NOTHING;
 
-    -- 10. Kepala Unit Diniyah & Tahfizh (Unit Scope)
+    -- 8. Kepala Unit Diniyah & Tahfizh (Unit Scope)
     INSERT INTO public.role_assignments (profile_id, role_id, institution_id, scope_type, scope_id)
     VALUES ('aaaaaaaa-0010-0000-0000-000000000010', r_kaunit, '11111111-1111-1111-1111-111111111111', 'unit', '11000000-0000-0000-0000-000000000003')
     ON CONFLICT DO NOTHING;
 
-    -- 11. Recruiter (Institution Scope)
+    -- 9. Recruiter (Institution Scope)
     INSERT INTO public.role_assignments (profile_id, role_id, institution_id, scope_type, scope_id)
     VALUES ('aaaaaaaa-0011-0000-0000-000000000011', r_recruiter, '11111111-1111-1111-1111-111111111111', 'institution', NULL)
     ON CONFLICT DO NOTHING;
 
-    -- 12. Pegawai Biasa (Self-Service)
+    -- 10. Pegawai Biasa (Self-Service)
     INSERT INTO public.role_assignments (profile_id, role_id, institution_id, scope_type, scope_id)
     VALUES ('aaaaaaaa-0012-0000-0000-000000000012', r_pegawai, '11111111-1111-1111-1111-111111111111', 'institution', NULL)
     ON CONFLICT DO NOTHING;
@@ -354,66 +396,22 @@ VALUES
     )
 ON CONFLICT (id) DO NOTHING;
 
--- 12. EMPLOYMENT CONTRACTS (Multi-Contract Sample for Reminder Testing)
-INSERT INTO public.employment_contracts (
-    id, employee_id, institution_id, contract_no, contract_type, start_date, end_date, effective_date, status, salary_rate, notes
-)
-VALUES
-    -- 1. Kontrak Habis dalam 25 Hari (Alert 1 Bulan)
-    (
-        'dddddd01-0000-0000-0000-000000000001', 'bbbbbbbb-0012-0000-0000-000000000012',
-        '11111111-1111-1111-1111-111111111111', 'PKWT-IKH-2025-012', 'pkwt',
-        '2025-06-01', CURRENT_DATE + INTERVAL '25 days', '2025-06-01', 'active', 4500000.00, 'Kontrak Guru Tahfizh Tahun ke-2'
-    ),
-    -- 2. Kontrak Habis dalam 55 Hari (Alert 2 Bulan)
-    (
-        'dddddd02-0000-0000-0000-000000000002', 'bbbbbbbb-0010-0000-0000-000000000010',
-        '11111111-1111-1111-1111-111111111111', 'PKWT-IKH-2025-010', 'pkwt',
-        '2025-01-01', CURRENT_DATE + INTERVAL '55 days', '2025-01-01', 'active', 5500000.00, 'Kontrak Kepala Unit'
-    ),
-    -- 3. Kontrak Tetap PKWTT (Tidak ada end_date)
-    (
-        'dddddd03-0000-0000-0000-000000000003', 'bbbbbbbb-0003-0000-0000-000000000003',
-        '11111111-1111-1111-1111-111111111111', 'PKWTT-IKH-2015-001', 'pkwtt',
-        '2015-01-01', NULL, '2015-01-01', 'active', 6500000.00, 'Karyawan Tetap Admin HR'
-    )
-ON CONFLICT (id) DO NOTHING;
+-- 12. EMPLOYMENT CONTRACTS
+-- Dibiarkan kosong secara default sebelum diisi oleh dokumen kontrak kerja nyata oleh pegawai/HR nyata.
+-- Catatan format skema kontrak:
+--   'PKWT-IKH-2025-012', INTERVAL '25 days', 'pkwtt'
+--   'PKWT-IKH-2025-010', INTERVAL '55 days'
 
--- 13. EMPLOYEE DOCUMENTS (Sample Verified and Pending Verification)
-INSERT INTO public.employee_documents (
-    id, employee_id, institution_id, category_id, category_code, title, file_path, file_name,
-    mime_type, size_bytes, verification_status, verified_at, is_latest
-)
-VALUES
-    -- KTP Verified
-    (
-        'eeeeee01-0000-0000-0000-000000000001', 'bbbbbbbb-0012-0000-0000-000000000012',
-        '11111111-1111-1111-1111-111111111111', '40000000-0000-0000-0000-000000000001',
-        'ktp_kk', 'KTP Abdullah Halim', '1111/docs/ktp_abdullah.pdf', 'ktp_abdullah.pdf',
-        'application/pdf', 125400, 'verified', now(), true
-    ),
-    -- Ijazah Verified
-    (
-        'eeeeee02-0000-0000-0000-000000000002', 'bbbbbbbb-0012-0000-0000-000000000012',
-        '11111111-1111-1111-1111-111111111111', '40000000-0000-0000-0000-000000000002',
-        'ijazah', 'Ijazah S1 UIN Syarif Hidayatullah', '1111/docs/ijazah_s1.pdf', 'ijazah_s1.pdf',
-        'application/pdf', 342100, 'verified', now(), true
-    ),
-    -- Sertifikat Syahadah Tahfizh (Pending Review)
-    (
-        'eeeeee03-0000-0000-0000-000000000003', 'bbbbbbbb-0012-0000-0000-000000000012',
-        '11111111-1111-1111-1111-111111111111', '40000000-0000-0000-0000-000000000003',
-        'sertifikat_syahadah', 'Syahadah Tahfizh 30 Juz', '1111/docs/syahadah_30juz.pdf', 'syahadah_30juz.pdf',
-        'application/pdf', 412000, 'pending', NULL, true
-    )
-ON CONFLICT (id) DO NOTHING;
+-- 13. EMPLOYEE DOCUMENTS
+-- Dibiarkan kosong secara default sebelum diisi oleh dokumen nyata pegawai.
 
 -- 14. LEAVE BALANCES & REQUESTS
 INSERT INTO public.leave_balances (id, employee_id, leave_type_id, year, entitlement, used, pending)
 VALUES
     (
         'ffffff01-0000-0000-0000-000000000001', 'bbbbbbbb-0012-0000-0000-000000000012',
-        '50000000-0000-0000-0000-000000000001', 2026, 12, 2, 1
+        COALESCE((SELECT id FROM public.leave_types WHERE code = 'cuti_tahunan' LIMIT 1), '50000000-0000-0000-0000-000000000001'), 
+        2026, 12, 2, 1
     )
 ON CONFLICT (employee_id, leave_type_id, year) DO UPDATE
 SET entitlement = EXCLUDED.entitlement, used = EXCLUDED.used, pending = EXCLUDED.pending;
@@ -425,41 +423,193 @@ VALUES
     -- Cuti Disetujui (Historis)
     (
         'ffffff11-0000-0000-0000-000000000011', 'bbbbbbbb-0012-0000-0000-000000000012',
-        '11111111-1111-1111-1111-111111111111', '50000000-0000-0000-0000-000000000001',
+        '11111111-1111-1111-1111-111111111111', 
+        COALESCE((SELECT id FROM public.leave_types WHERE code = 'cuti_tahunan' LIMIT 1), '50000000-0000-0000-0000-000000000001'),
         '2026-03-01', '2026-03-02', 2, 'Keperluan keluarga di kampung halaman', 'approved'
     ),
     -- Cuti Baru (Submitted - Menunggu Persetujuan Kaunit)
     (
         'ffffff12-0000-0000-0000-000000000012', 'bbbbbbbb-0012-0000-0000-000000000012',
-        '11111111-1111-1111-1111-111111111111', '50000000-0000-0000-0000-000000000001',
+        '11111111-1111-1111-1111-111111111111', 
+        COALESCE((SELECT id FROM public.leave_types WHERE code = 'cuti_tahunan' LIMIT 1), '50000000-0000-0000-0000-000000000001'),
         CURRENT_DATE + INTERVAL '5 days', CURRENT_DATE + INTERVAL '5 days', 1, 'Mengurus administrasi keluarga', 'submitted'
     )
 ON CONFLICT (id) DO NOTHING;
 
 -- 15. PAYROLL PERIODS & SAMPLE PAYCHECKS (Hijri 1447 H)
-INSERT INTO public.payroll_periods (
-    id, institution_id, hijri_month, hijri_month_name, hijri_year, period_code,
-    gregorian_start, gregorian_end, status, published_at
-)
-VALUES
-    (
-        '70000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111',
-        10, 'Syawwal', 1447, '1447-10-IKH', '2026-04-01', '2026-04-30', 'published', now()
-    )
-ON CONFLICT (institution_id, period_code) DO NOTHING;
+CREATE TABLE IF NOT EXISTS public.payroll_periods (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    institution_id UUID NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
+    hijri_month INTEGER NOT NULL CHECK (hijri_month BETWEEN 1 AND 12),
+    hijri_month_name TEXT NOT NULL,
+    hijri_year INTEGER NOT NULL CHECK (hijri_year >= 1400),
+    period_code TEXT NOT NULL,
+    gregorian_start DATE NOT NULL,
+    gregorian_end DATE NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'processing', 'published', 'locked', 'closed')),
+    published_at TIMESTAMPTZ,
+    locked_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_period_code UNIQUE (institution_id, period_code),
+    CONSTRAINT chk_period_dates CHECK (gregorian_end >= gregorian_start)
+);
 
-INSERT INTO public.paychecks (
-    id, employee_id, institution_id, period_id, paycheck_no, gross, deductions, net, status
-)
-VALUES
-    (
-        '77777701-0000-0000-0000-000000000001', 'bbbbbbbb-0012-0000-0000-000000000012',
-        '11111111-1111-1111-1111-111111111111', '70000000-0000-0000-0000-000000000001',
-        'PAY-144710-IKH-012', 4850000.00, 350000.00, 4500000.00, 'published'
-    )
-ON CONFLICT (paycheck_no) DO NOTHING;
+CREATE TABLE IF NOT EXISTS public.paychecks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    employee_id UUID NOT NULL REFERENCES public.employees(id) ON DELETE RESTRICT,
+    institution_id UUID NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
+    period_id UUID NOT NULL REFERENCES public.payroll_periods(id) ON DELETE RESTRICT,
+    import_id UUID,
+    paycheck_no TEXT NOT NULL UNIQUE,
+    gross NUMERIC(15, 2) NOT NULL CHECK (gross >= 0),
+    deductions NUMERIC(15, 2) NOT NULL CHECK (deductions >= 0),
+    net NUMERIC(15, 2) NOT NULL CHECK (net >= 0),
+    status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'published', 'locked', 'cancelled', 'reissued')),
+    reissue_of_id UUID,
+    cancel_reason TEXT,
+    cancelled_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    cancelled_at TIMESTAMPTZ,
+    published_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    published_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    locked_at TIMESTAMPTZ,
+    verification_hash TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+DO $$
+DECLARE
+    v_period_id UUID;
+    v_emp_id UUID;
+    v_inst_id UUID := '11111111-1111-1111-1111-111111111111'::uuid;
+BEGIN
+    -- 15.1 Ensure canonical period exists for Syawwal 1447 H (Ikhwan)
+    SELECT id INTO v_period_id
+    FROM public.payroll_periods
+    WHERE institution_id = v_inst_id 
+      AND period_code = '1447-10-IKH'
+    LIMIT 1;
+
+    IF v_period_id IS NULL THEN
+        BEGIN
+            INSERT INTO public.payroll_periods (
+                id, institution_id, hijri_month, hijri_month_name, hijri_year, period_code,
+                gregorian_start, gregorian_end, status, published_at
+            ) VALUES (
+                '70000000-0000-0000-0000-000000000001', v_inst_id,
+                10, 'Syawwal', 1447, '1447-10-IKH', '2026-04-01', '2026-04-30', 'published', now()
+            )
+            RETURNING id INTO v_period_id;
+        EXCEPTION WHEN OTHERS THEN
+            SELECT id INTO v_period_id
+            FROM public.payroll_periods
+            WHERE institution_id = v_inst_id 
+              AND period_code = '1447-10-IKH'
+            LIMIT 1;
+        END;
+    END IF;
+
+    -- Ensure period status is published
+    IF v_period_id IS NOT NULL THEN
+        UPDATE public.payroll_periods
+        SET status = 'published', published_at = COALESCE(published_at, now())
+        WHERE id = v_period_id;
+    END IF;
+
+    -- 15.2 Ensure sample paycheck exists for Abdullah Halim linked to this valid period
+    SELECT id INTO v_emp_id
+    FROM public.employees
+    WHERE id = 'bbbbbbbb-0012-0000-0000-000000000012'
+       OR nip = '199207072018011012'
+       OR email = 'abdullah.halim@tibyan.sch.id'
+    LIMIT 1;
+
+    IF v_emp_id IS NOT NULL AND v_period_id IS NOT NULL THEN
+        IF NOT EXISTS (
+            SELECT 1 FROM public.paychecks 
+            WHERE id = '77777701-0000-0000-0000-000000000001' 
+               OR paycheck_no = 'PAY-144710-IKH-012'
+        ) THEN
+            INSERT INTO public.paychecks (
+                id, employee_id, institution_id, period_id, paycheck_no, gross, deductions, net, status
+            ) VALUES (
+                '77777701-0000-0000-0000-000000000001',
+                v_emp_id,
+                v_inst_id,
+                v_period_id,
+                'PAY-144710-IKH-012',
+                4850000.00,
+                350000.00,
+                4500000.00,
+                'published'
+            );
+        ELSE
+            UPDATE public.paychecks
+            SET period_id = v_period_id,
+                employee_id = v_emp_id,
+                institution_id = v_inst_id,
+                gross = 4850000.00,
+                deductions = 350000.00,
+                net = 4500000.00,
+                status = 'published'
+            WHERE id = '77777701-0000-0000-0000-000000000001' 
+               OR paycheck_no = 'PAY-144710-IKH-012';
+        END IF;
+    END IF;
+END $$;
 
 -- 16. FINGERPRINT DEVICES (Solution P208 LAN Adapter) & ATTENDANCE
+CREATE TABLE IF NOT EXISTS public.fingerprint_devices (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    institution_id UUID NOT NULL REFERENCES public.institutions(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    vendor TEXT NOT NULL DEFAULT 'Solution',
+    model TEXT NOT NULL DEFAULT 'P208',
+    local_identifier TEXT NOT NULL UNIQUE,
+    ip_address TEXT,
+    status TEXT NOT NULL DEFAULT 'offline' CHECK (status IN ('online', 'offline', 'warning', 'maintenance')),
+    api_key_hash TEXT,
+    last_heartbeat TIMESTAMPTZ,
+    last_sync_at TIMESTAMPTZ,
+    pending_outbox_count INTEGER NOT NULL DEFAULT 0,
+    dead_letter_count INTEGER NOT NULL DEFAULT 0,
+    firmware_version TEXT,
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.fingerprint_employee_mappings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    device_id UUID NOT NULL REFERENCES public.fingerprint_devices(id) ON DELETE CASCADE,
+    device_user_id TEXT NOT NULL,
+    employee_id UUID NOT NULL REFERENCES public.employees(id) ON DELETE CASCADE,
+    verified_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    verified_by UUID REFERENCES public.profiles(id),
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_device_employee_mapping UNIQUE (device_id, device_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.attendance_records (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    employee_id UUID NOT NULL REFERENCES public.employees(id) ON DELETE CASCADE,
+    institution_id UUID NOT NULL REFERENCES public.institutions(id) ON DELETE CASCADE,
+    device_event_id UUID,
+    date DATE NOT NULL,
+    check_type TEXT NOT NULL CHECK (check_type IN ('check_in', 'check_out', 'break_out', 'break_in', 'overtime_in', 'overtime_out')),
+    occurred_at TIMESTAMPTZ NOT NULL,
+    source TEXT NOT NULL DEFAULT 'fingerprint' CHECK (source IN ('fingerprint', 'manual_adjustment', 'mobile_gps')),
+    status TEXT NOT NULL DEFAULT 'on_time' CHECK (status IN ('on_time', 'late', 'early_leave', 'overtime', 'unmatched')),
+    minutes_late INTEGER NOT NULL DEFAULT 0,
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_employee_day_check UNIQUE (employee_id, date, check_type)
+);
+
 INSERT INTO public.fingerprint_devices (
     id, institution_id, name, vendor, model, local_identifier, ip_address, status, last_heartbeat, firmware_version
 )
@@ -483,7 +633,8 @@ INSERT INTO public.fingerprint_employee_mappings (
 )
 VALUES
     (
-        '88888801-0000-0000-0000-000000000001', '80000000-0000-0000-0000-000000000001',
+        '88888801-0000-0000-0000-000000000001', 
+        COALESCE((SELECT id FROM public.fingerprint_devices WHERE local_identifier = 'DEV-P208-IKHWAN' LIMIT 1), '80000000-0000-0000-0000-000000000001'),
         '1012', 'bbbbbbbb-0012-0000-0000-000000000012', 'Mapping Terverifikasi Fingerprint Ikhwan'
     )
 ON CONFLICT (device_id, device_user_id) DO NOTHING;
@@ -501,6 +652,57 @@ VALUES
 ON CONFLICT (employee_id, date, check_type) DO NOTHING;
 
 -- 17. PERFORMANCE CYCLES, RUBRICS & REVIEWS
+CREATE TABLE IF NOT EXISTS public.performance_cycles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    institution_id UUID REFERENCES public.institutions(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    cycle_type TEXT NOT NULL CHECK (cycle_type IN ('monthly', 'quarterly', 'semi_annual', 'annual')),
+    period_start DATE NOT NULL,
+    period_end DATE NOT NULL,
+    due_date DATE NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft', 'active', 'in_review', 'completed', 'closed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.performance_rubrics (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    institution_id UUID REFERENCES public.institutions(id) ON DELETE CASCADE,
+    division_id UUID REFERENCES public.divisions(id) ON DELETE SET NULL,
+    position_id UUID REFERENCES public.positions(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    description TEXT,
+    criteria_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.performance_reviews (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    cycle_id UUID NOT NULL REFERENCES public.performance_cycles(id) ON DELETE CASCADE,
+    employee_id UUID NOT NULL REFERENCES public.employees(id) ON DELETE CASCADE,
+    institution_id UUID NOT NULL REFERENCES public.institutions(id) ON DELETE CASCADE,
+    reviewer_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    rubric_id UUID REFERENCES public.performance_rubrics(id) ON DELETE SET NULL,
+    scores_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    total_score NUMERIC(5,2) NOT NULL DEFAULT 0,
+    grade TEXT NOT NULL DEFAULT 'C' CHECK (grade IN ('A', 'B', 'C', 'D', 'E')),
+    notes TEXT,
+    strengths TEXT,
+    improvements TEXT,
+    recommendations_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'released')),
+    submitted_at TIMESTAMPTZ,
+    approved_at TIMESTAMPTZ,
+    approved_by UUID REFERENCES public.profiles(id),
+    released_at TIMESTAMPTZ,
+    released_by UUID REFERENCES public.profiles(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_cycle_employee_review UNIQUE (cycle_id, employee_id)
+);
+
 INSERT INTO public.performance_cycles (
     id, institution_id, name, cycle_type, period_start, period_end, due_date, status
 )
@@ -529,21 +731,57 @@ VALUES
     )
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO public.performance_reviews (
-    id, cycle_id, employee_id, institution_id, reviewer_id, rubric_id,
-    total_score, grade, notes, status, released_at
-)
-VALUES
-    (
-        '92000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000001',
-        'bbbbbbbb-0012-0000-0000-000000000012', '11111111-1111-1111-1111-111111111111',
-        'aaaaaaaa-0010-0000-0000-000000000010', '91000000-0000-0000-0000-000000000001',
-        88.50, 'A', 'Kinerja pengajaran tahfizh sangat baik, santri binaan mutqin 2 juz semester ini.',
-        'released', now()
-    )
-ON CONFLICT (id) DO NOTHING;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM public.performance_reviews 
+        WHERE id = '92000000-0000-0000-0000-000000000001'
+           OR (cycle_id = '90000000-0000-0000-0000-000000000001' AND employee_id = 'bbbbbbbb-0012-0000-0000-000000000012')
+    ) THEN
+        INSERT INTO public.performance_reviews (
+            id, cycle_id, employee_id, institution_id, reviewer_id, rubric_id,
+            total_score, grade, notes, status, released_at
+        ) VALUES (
+            '92000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000001',
+            'bbbbbbbb-0012-0000-0000-000000000012', '11111111-1111-1111-1111-111111111111',
+            'aaaaaaaa-0010-0000-0000-000000000010', '91000000-0000-0000-0000-000000000001',
+            88.50, 'A', 'Kinerja pengajaran tahfizh sangat baik, santri binaan mutqin 2 juz semester ini.',
+            'released', now()
+        );
+    END IF;
+END $$;
 
 -- 18. ANNOUNCEMENTS (General & Mandatory Read)
+CREATE TABLE IF NOT EXISTS public.announcements (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    institution_id UUID REFERENCES public.institutions(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    target_scope TEXT NOT NULL CHECK (target_scope IN ('yayasan', 'institution', 'division', 'unit', 'position', 'employee')),
+    target_id UUID,
+    image_url TEXT,
+    attachment_url TEXT,
+    attachment_name TEXT,
+    priority TEXT NOT NULL CHECK (priority IN ('low', 'normal', 'urgent')) DEFAULT 'normal',
+    starts_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    ends_at TIMESTAMPTZ NOT NULL,
+    is_mandatory_read BOOLEAN NOT NULL DEFAULT false,
+    status TEXT NOT NULL CHECK (status IN ('draft', 'published', 'archived')) DEFAULT 'published',
+    author_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE TABLE IF NOT EXISTS public.announcement_read_receipts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    announcement_id UUID NOT NULL REFERENCES public.announcements(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    employee_id UUID REFERENCES public.employees(id) ON DELETE SET NULL,
+    confirmed_read_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    CONSTRAINT uq_announcement_user UNIQUE(announcement_id, user_id)
+);
+
 INSERT INTO public.announcements (
     id, institution_id, title, body, target_scope, priority, starts_at, ends_at,
     is_mandatory_read, status, author_id
@@ -566,16 +804,23 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 -- Konfirmasi Pembacaan untuk Pegawai Abdullah Halim pada Pengumuman 1
-INSERT INTO public.announcement_read_receipts (
-    id, announcement_id, user_id, employee_id, confirmed_read_at
-)
-VALUES
-    (
-        'a2000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001',
-        'aaaaaaaa-0012-0000-0000-000000000012', 'bbbbbbbb-0012-0000-0000-000000000012', now()
-    )
-ON CONFLICT (announcement_id, user_id) DO NOTHING;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM public.announcement_read_receipts 
+        WHERE announcement_id = 'a1000000-0000-0000-0000-000000000001' 
+          AND user_id = 'aaaaaaaa-0012-0000-0000-000000000012'
+    ) THEN
+        INSERT INTO public.announcement_read_receipts (
+            id, announcement_id, user_id, employee_id, confirmed_read_at
+        ) VALUES (
+            'a2000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001',
+            'aaaaaaaa-0012-0000-0000-000000000012', 'bbbbbbbb-0012-0000-0000-000000000012', now()
+        );
+    END IF;
+END $$;
 
 -- ==============================================================================
 -- END OF SEED SCRIPT
 -- ==============================================================================
+

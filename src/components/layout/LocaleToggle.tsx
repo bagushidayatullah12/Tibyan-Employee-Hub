@@ -1,7 +1,13 @@
 import { Languages } from 'lucide-react';
 import { useUIStore } from '../../stores/useUIStore';
+import { cn } from '@/utils/cn';
 
-export function LocaleToggle() {
+interface LocaleToggleProps {
+  variant?: 'default' | 'on-hero';
+  className?: string;
+}
+
+export function LocaleToggle({ variant = 'default', className }: LocaleToggleProps = {}) {
   const { locale, setLocale } = useUIStore();
 
   const toggleLocale = () => {
@@ -11,12 +17,19 @@ export function LocaleToggle() {
 
   return (
     <button
+      type="button"
       onClick={toggleLocale}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface dark:bg-surface-dark border border-gray-200/80 dark:border-surface-darkElevated text-xs font-semibold text-appText dark:text-appText-dark hover:scale-105 active:scale-95 transition-all shadow-sm"
+      className={cn(
+        'inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-full text-xs font-medium transition-[transform,background-color] duration-[160ms] ease-[var(--nx-ease)] active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus)] cursor-pointer shrink-0',
+        variant === 'on-hero'
+          ? 'bg-[var(--nx-hero-glass)] hover:bg-[var(--nx-hero-glass-hover)] text-[var(--nx-hero-text)]'
+          : 'bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-[var(--nx-text)]',
+        className
+      )}
       aria-label="Toggle bahasa Indonesia / Arab"
       title="Ganti Bahasa (Indonesia / العربية)"
     >
-      <Languages className="w-3.5 h-3.5 text-primary" />
+      <Languages className="w-4 h-4 opacity-85" />
       <span>{locale === 'id' ? 'ID' : 'العربية'}</span>
     </button>
   );

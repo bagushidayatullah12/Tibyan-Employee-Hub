@@ -5,18 +5,30 @@ import {
   Clock,
   Search,
   Plus,
+  Pencil,
   RefreshCw,
   ShieldCheck,
   Ban,
 } from 'lucide-react';
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { contractService } from '../../modules/contracts/contractService';
+import { contractService, getStoredContracts } from '../../modules/contracts/contractService';
 import { employeeService } from '../../modules/employees/employeeService';
+import { getStoredEmployees } from '../../modules/employees/initialEmployees';
 import type { EmploymentContract } from '../../types/contract';
 import type { Employee } from '../../types/employee';
 import { formatContractStatus } from '../../utils/contractReminders';
 import { ContractFormModal } from '../../components/contracts/ContractFormModal';
+import { PageHeader } from '../../components/common';
+import { NativeSelect } from '../../components/ui/NativeSelect';
+import { showNativeAlert, showNativePrompt } from '../../stores/useNativeModalStore';
+import { useStaffMasterConfig } from '../../hooks/useStaffMasterConfig';
+
+function buildRealEmployeeContracts(branchFilter: string): EmploymentContract[] {
+  return getStoredContracts().filter(
+    (contract) => branchFilter === 'all' || contract.institution_id === branchFilter
+  );
+}
 
 export function AdminContractsPage() {
   const { locale } = useUIStore();
@@ -29,122 +41,18 @@ export function AdminContractsPage() {
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBranch, setSelectedBranch] = useState<string>('all');
+  const [selectedUnit, setSelectedUnit] = useState<string>('all');
+  const staffConfig = useStaffMasterConfig(
+    selectedBranch === '22222222-2222-2222-2222-222222222222' ? 'akhwat' : 'ikhwan',
+    isAr ? 'ar' : 'id'
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-
-  const fallbackContracts: EmploymentContract[] = [
-    {
-      id: 'cont-01',
-      employee_id: 'emp-01',
-      institution_id: '11111111-1111-1111-1111-111111111111',
-      contract_no: 'PKWT/TB-IKH/2026/001',
-      contract_type: 'pkwt',
-      start_date: '2026-01-01',
-      end_date: '2026-11-20', // ~29 days left -> 1 month urgent!
-      effective_date: '2026-01-01',
-      status: 'active',
-      salary_rate: 4500000,
-      reminder_sent_3mo: true,
-      reminder_sent_2mo: true,
-      reminder_sent_1mo: false,
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
-      employee: {
-        id: 'emp-01',
-        full_name: 'Ustadz Ahmad Fauzi, M.Pd.',
-        employee_code: 'ATB-IKH-001',
-      },
-      approver: {
-        id: 'pembina-01',
-        full_name: 'KH. Abdullah Syukri (Mudir Utama)',
-      },
-      expiry_urgency: 'urgent_1mo',
-      days_remaining: 29,
-    },
-    {
-      id: 'cont-02',
-      employee_id: 'emp-02',
-      institution_id: '11111111-1111-1111-1111-111111111111',
-      contract_no: 'PKWT/TB-IKH/2026/002',
-      contract_type: 'pkwt',
-      start_date: '2026-01-01',
-      end_date: '2026-12-15', // ~54 days left -> 2 month warning!
-      effective_date: '2026-01-01',
-      status: 'active',
-      salary_rate: 4200000,
-      reminder_sent_3mo: true,
-      reminder_sent_2mo: false,
-      reminder_sent_1mo: false,
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
-      employee: {
-        id: 'emp-02',
-        full_name: 'Ustadz Muhammad Ziyad, Lc.',
-        employee_code: 'ATB-IKH-002',
-      },
-      approver: {
-        id: 'pembina-01',
-        full_name: 'KH. Abdullah Syukri (Mudir Utama)',
-      },
-      expiry_urgency: 'warning_2mo',
-      days_remaining: 54,
-    },
-    {
-      id: 'cont-03',
-      employee_id: 'emp-03',
-      institution_id: '22222222-2222-2222-2222-222222222222',
-      contract_no: 'PKWT/TB-AKH/2026/012',
-      contract_type: 'pkwt',
-      start_date: '2026-02-01',
-      end_date: '2027-01-15', // ~85 days left -> 3 month warning!
-      effective_date: '2026-02-01',
-      status: 'active',
-      salary_rate: 3800000,
-      reminder_sent_3mo: false,
-      reminder_sent_2mo: false,
-      reminder_sent_1mo: false,
-      created_at: '2026-02-01T00:00:00Z',
-      updated_at: '2026-02-01T00:00:00Z',
-      employee: {
-        id: 'emp-03',
-        full_name: 'Ustadzah Fatimah Az-Zahra',
-        employee_code: 'ATB-AKH-001',
-      },
-      expiry_urgency: 'warning_3mo',
-      days_remaining: 85,
-    },
-    {
-      id: 'cont-04',
-      employee_id: 'emp-04',
-      institution_id: '11111111-1111-1111-1111-111111111111',
-      contract_no: 'PKWTT/TB-IKH/2024/001',
-      contract_type: 'pkwtt',
-      start_date: '2024-07-01',
-      end_date: null, // Tetap
-      effective_date: '2024-07-01',
-      status: 'active',
-      salary_rate: 5500000,
-      reminder_sent_3mo: false,
-      reminder_sent_2mo: false,
-      reminder_sent_1mo: false,
-      created_at: '2024-07-01T00:00:00Z',
-      updated_at: '2024-07-01T00:00:00Z',
-      employee: {
-        id: 'emp-04',
-        full_name: 'Ustadz H. Ridwan Kamil, Lc., M.A.',
-        employee_code: 'ATB-IKH-003',
-      },
-      approver: {
-        id: 'pembina-01',
-        full_name: 'KH. Abdullah Syukri (Mudir Utama)',
-      },
-      expiry_urgency: 'safe',
-      days_remaining: null,
-    },
-  ];
+  const [editingContract, setEditingContract] = useState<EmploymentContract | null>(null);
 
   const loadData = async () => {
     setIsLoading(true);
+    const realContracts = buildRealEmployeeContracts(selectedBranch);
     try {
       const [contractsData, employeesData] = await Promise.allSettled([
         contractService.getContracts({
@@ -155,17 +63,23 @@ export function AdminContractsPage() {
         }),
       ]);
 
-      if (contractsData.status === 'fulfilled' && contractsData.value.length > 0) {
+      if (contractsData.status === 'fulfilled') {
         setContracts(contractsData.value);
       } else {
-        setContracts(fallbackContracts);
+        setContracts(realContracts);
       }
 
       if (employeesData.status === 'fulfilled' && employeesData.value.length > 0) {
         setEmployees(employeesData.value);
+      } else {
+        setEmployees(
+          getStoredEmployees().filter(
+            (e) => selectedBranch === 'all' || e.institution_id === selectedBranch
+          )
+        );
       }
     } catch {
-      setContracts(fallbackContracts);
+      setContracts(realContracts);
     } finally {
       setIsLoading(false);
     }
@@ -181,18 +95,28 @@ export function AdminContractsPage() {
       await contractService.approveContract(contractId, profile.id);
       loadData();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Gagal menyetujui kontrak.');
+      showNativeAlert(err instanceof Error ? err.message : 'Gagal menyetujui kontrak.', {
+        type: 'danger',
+        title: 'Kesalahan',
+      });
     }
   };
 
   const handleTerminateContract = async (contractId: string) => {
-    const reason = prompt('Masukkan alasan penghentian kontrak kerja ini:');
+    const reason = await showNativePrompt('Masukkan alasan penghentian kontrak kerja ini:', {
+      title: 'Penghentian Kontrak',
+      promptPlaceholder: 'Tuliskan alasan penghentian...',
+      confirmText: 'Hentikan Kontrak',
+    });
     if (!reason) return;
     try {
       await contractService.terminateContract(contractId, reason);
       loadData();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Gagal menghentikan kontrak.');
+      showNativeAlert(err instanceof Error ? err.message : 'Gagal menghentikan kontrak.', {
+        type: 'danger',
+        title: 'Kesalahan',
+      });
     }
   };
 
@@ -204,7 +128,12 @@ export function AdminContractsPage() {
       c.contract_no.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.employee?.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.employee?.employee_code.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchStatus && matchSearch;
+    const matchedEmp = employees.find((e) => e.id === c.employee_id);
+    const matchUnit =
+      selectedUnit === 'all' ||
+      matchedEmp?.primary_assignment?.unit?.id === selectedUnit ||
+      (matchedEmp?.primary_assignment?.unit?.name || '').toLowerCase().includes(selectedUnit.toLowerCase());
+    return matchStatus && matchSearch && matchUnit;
   });
 
   // Calculate reminder counts
@@ -213,98 +142,101 @@ export function AdminContractsPage() {
   const warning3mo = contracts.filter((c) => c.expiry_urgency === 'warning_3mo');
 
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl md:text-2xl font-bold text-appText dark:text-appText-dark">
-            {isAr ? 'إدارة عقود العمل' : 'Manajemen Kontrak Kerja'}
-          </h1>
-          <p className="text-xs text-appText-muted dark:text-appText-darkMuted">
-            {isAr
-              ? 'تتبع صلاحية العقود، التجديد، والتنبيهات المسبقة (3 و 2 وشهر واحد)'
-              : 'Pelacak masa berlaku kontrak pegawai, persetujuan legalitas, dan reminder otomatis 3, 2, 1 bulan'}
-          </p>
-        </div>
+      <PageHeader
+        title={isAr ? 'إدارة عقود العمل' : 'Manajemen Kontrak Kerja'}
+        description={
+          isAr
+            ? 'تتبع صلاحية العقود، التجديد، والتنبيهات المسبقة (3 و 2 وشهر واحد)'
+            : 'Pelacak masa berlaku kontrak pegawai, persetujuan legalitas, dan reminder otomatis 3, 2, 1 bulan'
+        }
+        actions={
+          <div className="flex items-center gap-2">
+            <NativeSelect
+              value={selectedBranch}
+              onChange={(e) => setSelectedBranch(e.target.value)}
+              size="sm"
+              className="w-36 sm:w-40"
+              aria-label="Filter Cabang"
+            >
+              <option value="all">Semua Cabang</option>
+              <option value="11111111-1111-1111-1111-111111111111">Cabang Ikhwan</option>
+              <option value="22222222-2222-2222-2222-222222222222">Cabang Akhwat</option>
+            </NativeSelect>
 
-        <div className="flex items-center gap-2">
-          <select
-            value={selectedBranch}
-            onChange={(e) => setSelectedBranch(e.target.value)}
-            className="px-3 py-2 text-xs rounded-xl bg-surface dark:bg-surface-dark border border-gray-200 dark:border-surface-darkElevated text-appText dark:text-appText-dark focus:outline-none focus:ring-2 focus:ring-primary"
-          >
-            <option value="all">Semua Cabang</option>
-            <option value="11111111-1111-1111-1111-111111111111">Cabang Ikhwan</option>
-            <option value="22222222-2222-2222-2222-222222222222">Cabang Akhwat</option>
-          </select>
+            <button
+              onClick={() => loadData()}
+              className="h-9 w-9 inline-flex items-center justify-center rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
+              title="Muat Ulang"
+              aria-label="Muat Ulang"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
 
-          <button
-            onClick={() => loadData()}
-            className="p-2 rounded-xl bg-surface dark:bg-surface-dark border border-gray-200 dark:border-surface-darkElevated text-appText-muted hover:text-primary transition-colors"
-            title="Muat Ulang"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="btn-primary text-xs flex items-center gap-1.5 shadow-md shadow-primary/20"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isAr ? 'عقد جديد' : 'Kontrak Baru'}</span>
-          </button>
-        </div>
-      </div>
+            <button
+              onClick={() => {
+                setEditingContract(null);
+                setIsCreateModalOpen(true);
+              }}
+              className="rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 h-9 px-4 py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-opacity cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>{isAr ? 'عقد جديد' : 'Kontrak Baru'}</span>
+            </button>
+          </div>
+        }
+      />
 
       {/* 3, 2, 1 Month Reminder Alert Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
         {/* 1 Month Critical Reminder */}
-        <div className="p-4 rounded-2xl bg-feedback-danger/10 border border-feedback-danger/30 space-y-2">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-feedback-danger uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-[var(--nx-text-2)] uppercase tracking-wider">
               {isAr ? 'تنبيه شهر واحد' : 'Pengingat 1 Bulan (Kritis)'}
             </span>
-            <span className="w-2.5 h-2.5 rounded-full bg-feedback-danger animate-ping" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--nx-danger)] shrink-0" />
           </div>
           <div className="flex items-baseline justify-between">
-            <h3 className="text-2xl font-black text-feedback-danger">{urgent1mo.length}</h3>
-            <span className="text-xs text-feedback-danger font-semibold">Pegawai</span>
+            <h3 className="text-2xl font-bold text-[var(--nx-danger)] nx-tabular">{urgent1mo.length}</h3>
+            <span className="text-xs text-[var(--nx-text-3)] font-medium">Pegawai</span>
           </div>
-          <p className="text-[11px] text-feedback-danger/80">
-            Jatuh tempo dalam $\le$ 30 hari. Perlu evaluasi perpanjangan atau penyelesaian hak.
+          <p className="text-[11px] text-[var(--nx-text-2)]">
+            Jatuh tempo dalam ≤ 30 hari. Perlu evaluasi perpanjangan atau penyelesaian hak.
           </p>
         </div>
 
         {/* 2 Month Warning */}
-        <div className="p-4 rounded-2xl bg-feedback-warning/10 border border-feedback-warning/30 space-y-2">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-feedback-warning uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-[var(--nx-text-2)] uppercase tracking-wider">
               {isAr ? 'تنبيه شهرين' : 'Pengingat 2 Bulan'}
             </span>
-            <Clock className="w-4 h-4 text-feedback-warning" />
+            <Clock className="w-4 h-4 text-[var(--nx-warning)]" />
           </div>
           <div className="flex items-baseline justify-between">
-            <h3 className="text-2xl font-black text-feedback-warning">{warning2mo.length}</h3>
-            <span className="text-xs text-feedback-warning font-semibold">Pegawai</span>
+            <h3 className="text-2xl font-bold text-[var(--nx-warning)] nx-tabular">{warning2mo.length}</h3>
+            <span className="text-xs text-[var(--nx-text-3)] font-medium">Pegawai</span>
           </div>
-          <p className="text-[11px] text-feedback-warning/80">
+          <p className="text-[11px] text-[var(--nx-text-2)]">
             Jatuh tempo dalam 31-60 hari. Siapkan rekapitulasi penilaian kinerja.
           </p>
         </div>
 
         {/* 3 Month Early Alert */}
-        <div className="p-4 rounded-2xl bg-feedback-info/10 border border-feedback-info/30 space-y-2">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-feedback-info uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-[var(--nx-text-2)] uppercase tracking-wider">
               {isAr ? 'تنبيه 3 أشهر' : 'Pengingat 3 Bulan'}
             </span>
-            <AlertTriangle className="w-4 h-4 text-feedback-info" />
+            <AlertTriangle className="w-4 h-4 text-[var(--nx-info)]" />
           </div>
           <div className="flex items-baseline justify-between">
-            <h3 className="text-2xl font-black text-feedback-info">{warning3mo.length}</h3>
-            <span className="text-xs text-feedback-info font-semibold">Pegawai</span>
+            <h3 className="text-2xl font-bold text-[var(--nx-info)] nx-tabular">{warning3mo.length}</h3>
+            <span className="text-xs text-[var(--nx-text-3)] font-medium">Pegawai</span>
           </div>
-          <p className="text-[11px] text-feedback-info/80">
+          <p className="text-[11px] text-[var(--nx-text-2)]">
             Jatuh tempo dalam 61-90 hari. Koordinasikan kebutuhan formasi unit.
           </p>
         </div>
@@ -313,7 +245,7 @@ export function AdminContractsPage() {
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-appText-muted" />
+          <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -322,61 +254,79 @@ export function AdminContractsPage() {
               startTransition(() => setSearchQuery(val));
             }}
             placeholder="Cari nomor kontrak, nama pegawai, atau NIP..."
-            className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-surface dark:bg-surface-dark border border-gray-200 dark:border-surface-darkElevated text-appText dark:text-appText-dark focus:outline-none focus:ring-2 focus:ring-primary shadow-sm"
+            className="w-full ps-9 pe-3 py-2 text-xs rounded-full neuo-search-input"
           />
         </div>
 
-        <select
+        <NativeSelect
+          value={selectedUnit}
+          onChange={(e) => setSelectedUnit(e.target.value)}
+          size="sm"
+          className="w-40 sm:w-48"
+        >
+          <option value="all">Semua Unit Kerja</option>
+          {staffConfig.unitOptions.map((u) => (
+            <option key={u.value} value={u.label}>
+              {u.label}
+            </option>
+          ))}
+        </NativeSelect>
+
+        <NativeSelect
           value={selectedStatus}
           onChange={(e) => setSelectedStatus(e.target.value)}
-          className="px-3 py-2 text-xs rounded-xl bg-surface dark:bg-surface-dark border border-gray-200 dark:border-surface-darkElevated text-appText dark:text-appText-dark focus:outline-none focus:ring-2 focus:ring-primary"
+          size="sm"
+          className="w-36 sm:w-40"
         >
           <option value="all">Semua Status</option>
           <option value="active">Aktif</option>
           <option value="draft">Draft</option>
           <option value="renewed">Diperpanjang</option>
           <option value="terminated">Dihentikan</option>
-        </select>
+        </NativeSelect>
       </div>
 
       {/* Contracts Table */}
       {isLoading ? (
         <div className="py-16 text-center space-y-2">
-          <span className="w-7 h-7 border-2 border-primary border-t-transparent rounded-full animate-spin inline-block" />
-          <p className="text-xs text-appText-muted dark:text-appText-darkMuted">Memuat data kontrak...</p>
+          <span className="w-7 h-7 border-2 border-[var(--nx-brand)] border-t-transparent rounded-full animate-spin inline-block" />
+          <p className="text-xs text-[var(--nx-text-2)]">Memuat data kontrak...</p>
         </div>
       ) : filteredContracts.length === 0 ? (
-        <div className="neu-card p-12 text-center space-y-3">
-          <Briefcase className="w-12 h-12 text-appText-muted mx-auto stroke-1" />
-          <h3 className="text-sm font-bold text-appText dark:text-appText-dark">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-12 text-center space-y-3">
+          <Briefcase className="w-12 h-12 text-[var(--nx-text-3)] mx-auto stroke-1" />
+          <h3 className="text-sm font-bold text-[var(--nx-text)]">
             Tidak Ada Kontrak Kerja Ditemukan
           </h3>
-          <p className="text-xs text-appText-muted dark:text-appText-darkMuted max-w-sm mx-auto">
+          <p className="text-xs text-[var(--nx-text-2)] max-w-sm mx-auto">
             Belum ada data kontrak yang cocok dengan filter atau kata kunci pencarian.
           </p>
           <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="btn-primary text-xs inline-flex items-center gap-1.5 mt-2"
+            onClick={() => {
+              setEditingContract(null);
+              setIsCreateModalOpen(true);
+            }}
+            className="rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 mt-2 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Terbitkan Kontrak Baru</span>
           </button>
         </div>
       ) : (
-        <div className="neu-card overflow-hidden">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-gray-50/80 dark:bg-surface-darkElevated/60 text-appText-muted dark:text-appText-darkMuted uppercase tracking-wider text-[10px] border-b border-gray-200 dark:border-surface-darkElevated">
+            <table className="w-full text-start text-xs min-w-[760px]">
+              <thead className="bg-[var(--nx-field)] text-[var(--nx-text-2)] uppercase tracking-wider text-[10px] border-b border-[var(--nx-hairline)] whitespace-nowrap">
                 <tr>
-                  <th className="px-4 py-3">No. Kontrak & Tipe</th>
-                  <th className="px-4 py-3">Pegawai</th>
-                  <th className="px-4 py-3">Masa Berlaku</th>
-                  <th className="px-4 py-3">Status & Pengingat</th>
-                  <th className="px-4 py-3">Persetujuan</th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
+                  <th className="px-4 py-3 min-w-[150px]">No. Kontrak & Tipe</th>
+                  <th className="px-4 py-3 min-w-[170px]">Pegawai</th>
+                  <th className="px-4 py-3 min-w-[150px]">Masa Berlaku</th>
+                  <th className="px-4 py-3 min-w-[150px]">Status & Pengingat</th>
+                  <th className="px-4 py-3 min-w-[110px]">Persetujuan</th>
+                  <th className="px-4 py-3 text-end min-w-[120px]">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-surface-darkElevated">
+              <tbody className="divide-y divide-[var(--nx-hairline)]">
                 {filteredContracts.map((contract) => {
                   const statusInfo = formatContractStatus(
                     contract.status,
@@ -386,29 +336,29 @@ export function AdminContractsPage() {
                   return (
                     <tr
                       key={contract.id}
-                      className="hover:bg-gray-50/50 dark:hover:bg-surface-darkElevated/20 transition-colors"
+                      className="hover:bg-[var(--nx-field)] transition-colors"
                     >
                       <td className="px-4 py-3">
-                        <div className="font-bold text-appText dark:text-appText-dark flex items-center gap-1.5">
-                          <Briefcase className="w-3.5 h-3.5 text-primary" />
-                          <span>{contract.contract_no}</span>
+                        <div className="font-bold text-[var(--nx-text)] flex items-center gap-1.5">
+                          <Briefcase className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />
+                          <span className="nx-tabular">{contract.contract_no}</span>
                         </div>
-                        <span className="text-[10px] font-semibold text-primary uppercase">
+                        <span className="text-[10px] font-semibold text-[var(--nx-brand)] uppercase">
                           {contract.contract_type.toUpperCase()}
                         </span>
                       </td>
 
                       <td className="px-4 py-3">
-                        <div className="font-bold text-appText dark:text-appText-dark">
+                        <div className="font-bold text-[var(--nx-text)]">
                           {contract.employee?.full_name || 'Pegawai Terkait'}
                         </div>
-                        <div className="text-[10px] text-appText-muted dark:text-appText-darkMuted">
+                        <div className="text-[10px] text-[var(--nx-text-2)] nx-tabular font-medium">
                           {contract.employee?.employee_code || '-'}
                         </div>
                       </td>
 
                       <td className="px-4 py-3">
-                        <div className="text-appText dark:text-appText-dark font-medium">
+                        <div className="text-[var(--nx-text)] font-medium nx-tabular">
                           {new Date(contract.start_date).toLocaleDateString('id-ID')} s.d.{' '}
                           {contract.end_date
                             ? new Date(contract.end_date).toLocaleDateString('id-ID')
@@ -416,12 +366,12 @@ export function AdminContractsPage() {
                         </div>
                         {contract.days_remaining !== null && contract.days_remaining !== undefined && (
                           <span
-                            className={`text-[10px] font-bold ${
+                            className={`text-[10px] font-bold nx-tabular ${
                               contract.days_remaining <= 30
-                                ? 'text-feedback-danger'
+                                ? 'text-[var(--nx-danger)]'
                                 : contract.days_remaining <= 60
-                                ? 'text-feedback-warning'
-                                : 'text-feedback-info'
+                                ? 'text-[var(--nx-warning)]'
+                                : 'text-[var(--nx-info)]'
                             }`}
                           >
                             {contract.days_remaining < 0
@@ -433,7 +383,7 @@ export function AdminContractsPage() {
 
                       <td className="px-4 py-3">
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${statusInfo.badgeClass}`}
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${statusInfo.badgeClass}`}
                         >
                           {statusInfo.labelId}
                         </span>
@@ -441,23 +391,37 @@ export function AdminContractsPage() {
 
                       <td className="px-4 py-3">
                         {contract.approver ? (
-                          <div className="text-[11px] text-appText dark:text-appText-dark flex items-center gap-1">
-                            <ShieldCheck className="w-3.5 h-3.5 text-feedback-success" />
+                          <div className="text-[11px] text-[var(--nx-text)] flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-[var(--nx-success)] shrink-0" />
                             <span className="truncate max-w-[140px]">{contract.approver.full_name}</span>
                           </div>
                         ) : (
-                          <span className="text-[10px] text-appText-muted italic">
+                          <span className="text-[10px] text-[var(--nx-text-3)] italic">
                             Belum Disetujui
                           </span>
                         )}
                       </td>
 
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-end whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => {
+                              setEditingContract(contract);
+                              setIsCreateModalOpen(true);
+                            }}
+                            data-testid={`edit-contract-btn-${contract.id}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
+                            title={isAr ? 'تعديل العقد' : 'Edit Kontrak Kerja'}
+                            aria-label={isAr ? 'تعديل العقد' : 'Edit Kontrak Kerja'}
+                          >
+                            <Pencil className="w-3 h-3 shrink-0" />
+                            <span>{isAr ? 'تعديل' : 'Edit'}</span>
+                          </button>
+
                           {contract.status === 'draft' && (
                             <button
                               onClick={() => handleApproveContract(contract.id)}
-                              className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-feedback-success text-white hover:bg-feedback-success/90 transition-colors shadow-sm"
+                              className="px-3 py-1 rounded-full text-[10px] font-semibold bg-[var(--nx-success)] text-white hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
                             >
                               Setujui
                             </button>
@@ -466,8 +430,9 @@ export function AdminContractsPage() {
                           {contract.status === 'active' && (
                             <button
                               onClick={() => handleTerminateContract(contract.id)}
-                              className="p-1.5 rounded-lg text-appText-muted hover:text-feedback-danger hover:bg-feedback-danger/10 transition-colors"
+                              className="p-1.5 rounded-full text-[var(--nx-text-2)] hover:text-[var(--nx-danger)] hover:bg-[var(--nx-danger-bg)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
                               title="Hentikan Kontrak"
+                              aria-label="Hentikan Kontrak"
                             >
                               <Ban className="w-3.5 h-3.5" />
                             </button>
@@ -483,12 +448,16 @@ export function AdminContractsPage() {
         </div>
       )}
 
-      {/* Contract Creation Modal */}
+      {/* Contract Creation / Edit Modal */}
       <ContractFormModal
         isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
+        onClose={() => {
+          setIsCreateModalOpen(false);
+          setEditingContract(null);
+        }}
         onSuccess={() => loadData()}
         employees={employees}
+        initialContract={editingContract}
       />
     </div>
   );

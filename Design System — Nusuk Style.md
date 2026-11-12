@@ -1,0 +1,130 @@
+# Design System & Panduan UI/UX — Tibyan Employee Hub (Nusuk Style)
+
+> **Status:** Rujukan Desain Aktif Resmi (Production Baseline)  
+> **Aplikasi:** Tibyan Employee Hub — PWA HRM/HRIS Ponpes At Tibyan  
+> **Tema Desain:** Islamic Contemporary Warm-Stone (`--nx-*`)  
+> **Pembaruan:** Fase 6 — Komprehensif Redesign 2026
+
+---
+
+## 1. Filosofi & Karakter Visual
+
+Antarmuka **Tibyan Employee Hub** dirancang dengan pendekatan **Islamic Contemporary Elegance & Calm Productivity**:
+- **Batu Hangat (Warm Stone):** Kanvas lembut bernuansa batu alam hangat yang tenang, bersih, dan tidak menyilaukan mata pengguna selama berjam-jam bekerja.
+- **Datar, Bersih, dan Presisi:** Mengeliminasi seluruh bayangan berat, efek timbul-tenggelam (*dual shadow* dan *inset shadow* neumorphism), serta efek buram kaca (*backdrop-blur*). Seluruh pemisah kedalaman menggunakan garis batas rambut (*hairline*) ultra-halus dan kontras bidang warna.
+- **Tipografi sebagai Struktur:** Hierarki visual dipandu oleh bobot tipografi yang proporsional (*Plus Jakarta Sans* untuk Latin dan *Cairo* untuk Arab). Seluruh data numerik, nominal rupiah, metrik, dan tanggal wajib menggunakan `nx-tabular` (*tabular-nums*) berbobot $\ge 500$.
+- **Responsif & Multi-Platform:** Pengalaman *mobile-first* intuitif untuk pegawai lapangan/guru/musyrif, dan *desktop-first* informatif untuk pimpinan dan admin yayasan.
+
+---
+
+## 2. Arsitektur Token Desain (`--nx-*`)
+
+Sistem token didefinisikan dalam [src/index.css](file:///d:/Tibyan%20Employee%20Hub/src/index.css) dan dipetakan secara harmonis ke Tailwind CSS:
+
+### 2.1 Palet Warna Utama (Light Mode & Dark Mode)
+| Token CSS | Nilai Light Mode | Nilai Dark Mode | Fungsi Penggunaan |
+|---|---|---|---|
+| `--nx-canvas` | `#F6F5F2` | `#121413` | Kanvas latar belakang utama aplikasi |
+| `--nx-surface` | `#FFFFFF` | `#1A1D1B` | Permukaan kartu utama, modal, dan sidebar |
+| `--nx-surface-raised` | `#FFFFFF` | `#222624` | Permukaan kartu interaktif sekunder / bertingkat |
+| `--nx-surface-sunken` | `#EEEDE8` | `#161817` | Permukaan cekung lembut / track slider / area netral |
+| `--nx-field` | `#EFEFEA` | `#1C1F1D` | Bidang isian formulir, input pencarian, dropdown |
+| `--nx-brand` | `#064E3B` | `#059669` | Identitas brand utama (Deep Emerald) |
+| `--nx-gold` | `#C5A265` | `#D4AF37` | Aksen kehormatan / heksagon aktif bottom nav |
+| `--nx-gold-2` | `#E0C07A` | `#E5C568` | Titik ujung busur kemajuan (*ProgressArc dot*) |
+| `--nx-ink` | `#1B1D1C` | `#FFFFFF` | Teks judul utama & tombol primer berbobot tegas |
+| `--nx-on-ink` | `#FFFFFF` | `#121413` | Teks kontras di atas elemen ink |
+| `--nx-text` | `#1B1D1C` | `#F1F3F1` | Teks utama body dan label data |
+| `--nx-text-2` | `#585C59` | `#9DA39E` | Teks sekunder, deskripsi, subtitle |
+| `--nx-text-3` | `#8A8F8B` | `#6E736F` | Teks tersier, placeholder, caption |
+| `--nx-hairline` | `rgba(0,0,0,0.06)` | `rgba(255,255,255,0.08)` | Garis batas pemisah halus antar komponen |
+| `--nx-hairline-strong`| `rgba(0,0,0,0.12)` | `rgba(255,255,255,0.16)` | Garis batas tegas untuk kartu finansial, audit, modal |
+
+### 2.2 Warna Status & Feedback
+- **Sukses / Aktif:** `--nx-success` (`#15803D` / `#22C55E`)
+- **Peringatan / Menunggu:** `--nx-warning` (`#B45309` / `#F59E0B`)
+- **Bahaya / Ditolak:** `--nx-danger` (`#B91C1C` / `#EF4444`)
+- **Informasi / Netral:** `--nx-info` (`#0369A1` / `#0EA5E9`)
+
+### 2.3 Skala Radius Sudut (*Corner Radius*)
+- `--nx-r-sm`: `8px` — Tag kecil, badge ringkas
+- `--nx-r-md`: `12px` — Item daftar, tombol filter kecil
+- `--nx-r-lg`: `16px` — Input form, kartu ringkasan KPI
+- `--nx-r-xl`: `20px` — Kartu standar, grup modul
+- `--nx-r-2xl`: `24px` — Panel modal desktop, sheet sudut atas
+- `--nx-r-3xl`: `28px` — Sudut atas modal mobile / bottom sheet
+- `--nx-r-pill`: `9999px` — Tombol utama, filter tab, search bar pil
+
+### 2.4 Ambience & Bayangan
+- **Menu & Floating Dialog:** `[box-shadow:var(--nx-shadow-menu)]` (`0 12px 36px -4px rgba(0,0,0,0.12)`)
+- **Bottom Navigation Bar:** `[box-shadow:var(--nx-shadow-float)]` (`0 -4px 20px rgba(0,0,0,0.04)`)
+- **Seluruh Elemen Lain:** `box-shadow: none !important;`
+
+---
+
+## 3. Komponen Inti & Pola Interaksi
+
+### 3.1 Tombol (Button)
+- Menggunakan bentuk kapsul/pil (`rounded-full`) dengan padding proporsional.
+- **Efek Sentuh Mendelep (*Spring Tap*):** Setiap tombol memiliki feedback taktil lembut saat ditekan:
+  ```css
+  active:scale-[0.98] transition-transform duration-100 ease-out
+  ```
+- **Hierarki:**
+  1. *Primary Button:* Latar `--nx-brand` atau `--nx-ink` solid, teks putih/on-ink, tanpa bayangan ganda.
+  2. *Secondary Button:* Latar `--nx-surface-raised`, border `--nx-hairline-strong`, hover ke `--nx-surface-sunken`.
+  3. *Ghost Button:* Latar transparan, hover ke `bg-black/5 dark:bg-white/5`.
+
+### 3.2 Bidang Formulir & Pencarian (Input & Select)
+- Input menggunakan latar `--nx-field`, sudut `rounded-full` (atau `rounded-xl` untuk textarea).
+- Garis batas halus `--nx-hairline-strong`, fokus tegas dengan outline `--nx-focus` 2px tanpa efek cahaya (*glow*).
+- **Tracked Search Box:** Menggunakan kelas `.neuo-search-input` yang secara otomatis terhubung ke token flat-pill batu hangat, memenuhi kompatibilitas pengujian regression `fullNeumorphicSearchBoxes.test.tsx`.
+
+### 3.3 Dialog & Modal (ModalPortal & NativeModal)
+- **Overlay:** Latar belakang solid hitam transparan `bg-black/45` dengan animasi fadeIn lembut (tanpa `backdrop-blur`).
+- **Panel Mobile:** Bottom sheet menyembul dari bawah (`items-end sm:items-center`), sudut atas `rounded-t-[28px]`, scroll mandiri `overflow-y-auto`.
+- **Panel Desktop:** Dialog di tengah layar, sudut `rounded-[24px]`, border `--nx-hairline-strong`, dan elevasi `[box-shadow:var(--nx-shadow-menu)]`.
+- **Kebersihan Timer:** Setiap modal yang memiliki animasi/tunda penutupan wajib membersihkan timer dengan `useRef` saat unmount untuk mencegah kebocoran memori.
+
+### 3.4 Navigasi Bawah Pegawai (Employee Mobile Bottom Nav)
+- Latar putih penuh / `--nx-surface` dengan border atas `--nx-hairline`.
+- 5 item navigasi simetris: **Home**, **Izin/Cuti**, **Gaji**, **Profil**, dan **Menu**.
+- **Indikator Aktif Heksagon Emas:** Item aktif dilingkupi bentuk heksagon geometris emas 40×40 (`--nx-gold`) dengan ikon berwarna ink pekat untuk kontras aksesibilitas tinggi $\ge 9:1$.
+
+### 3.5 Beranda Pegawai (HeroHeader)
+- Banner pembuka berwarna hijau zamrud hangat (`--nx-brand`) dengan pola halus.
+- Menyediakan indikator Dynamic Island / safe-area padding: `padding-top: calc(var(--safe-top) + 12px)`.
+- Menggunakan `IntersectionObserver` untuk memunculkan compact header bar saat halaman digulir ke bawah, tanpa animasi berat per piksel scroll.
+- Busur kelengkapan data (*ProgressArc*) dengan lintasan halus dan titik emas (`--nx-gold-2`).
+
+---
+
+## 4. Standar Dukungan Multibahasa & RTL
+
+- **Arah Pembacaan Logis:** Seluruh komponen wajib menggunakan utilitas logis Tailwind:
+  - `start-*` / `end-*` (menggantikan `left-*` / `right-*`).
+  - `ps-*` / `pe-*` (menggantikan `pl-*` / `pr-*`).
+  - `ms-*` / `me-*` (menggantikan `ml-*` / `mr-*`).
+  - `text-start` / `text-end` (menggantikan `text-left` / `text-right`).
+- **Pembalikan Ikon:** Ikon penunjuk arah seperti tanda panah navigasi wajib menyertakan kelas `rtl:rotate-180`.
+
+---
+
+## 5. Standar Modul Keuangan & Audit
+
+Halaman **Penggajian (Payroll)**, **Audit Trail**, dan **Laporan Resmi (Reports)** mematuhi aturan integritas data:
+1. Permukaan solid murni `bg-[var(--nx-surface)]` dan border `border-[var(--nx-hairline-strong)]` tanpa dekorasi gradient atau wash.
+2. Seluruh nominal angka mata uang dan kuota absensi/cuti diformat menggunakan `nx-tabular` agar kolom tetap lurus dan mudah diaudit.
+3. Mendukung pencetakan resmi format A4 (`print:hidden`, `print:block`, `print:text-black`, `print:border-none`).
+
+---
+
+## 6. Aturan Larangan Keras (Zero Tolerance)
+
+Dalam pengembangan berkelanjutan, dilarang keras menambahkan:
+1. Efek timbul atau cekung Neumorphism (`box-shadow: inset ...`, dual shadow top-left terang dan bottom-right gelap).
+2. Kode warna kanvas lama `#E6EBE6`.
+3. Filter pengaburan latar belakang `backdrop-blur-*`.
+4. Bobot font ekstrem `font-black` (900).
+5. Nama brand inspirasi visual ("Nusuk") di dalam teks antarmuka atau kode UI produksi (hanya digunakan sebagai nama dokumen spesifikasi).
+6. Perbedaan atau kesenjangan fitur antara versi Web PWA dan file instalasi Android APK (`Tibyan-Employee-Hub.apk`).

@@ -18,7 +18,7 @@ Tibyan Employee Hub v1.0.0 adalah rilis perdana sistem informasi sumber daya man
 ### A. Fondasi, Autentikasi, & Multi-Cabang (Fase 1)
 - Isolasi tenant berbasis cabang (`Cabang Ikhwan` & `Cabang Akhwat`) dengan pembatas keamanan utama pada **PostgreSQL Row-Level Security (RLS)**.
 - Autentikasi aman melalui Supabase Auth dengan penegakan peran hierarkis (*Super Admin, Admin HR, Admin Payroll, Kepala Divisi, Kepala Unit, Pegawai, Pembina Yayasan, Teknisi Cabang*).
-- Desain *neumorphism* ramah mata dengan dukungan mode terang, mode gelap, dwibahasa (Bahasa Indonesia & Bahasa Arab), perataan teks RTL (*Right-to-Left*), dan format cetak A4.
+- Desain *Glassmorphism* modern, mewah, dan ramah mata dengan dukungan mode terang, mode gelap, dwibahasa (Bahasa Indonesia & Bahasa Arab), perataan teks RTL (*Right-to-Left*), dan format cetak A4.
 
 ### B. Organisasi, Direktori Pegawai, & Dokumen (Prompt 3 & 4)
 - Struktur hierarki organisasi lengkap: Divisi, Unit/Departemen, dan Jabatan (Level 1–5).

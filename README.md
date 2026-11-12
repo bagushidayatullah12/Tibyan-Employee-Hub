@@ -127,6 +127,19 @@ npm run build
 npm run preview
 ```
 
+### Menghubungkan Localhost ke Database Production (Supabase Cloud)
+
+Secara default, file `.env` menggunakan placeholder Anon Key sehingga aplikasi berjalan pada **Mode Demo/Lokal** (`localStorage`). Agar perubahan data dan peran (*multi-role*) di `localhost:5173` langsung tersinkron ke aplikasi production (`https://tibyan-employee-hub.vercel.app`):
+
+1. Buat file `.env.local` di root proyek (file ini diabaikan oleh Git):
+   ```env
+   VITE_SUPABASE_URL=https://bijibaewmhlbnzgnyuoe.supabase.co
+   VITE_SUPABASE_ANON_KEY=<JWT_ANON_KEY_DARI_SUPABASE_DASHBOARD>
+   ```
+   *(Atau masukkan Anon Key JWT langsung melalui tombol **Koneksi & Anon Key** pada halaman **Manajemen Pengguna**).*
+2. Jalankan migrasi `supabase/migrations/019_role_sync_hardening.sql` di **Supabase SQL Editor** untuk mengaktifkan RPC atomik `public.set_profile_roles`, mengonsolidasi profil kanonik (`bagus.hidayatullah.040@attibyan.sch.id`), dan mengaktifkan Supabase Realtime pada `public.role_assignments`.
+3. Masuk menggunakan akun **Super Admin** dan pastikan indikator di pojok atas menampilkan badge hijau **Database Live**.
+
 ## Pemeliharaan Dokumentasi
 
 Setiap perubahan database wajib memperbarui migration, Data Dictionary, RLS, dan test. Perubahan role wajib memperbarui Matriks Hak Akses dan RLS. Perubahan API wajib memperbarui Kontrak API. Perubahan deployment wajib memperbarui Runbook Deployment dan ADR. Perubahan proses HR wajib memperbarui PRD, Blueprint, dan Runbook Operasional HR.

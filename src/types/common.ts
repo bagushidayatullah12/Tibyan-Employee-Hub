@@ -12,7 +12,6 @@ export type UserRole =
   | 'admin_hr'
   | 'admin_payroll'
   | 'pimpinan_pesantren'
-  | 'kepala_cabang'
   | 'kepala_divisi'
   | 'kepala_unit'
   | 'pegawai'

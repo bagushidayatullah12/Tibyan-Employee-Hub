@@ -67,3 +67,47 @@ export interface CreateAnnouncementPayload {
   expires_at?: string;
   is_mandatory_read: boolean;
 }
+
+export interface UpdateAnnouncementPayload {
+  institution_id?: string | null;
+  title?: string;
+  body?: string;
+  content?: string;
+  target_scope?: AnnouncementTargetScope;
+  target_id?: string | null;
+  image_url?: string | null;
+  attachment_url?: string | null;
+  attachment_name?: string | null;
+  priority?: AnnouncementPriority;
+  starts_at?: string;
+  ends_at?: string;
+  expires_at?: string;
+  is_mandatory_read?: boolean;
+  status?: AnnouncementStatus;
+}
+
+export type ReadStatusFilter = 'all' | 'read' | 'unread';
+
+export interface AnnouncementAudienceMember {
+  id: string;
+  employee_id: string;
+  user_id?: string | null;
+  employee_code?: string;
+  full_name: string;
+  unit_name?: string;
+  division_name?: string;
+  institution_id?: string | null;
+  has_read: boolean;
+  read_at?: string | null;
+}
+
+export interface AnnouncementAudienceStatus {
+  announcement_id: string;
+  announcement_title: string;
+  target_scope: AnnouncementTargetScope;
+  total_targeted: number;
+  read_count: number;
+  unread_count: number;
+  read_percentage: number;
+  members: AnnouncementAudienceMember[];
+}

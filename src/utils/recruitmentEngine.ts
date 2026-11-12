@@ -56,10 +56,10 @@ export function validateCvFile(file: { name: string; size: number; type: string 
     return { valid: false, error: 'File CV kosong (0 bytes).' };
   }
 
-  // Check dangerous extensions
+  // Check dangerous extensions anywhere in the extension chain
   const lowerName = file.name.toLowerCase();
   for (const ext of DANGEROUS_EXTENSIONS) {
-    if (lowerName.endsWith(ext)) {
+    if (lowerName.endsWith(ext) || lowerName.includes(`${ext}.`)) {
       return {
         valid: false,
         error: `Format file ${ext} tidak diizinkan demi keamanan sistem.`,
@@ -67,16 +67,27 @@ export function validateCvFile(file: { name: string; size: number; type: string 
     }
   }
 
-  // Check MIME type or allowed extension (.pdf, .doc, .docx)
-  const isAllowedMime = ALLOWED_CV_MIME_TYPES.includes(file.type);
+  // Check allowed extensions (.pdf, .doc, .docx)
   const hasAllowedExt =
     lowerName.endsWith('.pdf') || lowerName.endsWith('.doc') || lowerName.endsWith('.docx');
 
-  if (!isAllowedMime && !hasAllowedExt) {
+  if (!hasAllowedExt) {
     return {
       valid: false,
       error: 'Format file tidak didukung. Mohon unggah dokumen format PDF atau Word (.doc, .docx).',
     };
+  }
+
+  // If MIME type is provided, verify it is among allowed types or binary stream
+  if (file.type) {
+    const isAllowedMime =
+      ALLOWED_CV_MIME_TYPES.includes(file.type) || file.type === 'application/octet-stream';
+    if (!isAllowedMime) {
+      return {
+        valid: false,
+        error: 'Format file tidak didukung. Mohon unggah dokumen format PDF atau Word (.doc, .docx).',
+      };
+    }
   }
 
   return { valid: true };

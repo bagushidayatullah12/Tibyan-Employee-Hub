@@ -3,6 +3,8 @@ import { X, Calendar, AlertCircle } from 'lucide-react';
 import { payrollService, HIJRI_MONTHS } from '../../modules/payroll/payrollService';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
+import { NativeSelect } from '../ui/NativeSelect';
+import { ModalPortal } from '../common/ModalPortal';
 
 interface PeriodCreateModalProps {
   isOpen: boolean;
@@ -68,35 +70,41 @@ export function PeriodCreateModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
-      <div className="bg-white dark:bg-surface-dark border border-gray-200 dark:border-surface-darkElevated rounded-2xl w-full max-w-md overflow-hidden shadow-2xl animate-scale-in">
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 overflow-y-auto animate-fadeIn"
+      >
+      <div className="rounded-t-[28px] sm:rounded-[24px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] w-full max-w-md overflow-hidden animate-scaleIn">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-surface-darkElevated">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-[var(--nx-hairline)]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-2xl bg-[var(--nx-brand-soft)] border border-[var(--nx-hairline)] text-[var(--nx-brand)] flex items-center justify-center">
               <Calendar className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-appText dark:text-appText-dark">
+              <h2 className="text-sm font-bold text-[var(--nx-text)]">
                 {isAr ? 'إنشاء فترة رواتب هجرية' : 'Buka Periode Payroll Hijriah'}
               </h2>
-              <p className="text-[11px] text-appText-muted dark:text-appText-darkMuted">
+              <p className="text-[11px] text-[var(--nx-text-2)]">
                 {isAr ? 'تحديد الشهر الهجري وسنة الرواتب' : 'Tetapkan bulan Hijriah dan konversi Masehi'}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1 text-appText-muted hover:text-appText rounded-lg"
+            className="p-1.5 text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)] rounded-full transition-colors cursor-pointer"
+            aria-label="Tutup"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-4 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 text-xs">
           {errorMsg && (
-            <div className="p-3 bg-feedback-danger/10 text-feedback-danger rounded-xl flex items-start gap-2">
+            <div className="p-3 bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline-strong)] text-[var(--nx-danger)] rounded-2xl flex items-start gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
@@ -104,24 +112,24 @@ export function PeriodCreateModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium text-appText dark:text-appText-dark mb-1">
+              <label className="block font-semibold text-[var(--nx-text)] mb-1">
                 Bulan Hijriah
               </label>
-              <select
+              <NativeSelect
                 value={hijriMonth}
                 onChange={(e) => setHijriMonth(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-gray-50 dark:bg-surface-darkElevated border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary/20 text-xs"
+                fullWidth
               >
                 {HIJRI_MONTHS.map((m) => (
                   <option key={m.value} value={m.value}>
                     {m.value}. {m.name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
 
             <div>
-              <label className="block font-medium text-appText dark:text-appText-dark mb-1">
+              <label className="block font-semibold text-[var(--nx-text)] mb-1">
                 Tahun Hijriah
               </label>
               <input
@@ -130,18 +138,18 @@ export function PeriodCreateModal({
                 max={1500}
                 value={hijriYear}
                 onChange={(e) => setHijriYear(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-gray-50 dark:bg-surface-darkElevated border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary/20 text-xs font-mono"
+                className="w-full px-3 py-2 bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] rounded-xl focus:outline-none focus:border-[var(--nx-focus)] text-xs font-mono nx-tabular font-medium"
               />
             </div>
           </div>
 
-          <div className="space-y-3 pt-1 border-t border-gray-100 dark:border-surface-darkElevated">
-            <div className="font-semibold text-appText-muted dark:text-appText-darkMuted text-[11px] uppercase">
+          <div className="space-y-3 pt-2 border-t border-[var(--nx-hairline)]">
+            <div className="font-semibold text-[var(--nx-text-2)] text-[11px] uppercase">
               Rentang Masehi (Konversi Administrasi)
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-medium text-appText dark:text-appText-dark mb-1">
+                <label className="block font-semibold text-[var(--nx-text)] mb-1">
                   Mulai Masehi
                 </label>
                 <input
@@ -149,12 +157,12 @@ export function PeriodCreateModal({
                   required
                   value={gregorianStart}
                   onChange={(e) => setGregorianStart(e.target.value)}
-                  className="w-full px-3 py-2 bg-gray-50 dark:bg-surface-darkElevated border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary/20 text-xs"
+                  className="w-full px-3 py-2 bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] rounded-xl focus:outline-none focus:border-[var(--nx-focus)] text-xs nx-tabular font-medium"
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-appText dark:text-appText-dark mb-1">
+                <label className="block font-semibold text-[var(--nx-text)] mb-1">
                   Selesai Masehi
                 </label>
                 <input
@@ -162,18 +170,18 @@ export function PeriodCreateModal({
                   required
                   value={gregorianEnd}
                   onChange={(e) => setGregorianEnd(e.target.value)}
-                  className="w-full px-3 py-2 bg-gray-50 dark:bg-surface-darkElevated border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary/20 text-xs"
+                  className="w-full px-3 py-2 bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] rounded-xl focus:outline-none focus:border-[var(--nx-focus)] text-xs nx-tabular font-medium"
                 />
               </div>
             </div>
           </div>
 
-          <div className="p-3 bg-blue-50/70 dark:bg-blue-900/10 border border-blue-200/50 dark:border-blue-800/30 rounded-xl text-[11px] text-blue-700 dark:text-blue-300">
+          <div className="p-3 bg-[var(--nx-field)] border border-[var(--nx-hairline)] rounded-2xl text-[11px] text-[var(--nx-text-2)]">
             Periode baru akan dibuat dengan kode unik{' '}
-            <span className="font-mono font-bold">
+            <span className="font-mono font-bold text-[var(--nx-text)] nx-tabular">
               HP-{hijriYear}-{String(hijriMonth).padStart(2, '0')}
             </span>{' '}
-            dan status <span className="font-semibold">Terbuka (Open)</span>.
+            dan status <span className="font-semibold text-[var(--nx-text)]">Terbuka (Open)</span>.
           </div>
 
           {/* Action Buttons */}
@@ -182,14 +190,14 @@ export function PeriodCreateModal({
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="btn-secondary px-3 py-2 text-xs"
+              className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] font-semibold px-4 py-2 text-xs transition-colors cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={isSubmitting || !profile}
-              className="btn-primary px-4 py-2 text-xs font-semibold"
+              className="rounded-full bg-[#064e3b] hover:bg-[#053f30] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-4 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
             >
               {isSubmitting ? 'Menyimpan...' : 'Buat Periode'}
             </button>
@@ -197,5 +205,6 @@ export function PeriodCreateModal({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 }

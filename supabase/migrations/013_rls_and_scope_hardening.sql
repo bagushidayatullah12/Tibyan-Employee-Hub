@@ -126,6 +126,21 @@ BEGIN
 END;
 $$;
 
+-- 1.6b Single Canonical Institution ID for current user
+CREATE OR REPLACE FUNCTION public.current_user_institution_id()
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT institution_id
+    FROM public.profiles
+    WHERE auth_user_id = auth.uid()
+      AND status = 'active'
+    LIMIT 1;
+$$;
+
 -- 1.7 Authorized Division IDs for current user (Derived from roles and assignments)
 CREATE OR REPLACE FUNCTION public.current_user_division_ids()
 RETURNS TABLE (division_id UUID)
@@ -503,6 +518,45 @@ CREATE TRIGGER trg_protect_document_integrity
     BEFORE INSERT OR UPDATE ON public.employee_documents
     FOR EACH ROW EXECUTE FUNCTION public.trg_enforce_document_integrity();
 
+-- 2.5 Enforce privilege escalation defense & audit immutability (Search Path Hardened)
+CREATE OR REPLACE FUNCTION public.check_privilege_escalation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    IF auth.uid() IS NOT NULL AND NOT public.is_super_admin() THEN
+        RAISE EXCEPTION 'FORBIDDEN_SCOPE: Hanya Super Admin yang berhak mengubah penugasan role.';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_prevent_privilege_escalation ON public.role_assignments;
+CREATE TRIGGER trg_prevent_privilege_escalation
+    BEFORE INSERT OR UPDATE OR DELETE ON public.role_assignments
+    FOR EACH ROW EXECUTE FUNCTION public.check_privilege_escalation();
+
+CREATE OR REPLACE FUNCTION public.prevent_audit_log_tampering()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    RAISE EXCEPTION 'AUDIT_LOG_IMMUTABLE: Log audit tidak boleh diubah atau dihapus.';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_prevent_audit_tampering ON public.audit_logs;
+CREATE TRIGGER trg_prevent_audit_tampering
+    BEFORE UPDATE OR DELETE ON public.audit_logs
+    FOR EACH ROW EXECUTE FUNCTION public.prevent_audit_log_tampering();
+
 -- ============================================================================
 -- 3. HARDENED ROW LEVEL SECURITY POLICIES
 -- ============================================================================
@@ -662,6 +716,114 @@ CREATE POLICY "leave_requests_update_hardened"
 -- 3.4 APPROVAL INSTANCES & STEPS (Drop Insecure USING (true) & Seal Workflows)
 -- ----------------------------------------------------------------------------
 
+-- Ensure approval_instances columns exist for multi-tenant and requester isolation
+ALTER TABLE public.approval_instances 
+    ADD COLUMN IF NOT EXISTS institution_id UUID REFERENCES public.institutions(id) ON DELETE CASCADE,
+    ADD COLUMN IF NOT EXISTS requester_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+-- Ensure approval_instance_steps has approver_id
+ALTER TABLE public.approval_instance_steps
+    ADD COLUMN IF NOT EXISTS approver_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+-- Ensure approver_delegations has status column compatible with tests & queries
+ALTER TABLE public.approver_delegations
+    ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active';
+
+-- Backfill existing rows if any
+DO $$
+BEGIN
+    -- Backfill approver_id from assigned_profile_id or effective_approver_id
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = 'public' AND table_name = 'approval_instance_steps' AND column_name = 'assigned_profile_id'
+    ) THEN
+        UPDATE public.approval_instance_steps 
+        SET approver_id = COALESCE(effective_approver_id, assigned_profile_id)
+        WHERE approver_id IS NULL;
+    END IF;
+
+    -- Backfill approver_delegations status
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = 'public' AND table_name = 'approver_delegations' AND column_name = 'active'
+    ) THEN
+        UPDATE public.approver_delegations
+        SET status = CASE WHEN active THEN 'active' ELSE 'expired' END
+        WHERE status IS NULL;
+    END IF;
+
+    -- Backfill institution_id and requester_id from leave_requests for leave workflows
+    UPDATE public.approval_instances i
+    SET institution_id = lr.institution_id,
+        requester_id = (
+            SELECT p.id 
+            FROM public.profiles p 
+            WHERE p.employee_id = lr.employee_id 
+            LIMIT 1
+        )
+    FROM public.leave_requests lr
+    WHERE i.entity_type = 'leave_request' 
+      AND i.entity_id = lr.id 
+      AND (i.institution_id IS NULL OR i.requester_id IS NULL);
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_approval_instances_institution ON public.approval_instances(institution_id);
+CREATE INDEX IF NOT EXISTS idx_approval_instances_requester ON public.approval_instances(requester_id);
+CREATE INDEX IF NOT EXISTS idx_approval_steps_approver ON public.approval_instance_steps(approver_id);
+
+-- Automatic metadata synchronization triggers for new approval instances and steps
+CREATE OR REPLACE FUNCTION public.sync_approval_instance_metadata()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    IF NEW.institution_id IS NULL OR NEW.requester_id IS NULL THEN
+        IF NEW.entity_type = 'leave_request' THEN
+            SELECT lr.institution_id, p.id
+            INTO NEW.institution_id, NEW.requester_id
+            FROM public.leave_requests lr
+            LEFT JOIN public.profiles p ON p.employee_id = lr.employee_id
+            WHERE lr.id = NEW.entity_id;
+        END IF;
+    END IF;
+    IF NEW.requester_id IS NULL THEN
+        NEW.requester_id := public.current_profile_id();
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_approval_instance_metadata ON public.approval_instances;
+CREATE TRIGGER trg_sync_approval_instance_metadata
+    BEFORE INSERT ON public.approval_instances
+    FOR EACH ROW
+    EXECUTE FUNCTION public.sync_approval_instance_metadata();
+
+CREATE OR REPLACE FUNCTION public.sync_approval_step_metadata()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    IF NEW.approver_id IS NULL THEN
+        NEW.approver_id := COALESCE(NEW.effective_approver_id, NEW.assigned_profile_id);
+    END IF;
+    IF NEW.assigned_profile_id IS NULL AND NEW.approver_id IS NOT NULL THEN
+        NEW.assigned_profile_id := NEW.approver_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_approval_step_metadata ON public.approval_instance_steps;
+CREATE TRIGGER trg_sync_approval_step_metadata
+    BEFORE INSERT ON public.approval_instance_steps
+    FOR EACH ROW
+    EXECUTE FUNCTION public.sync_approval_step_metadata();
+
 DROP POLICY IF EXISTS "approval_instances_select" ON public.approval_instances;
 DROP POLICY IF EXISTS "approval_instances_modify" ON public.approval_instances;
 DROP POLICY IF EXISTS "approval_instances_select_hardened" ON public.approval_instances;
@@ -676,7 +838,8 @@ CREATE POLICY "approval_instances_select_hardened"
         OR public.is_pembina_yayasan()
         OR requester_id = public.current_profile_id()
         OR (
-            institution_id IN (SELECT public.current_user_institution_ids())
+            institution_id IS NOT NULL
+            AND institution_id IN (SELECT public.current_user_institution_ids())
             AND (
                 public.has_role('admin_hr', institution_id)
                 OR public.has_role('kepala_cabang', institution_id)
@@ -687,11 +850,13 @@ CREATE POLICY "approval_instances_select_hardened"
             WHERE s.instance_id = approval_instances.id
               AND (
                   s.approver_id = public.current_profile_id()
+                  OR s.assigned_profile_id = public.current_profile_id()
+                  OR s.effective_approver_id = public.current_profile_id()
                   OR EXISTS (
                       SELECT 1 FROM public.approver_delegations d
-                      WHERE d.delegator_id = s.approver_id
+                      WHERE d.delegator_id = COALESCE(s.approver_id, s.assigned_profile_id)
                         AND d.delegate_id = public.current_profile_id()
-                        AND d.status = 'active'
+                        AND (d.status = 'active' OR d.active = true)
                         AND CURRENT_DATE BETWEEN d.start_date AND d.end_date
                   )
               )
@@ -704,11 +869,12 @@ CREATE POLICY "approval_instances_insert_hardened"
     WITH CHECK (
         public.is_super_admin()
         OR (
-            requester_id = public.current_profile_id()
-            AND institution_id IN (SELECT public.current_user_institution_ids())
+            (requester_id IS NULL OR requester_id = public.current_profile_id())
+            AND (institution_id IS NULL OR institution_id IN (SELECT public.current_user_institution_ids()))
         )
         OR (
-            institution_id IN (SELECT public.current_user_institution_ids())
+            institution_id IS NOT NULL 
+            AND institution_id IN (SELECT public.current_user_institution_ids())
             AND public.has_role('admin_hr', institution_id)
         )
     );
@@ -719,7 +885,8 @@ CREATE POLICY "approval_instances_update_hardened"
     USING (
         public.is_super_admin()
         OR (
-            institution_id IN (SELECT public.current_user_institution_ids())
+            institution_id IS NOT NULL
+            AND institution_id IN (SELECT public.current_user_institution_ids())
             AND (
                 public.has_role('admin_hr', institution_id)
                 OR public.has_role('kepala_cabang', institution_id)
@@ -730,11 +897,13 @@ CREATE POLICY "approval_instances_update_hardened"
             WHERE s.instance_id = approval_instances.id
               AND (
                   s.approver_id = public.current_profile_id()
+                  OR s.assigned_profile_id = public.current_profile_id()
+                  OR s.effective_approver_id = public.current_profile_id()
                   OR EXISTS (
                       SELECT 1 FROM public.approver_delegations d
-                      WHERE d.delegator_id = s.approver_id
+                      WHERE d.delegator_id = COALESCE(s.approver_id, s.assigned_profile_id)
                         AND d.delegate_id = public.current_profile_id()
-                        AND d.status = 'active'
+                        AND (d.status = 'active' OR d.active = true)
                         AND CURRENT_DATE BETWEEN d.start_date AND d.end_date
                   )
               )
@@ -744,6 +913,7 @@ CREATE POLICY "approval_instances_update_hardened"
 DROP POLICY IF EXISTS "approval_steps_select" ON public.approval_instance_steps;
 DROP POLICY IF EXISTS "approval_steps_modify" ON public.approval_instance_steps;
 DROP POLICY IF EXISTS "approval_steps_select_hardened" ON public.approval_instance_steps;
+DROP POLICY IF EXISTS "approval_steps_insert_hardened" ON public.approval_instance_steps;
 DROP POLICY IF EXISTS "approval_steps_update_hardened" ON public.approval_instance_steps;
 
 CREATE POLICY "approval_steps_select_hardened"
@@ -753,13 +923,16 @@ CREATE POLICY "approval_steps_select_hardened"
         public.is_super_admin()
         OR public.is_pembina_yayasan()
         OR approver_id = public.current_profile_id()
+        OR assigned_profile_id = public.current_profile_id()
+        OR effective_approver_id = public.current_profile_id()
         OR EXISTS (
             SELECT 1 FROM public.approval_instances i
             WHERE i.id = approval_instance_steps.instance_id
               AND (
                   i.requester_id = public.current_profile_id()
                   OR (
-                      i.institution_id IN (SELECT public.current_user_institution_ids())
+                      i.institution_id IS NOT NULL
+                      AND i.institution_id IN (SELECT public.current_user_institution_ids())
                       AND (
                           public.has_role('admin_hr', i.institution_id)
                           OR public.has_role('kepala_cabang', i.institution_id)
@@ -769,10 +942,25 @@ CREATE POLICY "approval_steps_select_hardened"
         )
         OR EXISTS (
             SELECT 1 FROM public.approver_delegations d
-            WHERE d.delegator_id = approval_instance_steps.approver_id
+            WHERE d.delegator_id = COALESCE(approval_instance_steps.approver_id, approval_instance_steps.assigned_profile_id)
               AND d.delegate_id = public.current_profile_id()
-              AND d.status = 'active'
+              AND (d.status = 'active' OR d.active = true)
               AND CURRENT_DATE BETWEEN d.start_date AND d.end_date
+        )
+    );
+
+CREATE POLICY "approval_steps_insert_hardened"
+    ON public.approval_instance_steps FOR INSERT
+    TO authenticated
+    WITH CHECK (
+        public.is_super_admin()
+        OR EXISTS (
+            SELECT 1 FROM public.approval_instances i
+            WHERE i.id = approval_instance_steps.instance_id
+              AND (
+                  i.requester_id = public.current_profile_id()
+                  OR i.institution_id IN (SELECT public.current_user_institution_ids())
+              )
         )
     );
 
@@ -782,34 +970,40 @@ CREATE POLICY "approval_steps_update_hardened"
     USING (
         public.is_super_admin()
         OR approver_id = public.current_profile_id()
+        OR assigned_profile_id = public.current_profile_id()
+        OR effective_approver_id = public.current_profile_id()
         OR EXISTS (
             SELECT 1 FROM public.approval_instances i
             WHERE i.id = approval_instance_steps.instance_id
+              AND i.institution_id IS NOT NULL
               AND i.institution_id IN (SELECT public.current_user_institution_ids())
               AND public.has_role('admin_hr', i.institution_id)
         )
         OR EXISTS (
             SELECT 1 FROM public.approver_delegations d
-            WHERE d.delegator_id = approval_instance_steps.approver_id
+            WHERE d.delegator_id = COALESCE(approval_instance_steps.approver_id, approval_instance_steps.assigned_profile_id)
               AND d.delegate_id = public.current_profile_id()
-              AND d.status = 'active'
+              AND (d.status = 'active' OR d.active = true)
               AND CURRENT_DATE BETWEEN d.start_date AND d.end_date
         )
     )
     WITH CHECK (
         public.is_super_admin()
         OR approver_id = public.current_profile_id()
+        OR assigned_profile_id = public.current_profile_id()
+        OR effective_approver_id = public.current_profile_id()
         OR EXISTS (
             SELECT 1 FROM public.approval_instances i
             WHERE i.id = approval_instance_steps.instance_id
+              AND i.institution_id IS NOT NULL
               AND i.institution_id IN (SELECT public.current_user_institution_ids())
               AND public.has_role('admin_hr', i.institution_id)
         )
         OR EXISTS (
             SELECT 1 FROM public.approver_delegations d
-            WHERE d.delegator_id = approval_instance_steps.approver_id
+            WHERE d.delegator_id = COALESCE(approval_instance_steps.approver_id, approval_instance_steps.assigned_profile_id)
               AND d.delegate_id = public.current_profile_id()
-              AND d.status = 'active'
+              AND (d.status = 'active' OR d.active = true)
               AND CURRENT_DATE BETWEEN d.start_date AND d.end_date
         )
     );
@@ -995,6 +1189,10 @@ CREATE POLICY "announcements_manage_hardened"
         )
     );
 
+-- Ensure notifications has employee_id before creating policies
+ALTER TABLE public.notifications 
+    ADD COLUMN IF NOT EXISTS employee_id UUID REFERENCES public.employees(id) ON DELETE SET NULL;
+
 DROP POLICY IF EXISTS "Users view own notifications" ON public.notifications;
 DROP POLICY IF EXISTS "Users update own notification read status" ON public.notifications;
 DROP POLICY IF EXISTS "notifications_select_hardened" ON public.notifications;
@@ -1024,48 +1222,68 @@ CREATE POLICY "notifications_update_hardened"
 -- 3.8 HISTORICAL MIGRATION & UAT (Replace non-existent user_roles with role_assignments)
 -- ----------------------------------------------------------------------------
 
-DROP POLICY IF EXISTS "Admin full access to migration sources" ON public.migration_sources;
-DROP POLICY IF EXISTS "Admin full access to migration batches" ON public.migration_batches;
-DROP POLICY IF EXISTS "Admin full access to staging rows" ON public.migration_staging_rows;
-DROP POLICY IF EXISTS "Admin full access to discrepancies" ON public.migration_discrepancies;
-DROP POLICY IF EXISTS "Admin and UAT tester checklist access" ON public.uat_checklists;
-DROP POLICY IF EXISTS "Signoff view and sign" ON public.uat_signoffs;
+DO $$
+BEGIN
+    IF to_regclass('public.migration_sources') IS NOT NULL THEN
+        DROP POLICY IF EXISTS "Admin full access to migration sources" ON public.migration_sources;
+        DROP POLICY IF EXISTS "migration_sources_admin_only" ON public.migration_sources;
+        CREATE POLICY "migration_sources_admin_only"
+            ON public.migration_sources FOR ALL
+            TO authenticated
+            USING (public.is_super_admin() OR public.has_role('admin_hr'))
+            WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
+    END IF;
 
-CREATE POLICY "migration_sources_admin_only"
-    ON public.migration_sources FOR ALL
-    TO authenticated
-    USING (public.is_super_admin() OR public.has_role('admin_hr'))
-    WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
+    IF to_regclass('public.migration_batches') IS NOT NULL THEN
+        DROP POLICY IF EXISTS "Admin full access to migration batches" ON public.migration_batches;
+        DROP POLICY IF EXISTS "migration_batches_admin_only" ON public.migration_batches;
+        CREATE POLICY "migration_batches_admin_only"
+            ON public.migration_batches FOR ALL
+            TO authenticated
+            USING (public.is_super_admin() OR public.has_role('admin_hr'))
+            WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
+    END IF;
 
-CREATE POLICY "migration_batches_admin_only"
-    ON public.migration_batches FOR ALL
-    TO authenticated
-    USING (public.is_super_admin() OR public.has_role('admin_hr'))
-    WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
+    IF to_regclass('public.migration_staging_rows') IS NOT NULL THEN
+        DROP POLICY IF EXISTS "Admin full access to staging rows" ON public.migration_staging_rows;
+        DROP POLICY IF EXISTS "staging_rows_admin_only" ON public.migration_staging_rows;
+        CREATE POLICY "staging_rows_admin_only"
+            ON public.migration_staging_rows FOR ALL
+            TO authenticated
+            USING (public.is_super_admin() OR public.has_role('admin_hr'))
+            WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
+    END IF;
 
-CREATE POLICY "staging_rows_admin_only"
-    ON public.migration_staging_rows FOR ALL
-    TO authenticated
-    USING (public.is_super_admin() OR public.has_role('admin_hr'))
-    WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
+    IF to_regclass('public.migration_discrepancies') IS NOT NULL THEN
+        DROP POLICY IF EXISTS "Admin full access to discrepancies" ON public.migration_discrepancies;
+        DROP POLICY IF EXISTS "discrepancies_admin_only" ON public.migration_discrepancies;
+        CREATE POLICY "discrepancies_admin_only"
+            ON public.migration_discrepancies FOR ALL
+            TO authenticated
+            USING (public.is_super_admin() OR public.has_role('admin_hr'))
+            WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
+    END IF;
 
-CREATE POLICY "discrepancies_admin_only"
-    ON public.migration_discrepancies FOR ALL
-    TO authenticated
-    USING (public.is_super_admin() OR public.has_role('admin_hr'))
-    WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
+    IF to_regclass('public.uat_checklists') IS NOT NULL THEN
+        DROP POLICY IF EXISTS "Admin and UAT tester checklist access" ON public.uat_checklists;
+        DROP POLICY IF EXISTS "uat_checklists_scoped" ON public.uat_checklists;
+        CREATE POLICY "uat_checklists_scoped"
+            ON public.uat_checklists FOR ALL
+            TO authenticated
+            USING (public.is_super_admin() OR public.has_role('admin_hr') OR public.is_pembina_yayasan())
+            WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
+    END IF;
 
-CREATE POLICY "uat_checklists_scoped"
-    ON public.uat_checklists FOR ALL
-    TO authenticated
-    USING (public.is_super_admin() OR public.has_role('admin_hr') OR public.is_pembina_yayasan())
-    WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr'));
-
-CREATE POLICY "uat_signoffs_scoped"
-    ON public.uat_signoffs FOR ALL
-    TO authenticated
-    USING (public.is_super_admin() OR public.has_role('admin_hr') OR public.is_pembina_yayasan())
-    WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr') OR public.is_pembina_yayasan());
+    IF to_regclass('public.uat_signoffs') IS NOT NULL THEN
+        DROP POLICY IF EXISTS "Signoff view and sign" ON public.uat_signoffs;
+        DROP POLICY IF EXISTS "uat_signoffs_scoped" ON public.uat_signoffs;
+        CREATE POLICY "uat_signoffs_scoped"
+            ON public.uat_signoffs FOR ALL
+            TO authenticated
+            USING (public.is_super_admin() OR public.has_role('admin_hr') OR public.is_pembina_yayasan())
+            WITH CHECK (public.is_super_admin() OR public.has_role('admin_hr') OR public.is_pembina_yayasan());
+    END IF;
+END $$;
 
 -- ============================================================================
 -- 4. PRIVATE SUPABASE STORAGE BUCKET HARDENING (CLOSE RECURSIVE/CROSS-TENANT LEAK)
@@ -1161,18 +1379,20 @@ REVOKE EXECUTE ON FUNCTION public.current_employee_id() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.is_super_admin() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.is_pembina_yayasan() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.has_role(TEXT, UUID) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION public.current_user_institution_id() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.current_user_institution_ids() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.current_user_division_ids() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.current_user_unit_ids() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.can_access_employee(UUID) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.can_manage_employee(UUID) FROM PUBLIC;
 
-GRANT EXECUTE ON FUNCTION public.current_profile_id() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.current_profile_id() TO authenticated, service_role, anon;
 GRANT EXECUTE ON FUNCTION public.current_employee_id() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.is_super_admin() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.is_pembina_yayasan() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.has_role(TEXT, UUID) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.current_user_institution_ids() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.current_user_institution_id() TO authenticated, service_role, anon;
+GRANT EXECUTE ON FUNCTION public.current_user_institution_ids() TO authenticated, service_role, anon;
 GRANT EXECUTE ON FUNCTION public.current_user_division_ids() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.current_user_unit_ids() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.can_access_employee(UUID) TO authenticated, service_role;

@@ -1,7 +1,7 @@
 // src/services/migrationService.ts
 // Service layer for 7-8 years Historical Data Migration, Staging, Reconciliation, and UAT Sign-off
 
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
   MigrationDomainType,
   MigrationSource,
@@ -24,12 +24,10 @@ import {
   calculateReconciliationMetrics,
 } from '@/utils/migrationEngine';
 
-const useLiveSupabase = Boolean(
+const useLiveSupabase = () =>
   typeof import.meta !== 'undefined' &&
-  import.meta.env?.VITE_SUPABASE_URL &&
-  !import.meta.env.VITE_SUPABASE_URL.includes('localhost') &&
-  import.meta.env.MODE !== 'test'
-);
+  import.meta.env?.MODE !== 'test' &&
+  isSupabaseConfigured();
 
 // Initial Mock Sources (Immutable Archives)
 const INITIAL_SOURCES: MigrationSource[] = [
@@ -311,7 +309,7 @@ export const migrationService = {
    * Fetch all source archives
    */
   async getSources(): Promise<MigrationSource[]> {
-    if (useLiveSupabase && supabase) {
+    if (useLiveSupabase() && supabase) {
       try {
         const { data } = await supabase
           .from('migration_sources')

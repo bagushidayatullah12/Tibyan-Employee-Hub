@@ -1,11 +1,16 @@
 import { Moon, Sun } from 'lucide-react';
 import { useUIStore } from '../../stores/useUIStore';
+import { cn } from '@/utils/cn';
 
-export function ThemeToggle() {
+interface ThemeToggleProps {
+  variant?: 'default' | 'on-hero';
+  className?: string;
+}
+
+export function ThemeToggle({ variant = 'default', className }: ThemeToggleProps = {}) {
   const { theme, setTheme } = useUIStore();
 
   const toggleTheme = () => {
-    // If dark, switch to light, else switch to dark
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
     setTheme(nextTheme);
   };
@@ -14,12 +19,19 @@ export function ThemeToggle() {
 
   return (
     <button
+      type="button"
       onClick={toggleTheme}
-      className="p-2.5 rounded-xl bg-surface dark:bg-surface-dark border border-gray-200/80 dark:border-surface-darkElevated text-appText dark:text-appText-dark hover:scale-105 active:scale-95 transition-all shadow-sm"
+      className={cn(
+        'w-11 h-11 rounded-full inline-flex items-center justify-center transition-[transform,background-color] duration-[160ms] ease-[var(--nx-ease)] active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus)] cursor-pointer shrink-0',
+        variant === 'on-hero'
+          ? 'bg-[var(--nx-hero-glass)] hover:bg-[var(--nx-hero-glass-hover)] text-[var(--nx-hero-text)]'
+          : 'bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-[var(--nx-text)]',
+        className
+      )}
       aria-label="Toggle tema gelap/terang"
       title={isDark ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'}
     >
-      {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-primary" />}
+      {isDark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
     </button>
   );
 }

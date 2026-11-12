@@ -12,7 +12,7 @@ import type { RoleCode, ScopeType } from '../types/auth';
  * 2. Pembina Yayasan cross-branch aggregate / policy access
  * 3. Admin HR institution-scoped access
  * 4. Admin Payroll institution-scoped payroll & limited fields (denied HR mutations & private docs)
- * 5. Kepala Cabang institution-scoped management
+ * 5. Pimpinan Pesantren institution-scoped management
  * 6. Kepala Divisi STRICT division scope (cannot see other divisions in same institution)
  * 7. Kepala Unit STRICT unit scope (cannot see other units in same division)
  * 8. Pegawai self-service / own record only (denied access to coworker records & drafts)
@@ -262,11 +262,11 @@ class RlsSecurityContext {
       .filter((ra) => ra.scope_type === 'division' && ra.scope_id)
       .forEach((ra) => set.add(ra.scope_id!));
 
-    // 2. Admin HR or Kepala Cabang gets all divisions in their institution
+    // 2. Admin HR or Pimpinan Pesantren gets all divisions in their institution
     const userInstitutions = this.current_user_institution_ids();
     if (
       this.roleAssignments.some(
-        (ra) => (ra.role_code === 'admin_hr' || ra.role_code === 'kepala_cabang') && userInstitutions.includes(ra.institution_id || '')
+        (ra) => (ra.role_code === 'admin_hr' || ra.role_code === 'pimpinan_pesantren') && userInstitutions.includes(ra.institution_id || '')
       )
     ) {
       divisions
@@ -305,11 +305,11 @@ class RlsSecurityContext {
     // Self access
     if (this.current_employee_id() === targetEmp.id) return true;
 
-    // Institution roles: Admin HR, Admin Payroll, Kepala Cabang, Recruiter
+    // Institution roles: Admin HR, Admin Payroll, Pimpinan Pesantren, Recruiter
     if (
       this.has_role('admin_hr', targetEmp.institution_id) ||
       this.has_role('admin_payroll', targetEmp.institution_id) ||
-      this.has_role('kepala_cabang', targetEmp.institution_id) ||
+      this.has_role('pimpinan_pesantren', targetEmp.institution_id) ||
       this.has_role('recruiter', targetEmp.institution_id)
     ) {
       return true;
@@ -354,7 +354,7 @@ class RlsSecurityContext {
       userInsts.includes(contract.institution_id) &&
       (this.has_role('admin_hr', contract.institution_id) ||
         this.has_role('admin_payroll', contract.institution_id) ||
-        this.has_role('kepala_cabang', contract.institution_id))
+        this.has_role('pimpinan_pesantren', contract.institution_id))
     ) {
       return true;
     }
@@ -373,11 +373,11 @@ class RlsSecurityContext {
     // Owner can access own folder
     if (folderEmpId === this.current_employee_id()) return true;
 
-    // Admin HR or Kepala Cabang in that institution
+    // Admin HR or Pimpinan Pesantren in that institution
     const userInsts = this.current_user_institution_ids();
     if (
       userInsts.includes(folderInstId) &&
-      (this.has_role('admin_hr', folderInstId) || this.has_role('kepala_cabang', folderInstId))
+      (this.has_role('admin_hr', folderInstId) || this.has_role('pimpinan_pesantren', folderInstId))
     ) {
       return true;
     }

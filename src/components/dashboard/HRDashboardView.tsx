@@ -17,6 +17,7 @@ import {
   DashboardPartialErrorAlert,
   DashboardMetaHeader,
 } from './common/DashboardStateWidgets';
+import { Card } from '../ui';
 
 export function HRDashboardView() {
   const navigate = useNavigate();
@@ -104,151 +105,159 @@ export function HRDashboardView() {
       {/* Partial Errors Banner if any sub-query failed */}
       <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
 
-      {/* Main KPI Cards */}
+      {/* Main KPI Cards using UI Card (Calm Admin 16px) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Pegawai */}
-        <div className="neu-card p-4 flex flex-col justify-between">
+        <Card className="p-4 flex flex-col justify-between rounded-[16px]">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-appText-muted">Total Pegawai Aktif</span>
-            <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
+            <span className="text-xs font-medium text-[var(--nx-text-2)]">Total Pegawai Aktif</span>
+            <div className="w-10 h-10 rounded-xl bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center">
               <Users className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold text-appText dark:text-appText-dark">
+            <div className="text-2xl font-semibold text-[var(--nx-text)] nx-tabular">
               {metrics.totalEmployees}
             </div>
-            <div className="text-[11px] text-appText-muted mt-0.5">
-              Telah resign tahun ini: {metrics.resignedThisYear}
+            <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+              Telah resign tahun ini: <span className="nx-tabular font-medium">{metrics.resignedThisYear}</span>
             </div>
           </div>
-        </div>
+        </Card>
 
         {/* Incomplete Data Alert */}
-        <div
+        <Card
           onClick={() => navigate('/employees')}
-          className={`neu-card p-4 flex flex-col justify-between cursor-pointer hover:border-feedback-warning transition-all ${
-            metrics.incompleteDataCount > 0 ? 'border border-feedback-warning/40' : ''
+          className={`p-4 flex flex-col justify-between rounded-[16px] cursor-pointer hover:bg-[var(--nx-field)]/50 hover:border-[var(--nx-hairline-strong)] transition-colors ${
+            metrics.incompleteDataCount > 0 ? 'border-[var(--nx-warning)]/40' : ''
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-feedback-warning">Data Incomplete</span>
-            <div className="p-2.5 rounded-xl bg-feedback-warning/10 text-feedback-warning">
+            <span className="text-xs font-medium text-[var(--nx-warning)]">Data Incomplete</span>
+            <div className="w-10 h-10 rounded-xl bg-[var(--nx-warning-bg)] text-[var(--nx-warning)] flex items-center justify-center">
               <AlertTriangle className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold text-feedback-warning">
+            <div className="text-2xl font-semibold text-[var(--nx-warning)] nx-tabular">
               {metrics.incompleteDataCount} Pegawai
             </div>
-            <div className="text-[11px] text-appText-muted mt-0.5">
+            <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
               Belum melengkapi NIK / Rekening Bank
             </div>
           </div>
-        </div>
+        </Card>
 
         {/* Pending Document Verifications */}
-        <div
+        <Card
+          role="button"
+          tabIndex={0}
           onClick={() => navigate('/documents')}
-          className="neu-card p-4 flex flex-col justify-between cursor-pointer hover:border-blue-500/40 transition-all"
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/documents'); } }}
+          className="p-4 flex flex-col justify-between rounded-[16px] hover:bg-[var(--nx-field)]/50 hover:border-[var(--nx-hairline-strong)] transition-colors focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)] cursor-pointer"
+          aria-label="Verifikasi Dokumen Pegawai"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-appText-muted">Verifikasi Dokumen</span>
-            <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600">
+            <span className="text-xs font-medium text-[var(--nx-text-2)]">Verifikasi Dokumen</span>
+            <div className="w-10 h-10 rounded-xl bg-[var(--nx-info-bg)] text-[var(--nx-info)] flex items-center justify-center">
               <FileCheck className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-3">
             {partialErrors.documents ? (
-              <div className="text-xs text-feedback-danger">Gagal memuat</div>
+              <div className="text-xs text-[var(--nx-danger)]">Gagal memuat</div>
             ) : (
               <>
-                <div className="text-2xl font-bold text-blue-600">
+                <div className="text-2xl font-semibold text-[var(--nx-info)] nx-tabular">
                   {metrics.pendingDocumentVerifications}
                 </div>
-                <div className="text-[11px] text-feedback-danger font-medium mt-0.5">
-                  {metrics.expiredDocumentsCount} dokumen kadaluarsa
+                <div className="text-[11px] text-[var(--nx-danger)] font-medium mt-0.5">
+                  <span className="nx-tabular">{metrics.expiredDocumentsCount}</span> dokumen kadaluarsa
                 </div>
               </>
             )}
           </div>
-        </div>
+        </Card>
 
         {/* Pending Leave Approvals */}
-        <div
+        <Card
+          role="button"
+          tabIndex={0}
           onClick={() => navigate('/leave')}
-          className="neu-card p-4 flex flex-col justify-between cursor-pointer hover:border-amber-500/40 transition-all"
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/leave'); } }}
+          className="p-4 flex flex-col justify-between rounded-[16px] hover:bg-[var(--nx-field)]/50 hover:border-[var(--nx-hairline-strong)] transition-colors focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)] cursor-pointer"
+          aria-label="Antrean Cuti HR"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-appText-muted">Antrean Cuti HR</span>
-            <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600">
+            <span className="text-xs font-medium text-[var(--nx-text-2)]">Antrean Cuti HR</span>
+            <div className="w-10 h-10 rounded-xl bg-[var(--nx-warning-bg)] text-[var(--nx-warning)] flex items-center justify-center">
               <CalendarClock className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-3">
             {partialErrors.leaves ? (
-              <div className="text-xs text-feedback-danger">Gagal memuat</div>
+              <div className="text-xs text-[var(--nx-danger)]">Gagal memuat</div>
             ) : (
               <>
-                <div className="text-2xl font-bold text-amber-600">
+                <div className="text-2xl font-semibold text-[var(--nx-warning)] nx-tabular">
                   {metrics.pendingLeaveApprovals}
                 </div>
-                <div className="text-[11px] text-appText-muted mt-0.5">
+                <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
                   Menunggu final approval dari HR
                 </div>
               </>
             )}
           </div>
-        </div>
+        </Card>
       </div>
 
       {/* Contract Expiration Radar (3, 2, 1 month buckets) */}
-      <div className="neu-surface p-5 space-y-4">
+      <Card className="rounded-[20px] p-5 space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-appText dark:text-appText-dark flex items-center gap-1.5">
-            <FileBadge className="w-4 h-4 text-primary" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-text)] flex items-center gap-1.5">
+            <FileBadge className="w-4 h-4 text-[var(--nx-brand)]" />
             <span>Radar Jatuh Tempo Kontrak Kerja</span>
           </h3>
           <button
             onClick={() => navigate('/contracts')}
-            className="text-xs font-semibold text-primary hover:underline"
+            className="text-xs font-semibold text-[var(--nx-brand)] hover:underline cursor-pointer"
           >
             Lihat Semua Kontrak
           </button>
         </div>
 
         {partialErrors.contracts ? (
-          <div className="p-3 bg-feedback-danger/10 text-feedback-danger rounded-xl text-xs">
+          <div className="p-3 bg-[var(--nx-danger-bg)] border border-[var(--nx-danger)]/25 text-[var(--nx-danger)] rounded-[12px] text-xs">
             Gagal memuat radar kontrak kerja: {partialErrors.contracts}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="p-3.5 bg-feedback-danger/10 border border-feedback-danger/20 rounded-xl">
-              <div className="text-[10px] uppercase font-bold text-feedback-danger">Dalam 1 Bulan</div>
-              <div className="text-xl font-bold text-feedback-danger mt-1">
+            <div className="p-3.5 bg-[var(--nx-danger-bg)] border border-[var(--nx-danger)]/25 rounded-[16px]">
+              <div className="text-[10px] uppercase font-semibold text-[var(--nx-danger)]">Dalam 1 Bulan</div>
+              <div className="text-xl font-semibold text-[var(--nx-danger)] mt-1 nx-tabular">
                 {metrics.expiringContracts1Month} Kontrak
               </div>
-              <div className="text-[10px] text-appText-muted mt-0.5">Prioritas tinggi perpanjangan</div>
+              <div className="text-[10px] text-[var(--nx-text-2)] mt-0.5">Prioritas tinggi perpanjangan</div>
             </div>
 
-            <div className="p-3.5 bg-feedback-warning/10 border border-feedback-warning/20 rounded-xl">
-              <div className="text-[10px] uppercase font-bold text-feedback-warning">Dalam 2 Bulan</div>
-              <div className="text-xl font-bold text-feedback-warning mt-1">
+            <div className="p-3.5 bg-[var(--nx-warning-bg)] border border-[var(--nx-warning)]/25 rounded-[16px]">
+              <div className="text-[10px] uppercase font-semibold text-[var(--nx-warning)]">Dalam 2 Bulan</div>
+              <div className="text-xl font-semibold text-[var(--nx-warning)] mt-1 nx-tabular">
                 {metrics.expiringContracts2Months} Kontrak
               </div>
-              <div className="text-[10px] text-appText-muted mt-0.5">Perlu evaluasi kinerja</div>
+              <div className="text-[10px] text-[var(--nx-text-2)] mt-0.5">Perlu evaluasi kinerja</div>
             </div>
 
-            <div className="p-3.5 bg-blue-500/10 border border-blue-500/20 rounded-xl">
-              <div className="text-[10px] uppercase font-bold text-blue-600">Dalam 3 Bulan</div>
-              <div className="text-xl font-bold text-blue-600 mt-1">
+            <div className="p-3.5 bg-[var(--nx-info-bg)] border border-[var(--nx-info)]/25 rounded-[16px]">
+              <div className="text-[10px] uppercase font-semibold text-[var(--nx-info)]">Dalam 3 Bulan</div>
+              <div className="text-xl font-semibold text-[var(--nx-info)] mt-1 nx-tabular">
                 {metrics.expiringContracts3Months} Kontrak
               </div>
-              <div className="text-[10px] text-appText-muted mt-0.5">Monitoring persiapan</div>
+              <div className="text-[10px] text-[var(--nx-text-2)] mt-0.5">Monitoring persiapan</div>
             </div>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

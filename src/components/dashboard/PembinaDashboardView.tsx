@@ -85,20 +85,20 @@ export function PembinaDashboardView() {
       <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
 
       {/* Scope Selector */}
-      <div className="neu-surface p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+      <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] rounded-[16px] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2">
-          <Building className="w-4 h-4 text-primary" />
-          <span className="font-semibold text-appText dark:text-appText-dark">
+          <Building className="w-4 h-4 text-[var(--nx-brand)]" />
+          <span className="font-semibold text-[var(--nx-text)]">
             Lingkup Konsolidasi Yayasan:
           </span>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => setSelectedInstitutionId('')}
-            className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+            className={`px-3.5 py-1.5 rounded-full text-xs transition-colors cursor-pointer ${
               !selectedInstitutionId
-                ? 'bg-primary text-white shadow-sm'
-                : 'bg-gray-100 dark:bg-surface-darkElevated text-appText-muted'
+                ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)] font-semibold'
+                : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] font-medium'
             }`}
           >
             Seluruh Yayasan (Gabungan)
@@ -107,10 +107,10 @@ export function PembinaDashboardView() {
             <button
               key={inst.id}
               onClick={() => setSelectedInstitutionId(inst.id)}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+              className={`px-3.5 py-1.5 rounded-full text-xs transition-colors cursor-pointer ${
                 selectedInstitutionId === inst.id
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'bg-gray-100 dark:bg-surface-darkElevated text-appText-muted'
+                  ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)] font-semibold'
+                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] font-medium'
               }`}
             >
               {inst.name}
@@ -129,73 +129,73 @@ export function PembinaDashboardView() {
           {/* Main KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Total Pegawai */}
-            <div className="neu-card p-4 flex flex-col justify-between">
+            <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-appText-muted">Total Pegawai Aktif</span>
-                <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
+                <span className="text-xs font-medium text-[var(--nx-text-2)]">Total Pegawai Aktif</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center">
                   <Users className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-appText dark:text-appText-dark">
+                <div className="text-2xl font-semibold text-[var(--nx-text)] nx-tabular">
                   {metrics.totalEmployees}
                 </div>
-                <div className="text-[11px] text-appText-muted mt-0.5">
-                  Ikhwan: <span className="font-bold text-primary">{metrics.ikhwanCount}</span> • Akhwat:{' '}
-                  <span className="font-bold text-pink-600">{metrics.akhwatCount}</span>
+                <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+                  Ikhwan: <span className="font-semibold nx-tabular text-[var(--nx-brand)]">{metrics.ikhwanCount}</span> • Akhwat:{' '}
+                  <span className="font-semibold nx-tabular text-[var(--nx-gold-ink)]">{metrics.akhwatCount}</span>
                 </div>
               </div>
             </div>
 
             {/* Kontrak Kerja */}
-            <div className="neu-card p-4 flex flex-col justify-between">
+            <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-appText-muted">Kontrak Aktif</span>
-                <div className="p-2.5 rounded-xl bg-feedback-success/10 text-feedback-success">
+                <span className="text-xs font-medium text-[var(--nx-text-2)]">Kontrak Aktif</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-success-bg)] text-[var(--nx-success)] flex items-center justify-center">
                   <FileBadge className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-appText dark:text-appText-dark">
+                <div className="text-2xl font-semibold text-[var(--nx-text)] nx-tabular">
                   {metrics.activeContractsCount}
                 </div>
-                <div className="text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-0.5">
-                  {metrics.expiringContractsCount} mendekati jatuh tempo (≤ 60 hari)
+                <div className="text-[11px] text-[var(--nx-warning)] font-medium mt-0.5">
+                  <span className="nx-tabular font-semibold">{metrics.expiringContractsCount}</span> mendekati jatuh tempo (≤ 60 hari)
                 </div>
               </div>
             </div>
 
             {/* Antrean Approval Cuti */}
-            <div className="neu-card p-4 flex flex-col justify-between">
+            <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-appText-muted">Pengajuan Cuti Pending</span>
-                <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600">
+                <span className="text-xs font-medium text-[var(--nx-text-2)]">Pengajuan Cuti Pending</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-warning-bg)] text-[var(--nx-warning)] flex items-center justify-center">
                   <CalendarClock className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-appText dark:text-appText-dark">
+                <div className="text-2xl font-semibold text-[var(--nx-text)] nx-tabular">
                   {metrics.pendingLeaveApprovals}
                 </div>
-                <div className="text-[11px] text-appText-muted mt-0.5">
+                <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
                   Menunggu peninjauan pimpinan & HR
                 </div>
               </div>
             </div>
 
-            {/* Beban Payroll Terakhir */}
-            <div className="neu-card p-4 flex flex-col justify-between border border-primary/20">
+            {/* Beban Payroll Terakhir (Solid Financial Card) */}
+            <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline-strong)] p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-primary">Beban Gaji ({metrics.latestPayrollPeriod})</span>
-                <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
+                <span className="text-xs font-semibold text-[var(--nx-brand)]">Beban Gaji ({metrics.latestPayrollPeriod})</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center">
                   <Banknote className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-primary dark:text-primary-light">
+                <div className="text-2xl font-semibold text-[var(--nx-brand)] nx-tabular">
                   Rp {metrics.totalMonthlyPayrollNet.toLocaleString('id-ID')}
                 </div>
-                <div className="text-[11px] text-feedback-success font-medium mt-0.5 flex items-center gap-1">
+                <div className="text-[11px] text-[var(--nx-success)] font-medium mt-0.5 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Diterbitkan & Terkunci Resmi</span>
                 </div>
@@ -206,56 +206,58 @@ export function PembinaDashboardView() {
           {/* Secondary Overview Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Kepatuhan Dokumen */}
-            <div className="neu-surface p-5 space-y-3">
+            <div className="bg-[var(--nx-surface)] rounded-[20px] border border-[var(--nx-hairline)] p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-appText dark:text-appText-dark flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-text)] flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[var(--nx-success)]" />
                   <span>Kepatuhan Dokumen Pegawai</span>
                 </h3>
-                <span
-                  className="text-[11px] text-primary font-semibold cursor-pointer"
+                <button
+                  type="button"
+                  className="text-[11px] text-[var(--nx-brand)] font-semibold cursor-pointer hover:underline"
                   onClick={() => navigate('/documents')}
                 >
                   Kelola
-                </span>
+                </button>
               </div>
               <div className="grid grid-cols-2 gap-3 text-center">
-                <div className="p-3 bg-feedback-success/10 rounded-xl">
-                  <div className="text-xl font-bold text-feedback-success">
+                <div className="p-3.5 bg-[var(--nx-success-bg)] border border-[var(--nx-success)]/20 rounded-[12px]">
+                  <div className="text-xl font-semibold text-[var(--nx-success)] nx-tabular">
                     {metrics.verifiedDocumentsCount}
                   </div>
-                  <div className="text-[11px] text-feedback-success font-medium">Terverifikasi Sah</div>
+                  <div className="text-[11px] text-[var(--nx-success)] font-semibold mt-0.5">Terverifikasi Sah</div>
                 </div>
-                <div className="p-3 bg-amber-500/10 rounded-xl">
-                  <div className="text-xl font-bold text-amber-600">
+                <div className="p-3.5 bg-[var(--nx-warning-bg)] border border-[var(--nx-warning)]/20 rounded-[12px]">
+                  <div className="text-xl font-semibold text-[var(--nx-warning)] nx-tabular">
                     {metrics.pendingDocumentsCount}
                   </div>
-                  <div className="text-[11px] text-amber-600 font-medium">Menunggu Verifikasi</div>
+                  <div className="text-[11px] text-[var(--nx-warning)] font-semibold mt-0.5">Menunggu Verifikasi</div>
                 </div>
               </div>
             </div>
 
             {/* Audit Log Security Quick Banner */}
-            <div className="neu-surface p-5 space-y-3">
+            <div className="bg-[var(--nx-surface)] rounded-[20px] border border-[var(--nx-hairline-strong)] p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-appText dark:text-appText-dark flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-blue-600" />
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-text)] flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-[var(--nx-info)]" />
                   <span>Rekam Audit 7 Hari Terakhir</span>
                 </h3>
-                <span
-                  className="text-[11px] text-primary font-semibold cursor-pointer"
+                <button
+                  type="button"
+                  className="text-[11px] text-[var(--nx-brand)] font-semibold cursor-pointer hover:underline"
                   onClick={() => navigate('/audit')}
                 >
                   Buka Audit Trail
-                </span>
+                </button>
               </div>
-              <p className="text-xs text-appText-muted">
-                Terdapat <strong className="text-appText font-bold">{metrics.recentAuditCount} mutasi data</strong> tercatat
+              <p className="text-xs text-[var(--nx-text-2)]">
+                Terdapat <strong className="text-[var(--nx-text)] font-semibold nx-tabular">{metrics.recentAuditCount} mutasi data</strong> tercatat
                 pada sistem (termasuk penerbitan slip, approval cuti, mutasi role, dan unggah dokumen).
               </p>
-              <div className="p-2.5 bg-blue-50/60 dark:bg-blue-900/10 border border-blue-200/50 rounded-xl text-[11px] text-blue-700 dark:text-blue-300 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>Seluruh mutasi bersifat append-only immutable dan terlindungi trigger PostgreSQL.</span>
+              <div className="p-3 bg-[var(--nx-field)] border border-[var(--nx-hairline)] rounded-[12px] text-[11px] text-[var(--nx-text)] flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 shrink-0 text-[var(--nx-brand)]" />
+                <span>Seluruh riwayat aktivitas tercatat secara permanen dan terlindungi oleh sistem keamanan yayasan.</span>
               </div>
             </div>
           </div>

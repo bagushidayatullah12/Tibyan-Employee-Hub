@@ -1,7 +1,8 @@
-import { supabase } from '../../../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
 import type { RecruiterDashboardMetrics } from '../../../types/dashboard';
 import {
   executeDbQuery,
+  createSuccessEnvelope,
   type DashboardEnvelope,
 } from '../dashboardResult';
 
@@ -10,6 +11,20 @@ export const recruiterMetricService = {
     institutionId?: string,
     isDemoSession = false
   ): Promise<DashboardEnvelope<RecruiterDashboardMetrics>> {
+    if (isDemoSession || !isSupabaseConfigured()) {
+      return createSuccessEnvelope(
+        {
+          activeJobsCount: 3,
+          totalApplicationsCount: 28,
+          pendingScreeningCount: 12,
+          interviewStageCount: 6,
+          offeredCount: 2,
+          hiredCount: 8,
+        },
+        false
+      );
+    }
+
     const partialErrors: Record<string, string> = {};
     const lastUpdated = new Date().toISOString();
 

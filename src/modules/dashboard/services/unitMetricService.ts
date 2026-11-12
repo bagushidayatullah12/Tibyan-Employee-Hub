@@ -1,8 +1,10 @@
-import { supabase } from '../../../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../../../lib/supabase';
 import type { UnitDashboardMetrics } from '../../../types/dashboard';
+import { getStoredEmployees } from '../../employees/initialEmployees';
 import {
   executeDbQuery,
   executeCountQuery,
+  createSuccessEnvelope,
   type DashboardEnvelope,
 } from '../dashboardResult';
 
@@ -15,6 +17,24 @@ export const unitMetricService = {
     unitId?: string,
     isDemoSession = false
   ): Promise<DashboardEnvelope<UnitDashboardMetrics>> {
+    if (isDemoSession || !isSupabaseConfigured()) {
+      const unitEmps = getStoredEmployees().filter(
+        (e) => e.primary_assignment?.unit?.name === "Markaz Tahfizh Al-Qur'an"
+      );
+      const count = unitEmps.length;
+      return createSuccessEnvelope(
+        {
+          unitName: "Markaz Tahfizh Al-Qur'an",
+          unitMembersCount: count,
+          pendingUnitApprovals: 0,
+          onLeaveTodayCount: 0,
+          presentTodayCount: count,
+          attendanceRateToday: 100,
+        },
+        false
+      );
+    }
+
     const partialErrors: Record<string, string> = {};
     const lastUpdated = new Date().toISOString();
     const today = new Date().toISOString().split('T')[0];

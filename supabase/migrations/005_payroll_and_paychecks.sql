@@ -20,13 +20,20 @@ CREATE TABLE IF NOT EXISTS public.payroll_periods (
     CONSTRAINT chk_period_dates CHECK (gregorian_end >= gregorian_start)
 );
 
--- Seed initial Hijri period for Ikhwan and Akhwat (Syawwal 1447 H)
-INSERT INTO public.payroll_periods (institution_id, hijri_month, hijri_month_name, hijri_year, period_code, gregorian_start, gregorian_end, status)
+-- Ensure foundational institutions exist for foreign key integrity
+INSERT INTO public.institutions (id, name, slug, branch_type, address, phone, email, active)
 VALUES
-    ('11111111-1111-1111-1111-111111111111', 10, 'Syawwal', 1447, '1447-10-IKH', '2026-04-01', '2026-04-30', 'published'),
-    ('22222222-2222-2222-2222-222222222222', 10, 'Syawwal', 1447, '1447-10-AKH', '2026-04-01', '2026-04-30', 'published'),
-    ('11111111-1111-1111-1111-111111111111', 11, 'Dzulqa''dah', 1447, '1447-11-IKH', '2026-05-01', '2026-05-30', 'open'),
-    ('22222222-2222-2222-2222-222222222222', 11, 'Dzulqa''dah', 1447, '1447-11-AKH', '2026-05-01', '2026-05-30', 'open')
+    ('11111111-1111-1111-1111-111111111111', 'Ponpes At Tibyan Ikhwan', 'ikhwan', 'ikhwan', 'Jl. Pesantren No. 1, Kampus Ikhwan At Tibyan', '+62 812-1111-2222', 'ikhwan@tibyan.sch.id', true),
+    ('22222222-2222-2222-2222-222222222222', 'Ponpes At Tibyan Akhwat', 'akhwat', 'akhwat', 'Jl. Pesantren No. 2, Kampus Akhwat At Tibyan', '+62 812-3333-4444', 'akhwat@tibyan.sch.id', true)
+ON CONFLICT (id) DO NOTHING;
+
+-- Seed initial Hijri period for Ikhwan and Akhwat (Syawwal 1447 H)
+INSERT INTO public.payroll_periods (id, institution_id, hijri_month, hijri_month_name, hijri_year, period_code, gregorian_start, gregorian_end, status)
+VALUES
+    ('70000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 10, 'Syawwal', 1447, '1447-10-IKH', '2026-04-01', '2026-04-30', 'published'),
+    ('70000000-0000-0000-0000-000000000002', '22222222-2222-2222-2222-222222222222', 10, 'Syawwal', 1447, '1447-10-AKH', '2026-04-01', '2026-04-30', 'published'),
+    ('70000000-0000-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111', 11, 'Dzulqa''dah', 1447, '1447-11-IKH', '2026-05-01', '2026-05-30', 'open'),
+    ('70000000-0000-0000-0000-000000000004', '22222222-2222-2222-2222-222222222222', 11, 'Dzulqa''dah', 1447, '1447-11-AKH', '2026-05-01', '2026-05-30', 'open')
 ON CONFLICT (institution_id, period_code) DO NOTHING;
 
 -- 2. PAYROLL IMPORTS (Staging import file metadata & summary)

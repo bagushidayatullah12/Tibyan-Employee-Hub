@@ -86,21 +86,21 @@ export function RecruiterDashboardView() {
       <DashboardPartialErrorAlert partialErrors={partialErrors} onRetry={loadData} />
 
       {/* Top Banner */}
-      <div className="neu-surface p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-3 rounded-2xl bg-primary text-white shadow-md">
+          <div className="w-12 h-12 rounded-2xl bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] border border-[var(--nx-hairline)] flex items-center justify-center shrink-0">
             <UserPlus className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)] uppercase tracking-wider">
                 Talent Acquisition
               </span>
-              <span className="text-[10px] font-mono text-appText-muted">
+              <span className="text-[10px] font-mono text-[var(--nx-text-3)]">
                 {activeInstitution?.name || 'Yayasan Ponpes At Tibyan'}
               </span>
             </div>
-            <h2 className="text-base sm:text-lg font-bold text-appText dark:text-appText-dark mt-0.5">
+            <h2 className="text-base sm:text-lg font-bold text-[var(--nx-text)] mt-0.5">
               {isAr ? 'إدارة التوظيف والمتقدمين' : 'Pipeline Rekrutmen & Lowongan Aktif'}
             </h2>
           </div>
@@ -108,19 +108,19 @@ export function RecruiterDashboardView() {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => window.open('/careers', '_blank')}
-            className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1.5"
+            onClick={() => window.open('/careers', '_blank', 'noopener,noreferrer')}
+            className="bg-[var(--nx-surface-pressed)] text-[var(--nx-text)] hover:opacity-90 active:scale-[0.98] transition-all text-xs px-3.5 py-2 flex items-center gap-1.5 rounded-full font-medium cursor-pointer"
             title="Buka portal karir publik"
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            <span>Portal Karir Publik</span>
+            <span>Portal Karir</span>
           </button>
           <button
             onClick={() => navigate('/recruitment')}
-            className="btn-primary text-xs px-3 py-1.5 flex items-center gap-1.5"
+            className="bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 active:scale-[0.98] transition-all text-xs px-4 py-2 flex items-center gap-1.5 rounded-full font-medium cursor-pointer"
           >
             <span>Kelola Kandidat</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
           </button>
         </div>
       </div>
@@ -137,54 +137,54 @@ export function RecruiterDashboardView() {
           {/* Main KPI Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {/* Lowongan Terbuka */}
-            <div className="neu-card p-4 flex flex-col justify-between">
+            <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-appText-muted">Lowongan Dibuka</span>
-                <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
+                <span className="text-xs font-medium text-[var(--nx-text-2)]">Lowongan Dibuka</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center">
                   <Briefcase className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-appText dark:text-appText-dark">
+                <div className="text-2xl font-semibold text-[var(--nx-text)] nx-tabular">
                   {metrics.activeJobsCount} Posisi
                 </div>
-                <div className="text-[11px] text-appText-muted mt-0.5">
+                <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
                   Ditayangkan di portal karir santri/asatidz
                 </div>
               </div>
             </div>
 
             {/* Total Pelamar */}
-            <div className="neu-card p-4 flex flex-col justify-between">
+            <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-appText-muted">Total Berkas Masuk</span>
-                <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600">
+                <span className="text-xs font-medium text-[var(--nx-text-2)]">Total Berkas Masuk</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-info-bg)] text-[var(--nx-info)] flex items-center justify-center">
                   <Users className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-blue-600">
+                <div className="text-2xl font-semibold text-[var(--nx-info)] nx-tabular">
                   {metrics.totalApplicationsCount} Pelamar
                 </div>
-                <div className="text-[11px] text-appText-muted mt-0.5">
+                <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
                   Seluruh cabang & posisi
                 </div>
               </div>
             </div>
 
             {/* Diterima / Konversi */}
-            <div className="neu-card p-4 flex flex-col justify-between">
+            <div className="bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-feedback-success">Kandidat Diterima</span>
-                <div className="p-2.5 rounded-xl bg-feedback-success/10 text-feedback-success">
+                <span className="text-xs font-medium text-[var(--nx-success)]">Kandidat Diterima</span>
+                <div className="w-10 h-10 rounded-xl bg-[var(--nx-success-bg)] text-[var(--nx-success)] flex items-center justify-center">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-2xl font-bold text-feedback-success">
+                <div className="text-2xl font-semibold text-[var(--nx-success)] nx-tabular">
                   {metrics.hiredCount} Pegawai Baru
                 </div>
-                <div className="text-[11px] text-appText-muted mt-0.5">
+                <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
                   Siap di-onboard ke data pegawai
                 </div>
               </div>
@@ -192,67 +192,67 @@ export function RecruiterDashboardView() {
           </div>
 
           {/* 5-Stage Recruitment Funnel */}
-          <div className="neu-surface p-5 space-y-4">
+          <div className="bg-[var(--nx-surface)] rounded-[20px] border border-[var(--nx-hairline)] p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-appText dark:text-appText-dark flex items-center gap-1.5">
-                <TrendingUp className="w-4 h-4 text-primary" />
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-text)] flex items-center gap-1.5">
+                <TrendingUp className="w-4 h-4 text-[var(--nx-brand)]" />
                 <span>Tahapan Corong Seleksi (Funnel)</span>
               </h3>
               <button
                 onClick={() => navigate('/recruitment')}
-                className="text-xs text-primary font-semibold hover:underline"
+                className="text-xs text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
               >
                 Buka Pipeline Lengkap
               </button>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              <div className="p-3 bg-gray-50 dark:bg-surface-darkElevated rounded-xl space-y-1">
-                <span className="text-[10px] uppercase font-bold text-appText-muted">1. Masuk</span>
-                <div className="text-xl font-bold text-appText dark:text-appText-dark">
+              <div className="p-3.5 bg-[var(--nx-field)] border border-[var(--nx-hairline)] rounded-[12px] space-y-1">
+                <span className="text-[10px] uppercase font-semibold text-[var(--nx-text-2)]">1. Masuk</span>
+                <div className="text-xl font-semibold text-[var(--nx-text)] nx-tabular">
                   {metrics.totalApplicationsCount}
                 </div>
-                <div className="text-[10px] text-appText-muted">Pendaftar baru</div>
+                <div className="text-[10px] text-[var(--nx-text-3)]">Pendaftar baru</div>
               </div>
 
-              <div className="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-xl space-y-1">
-                <span className="text-[10px] uppercase font-bold text-amber-700 dark:text-amber-400">
+              <div className="p-3.5 bg-[var(--nx-warning-bg)] border border-[var(--nx-warning)]/25 rounded-[12px] space-y-1">
+                <span className="text-[10px] uppercase font-semibold text-[var(--nx-warning)]">
                   2. Screening
                 </span>
-                <div className="text-xl font-bold text-amber-700 dark:text-amber-400">
+                <div className="text-xl font-semibold text-[var(--nx-warning)] nx-tabular">
                   {metrics.pendingScreeningCount}
                 </div>
-                <div className="text-[10px] text-amber-600/80">Seleksi berkas</div>
+                <div className="text-[10px] text-[var(--nx-text-2)]">Seleksi berkas</div>
               </div>
 
-              <div className="p-3 bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900 rounded-xl space-y-1">
-                <span className="text-[10px] uppercase font-bold text-blue-700 dark:text-blue-400">
+              <div className="p-3.5 bg-[var(--nx-info-bg)] border border-[var(--nx-info)]/25 rounded-[12px] space-y-1">
+                <span className="text-[10px] uppercase font-semibold text-[var(--nx-info)]">
                   3. Interview
                 </span>
-                <div className="text-xl font-bold text-blue-700 dark:text-blue-400">
+                <div className="text-xl font-semibold text-[var(--nx-info)] nx-tabular">
                   {metrics.interviewStageCount}
                 </div>
-                <div className="text-[10px] text-blue-600/80">Wawancara & tes</div>
+                <div className="text-[10px] text-[var(--nx-text-2)]">Wawancara & tes</div>
               </div>
 
-              <div className="p-3 bg-purple-50 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-900 rounded-xl space-y-1">
-                <span className="text-[10px] uppercase font-bold text-purple-700 dark:text-purple-400">
+              <div className="p-3.5 bg-[var(--nx-brand-soft)] border border-[var(--nx-brand)]/25 rounded-[12px] space-y-1">
+                <span className="text-[10px] uppercase font-semibold text-[var(--nx-brand)]">
                   4. Offering
                 </span>
-                <div className="text-xl font-bold text-purple-700 dark:text-purple-400">
+                <div className="text-xl font-semibold text-[var(--nx-brand)] nx-tabular">
                   {metrics.offeredCount}
                 </div>
-                <div className="text-[10px] text-purple-600/80">Penawaran kerja</div>
+                <div className="text-[10px] text-[var(--nx-text-2)]">Penawaran kerja</div>
               </div>
 
-              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900 rounded-xl space-y-1">
-                <span className="text-[10px] uppercase font-bold text-emerald-700 dark:text-emerald-400">
+              <div className="p-3.5 bg-[var(--nx-success-bg)] border border-[var(--nx-success)]/25 rounded-[12px] space-y-1">
+                <span className="text-[10px] uppercase font-semibold text-[var(--nx-success)]">
                   5. Diterima
                 </span>
-                <div className="text-xl font-bold text-emerald-700 dark:text-emerald-400">
+                <div className="text-xl font-semibold text-[var(--nx-success)] nx-tabular">
                   {metrics.hiredCount}
                 </div>
-                <div className="text-[10px] text-emerald-600/80">Lolos seleksi</div>
+                <div className="text-[10px] text-[var(--nx-text-2)]">Lolos seleksi</div>
               </div>
             </div>
           </div>
