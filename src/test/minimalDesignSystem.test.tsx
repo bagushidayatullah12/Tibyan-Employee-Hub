@@ -278,7 +278,7 @@ describe('Full Minimalism Design System & Minimal Primitives Suite', () => {
       const manifestJson = JSON.parse(manifest);
 
       expect(manifestJson.name).toBe('Tibyan Employee Hub');
-      expect(manifestJson.short_name).toBe('Tibyan Hub');
+      expect(manifestJson.short_name).toBe('Tibyan Employee Hub');
       expect(['#eaefef', '#e7eded', '#ccd0cf', '#f4f6f8']).toContain(manifestJson.background_color.toLowerCase());
       expect(manifestJson.theme_color).toBe('#253745');
       expect(manifestJson.icons.length).toBeGreaterThanOrEqual(2);

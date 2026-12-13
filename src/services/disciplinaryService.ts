@@ -1,5 +1,11 @@
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { resolveLiveEmployeeUuid } from '../utils/uuid';
+import {
+  supabase,
+  isSupabaseConfigured,
+  hasAuthenticatedSupabaseSession,
+} from '../lib/supabase';
+import { isValidUuid, resolveLiveEmployeeUuid, isTestEnv } from '../utils/uuid';
+import { isDevProxyCircuitOpen } from '../utils/devLocalNetworkGuard';
+import { formatInstitutionDisplayName } from '../utils/institutionFormat';
 import type {
   DisciplinaryRecord,
   CreateDisciplinaryPayload,
@@ -7,8 +13,12 @@ import type {
 } from '../types/disciplinary';
 
 const DISCIPLINARY_STORAGE_KEY = 'tibyan_disciplinary_records';
+const LEGACY_MOCK_DISCIPLINARY_IDS = new Set(['disc-001', 'disc-002', 'disc-003', 'disc-004']);
 
-export const INITIAL_DISCIPLINARY_RECORDS: DisciplinaryRecord[] = [
+const useLiveDisciplinaryMode = (): boolean =>
+  !import.meta.env.DEV || (isSupabaseConfigured() && !isTestEnv());
+
+export const INITIAL_DISCIPLINARY_RECORDS: DisciplinaryRecord[] = import.meta.env.DEV ? [
   {
     id: 'disc-001',
     employee_id: 'emp-ikh-002',
@@ -103,19 +113,35 @@ export const INITIAL_DISCIPLINARY_RECORDS: DisciplinaryRecord[] = [
     created_at: '2026-08-10T15:00:00Z',
     updated_at: '2026-08-10T15:00:00Z',
   },
-];
+] : [];
 
 function getStoredRecords(): DisciplinaryRecord[] {
+  const liveMode = useLiveDisciplinaryMode();
   try {
-    if (typeof localStorage === 'undefined') return INITIAL_DISCIPLINARY_RECORDS;
+    if (typeof localStorage === 'undefined') {
+      return liveMode ? [] : INITIAL_DISCIPLINARY_RECORDS;
+    }
     const raw = localStorage.getItem(DISCIPLINARY_STORAGE_KEY);
     if (!raw) {
+      if (liveMode || !import.meta.env.DEV) {
+        return [];
+      }
       localStorage.setItem(DISCIPLINARY_STORAGE_KEY, JSON.stringify(INITIAL_DISCIPLINARY_RECORDS));
       return INITIAL_DISCIPLINARY_RECORDS;
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw) as DisciplinaryRecord[];
+    if (liveMode && Array.isArray(parsed)) {
+      const cleaned = parsed.filter(
+        (r) => r && r.id && !LEGACY_MOCK_DISCIPLINARY_IDS.has(String(r.id).toLowerCase())
+      );
+      if (cleaned.length !== parsed.length) {
+        localStorage.setItem(DISCIPLINARY_STORAGE_KEY, JSON.stringify(cleaned));
+      }
+      return cleaned;
+    }
+    return parsed;
   } catch {
-    return INITIAL_DISCIPLINARY_RECORDS;
+    return liveMode || !import.meta.env.DEV ? [] : INITIAL_DISCIPLINARY_RECORDS;
   }
 }
 
@@ -133,7 +159,12 @@ export const disciplinaryService = {
    * Mengambil daftar data pelanggaran dengan filter dinamis
    */
   async getDisciplinaryRecords(filter: DisciplinaryFilterOptions = {}): Promise<DisciplinaryRecord[]> {
-    if (!isSupabaseConfigured()) {
+    if (
+      !isSupabaseConfigured() ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      isDevProxyCircuitOpen() ||
+      !(await hasAuthenticatedSupabaseSession())
+    ) {
       let records = getStoredRecords();
 
       if (filter.employeeId) {
@@ -190,7 +221,7 @@ export const disciplinaryService = {
           query = query.eq('employee_id', targetUuid);
         }
       }
-      if (filter.institutionId && filter.institutionId !== 'all') {
+      if (filter.institutionId && filter.institutionId !== 'all' && isValidUuid(filter.institutionId)) {
         query = query.eq('institution_id', filter.institutionId);
       }
       if (filter.category && filter.category !== 'all') {
@@ -217,7 +248,8 @@ export const disciplinaryService = {
         ...d,
         employee_name: d.employees?.full_name || d.employee_name || 'Pegawai',
         employee_code: d.employees?.employee_code || d.employee_code || '-',
-        institution_name: d.institutions?.name || d.institution_name,
+        institution_name:
+          formatInstitutionDisplayName(d.institutions?.name || d.institution_name) || undefined,
       }));
 
       if (!filter.employeeId && !filter.category && !filter.severity && !filter.status && !filter.search) {

@@ -48,7 +48,7 @@ if (-not $pubKey -or -not $privKey) {
         VAPID_PRIVATE_KEY   = $privKey
         VAPID_SUBJECT       = "mailto:admin@attibyan.sch.id"
         PUSH_WEBHOOK_SECRET = $webhookSecret
-        PROJECT_REF         = "bijibaewmhlbnzgnyuoe"
+        PROJECT_REF         = "gclbfgszstthdsbtwsjg"
         GENERATED_AT        = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssZ")
     }
 
@@ -74,7 +74,7 @@ Write-Host "# A. Login ke akun Supabase Anda (hanya jika belum pernah login):" -
 Write-Host "npx supabase login" -ForegroundColor Yellow
 Write-Host ""
 Write-Host "# B. Hubungkan direktori lokal ke proyek Supabase:" -ForegroundColor White
-Write-Host "npx supabase link --project-ref bijibaewmhlbnzgnyuoe" -ForegroundColor Yellow
+Write-Host "npx supabase link --project-ref gclbfgszstthdsbtwsjg" -ForegroundColor Yellow
 Write-Host ""
 Write-Host "# C. Set rahasia Edge Function:" -ForegroundColor White
 Write-Host "npx supabase secrets set VAPID_PUBLIC_KEY=""$pubKey"" VAPID_PRIVATE_KEY=""$privKey"" VAPID_SUBJECT=""mailto:admin@attibyan.sch.id"" PUSH_WEBHOOK_SECRET=""$webhookSecret""" -ForegroundColor Yellow
@@ -85,7 +85,7 @@ Write-Host " LANGKAH 3: SIMPAN DI SUPABASE VAULT & JALANKAN MIGRATION 034   " -F
 Write-Host "-----------------------------------------------------------------" -ForegroundColor Gray
 Write-Host "Buka: Supabase Dashboard -> SQL Editor, lalu jalankan query ini:" -ForegroundColor White
 Write-Host "DELETE FROM vault.secrets WHERE name IN ('project_url', 'push_webhook_secret');" -ForegroundColor Green
-Write-Host "SELECT vault.create_secret('https://bijibaewmhlbnzgnyuoe.supabase.co', 'project_url');" -ForegroundColor Green
+Write-Host "SELECT vault.create_secret('https://gclbfgszstthdsbtwsjg.supabase.co', 'project_url');" -ForegroundColor Green
 Write-Host "SELECT vault.create_secret('$webhookSecret', 'push_webhook_secret');" -ForegroundColor Green
 Write-Host ""
 Write-Host "Kemudian salin & jalankan seluruh isi file migration:" -ForegroundColor White

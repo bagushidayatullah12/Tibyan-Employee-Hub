@@ -5,9 +5,16 @@ import type {
   SetEmployeeLeaveOverridePayload,
 } from '../../types/leave';
 import { organizationService } from '../organization/organizationService';
-import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  hasAuthenticatedSupabaseSession,
+} from '../../lib/supabase';
 import { resolveLiveEmployeeUuid, isValidUuid } from '../../utils/uuid';
 import { cloudSyncService } from '../../services/cloudSyncService';
+import { isSameEmployeeIdentifier } from '../../utils/notificationEngine';
+import { isDevProxyCircuitOpen } from '../../utils/devLocalNetworkGuard';
+import { getStoredEmployeesReadonly } from '../employees/initialEmployees';
 
 export const LEAVE_QUOTA_STORAGE_KEY = 'tibyan_unit_leave_quotas';
 export const LEAVE_CUSTOM_QUOTA_STORAGE_KEY = 'tibyan_unit_custom_leave_quotas_v2';
@@ -54,6 +61,17 @@ export interface CustomUnitQuotaRecord {
   annualLeaveQuota: number;
   updatedAt?: string;
   updatedBy?: string;
+}
+
+export type LeaveQuotaRestoreMode = 'full' | 'half_used' | 'half_quota';
+
+export interface LeaveQuotaRestorationResult {
+  mode: LeaveQuotaRestoreMode;
+  nextQuota: number;
+  nextEffectiveUsedDays: number;
+  nextUsedLeaveAdjustment: number;
+  restoredDays: number;
+  suggestedReason: string;
 }
 
 export const unitLeaveQuotaService = {
@@ -426,24 +444,44 @@ export const unitLeaveQuotaService = {
    * Menarik daftar override kuota cuti dari tabel `public.employee_leave_quota_overrides` di Supabase
    */
   async syncEmployeeLeaveOverridesFromRemote(): Promise<EmployeeLeaveOverride[]> {
-    if (!isSupabaseConfigured()) return this.getEmployeeLeaveOverrides();
+    if (
+      !isSupabaseConfigured() ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      isDevProxyCircuitOpen() ||
+      !(await hasAuthenticatedSupabaseSession())
+    ) {
+      return this.getEmployeeLeaveOverrides();
+    }
     try {
       const { data, error } = await supabase
         .from('employee_leave_quota_overrides')
         .select('*');
 
       if (!error && Array.isArray(data)) {
-        const mapped: EmployeeLeaveOverride[] = data.map((d) => ({
-          id: d.id,
-          employee_id: d.employee_id,
-          institution_id: d.institution_id,
-          year: d.year,
-          annual_leave_quota: d.annual_leave_quota,
-          used_leave_adjustment: d.used_leave_adjustment,
-          reason: d.reason,
-          created_at: d.created_at,
-          updated_at: d.updated_at,
-        }));
+        const storedEmps = getStoredEmployeesReadonly();
+        const mapped: EmployeeLeaveOverride[] = data.map((d) => {
+          const matchedEmp = storedEmps.find(
+            (e) =>
+              e.id === d.employee_id ||
+              isSameEmployeeIdentifier(e.id, String(d.employee_id || ''))
+          );
+          return {
+            id: d.id,
+            employee_id: d.employee_id,
+            employee_code: matchedEmp?.employee_code,
+            employee_name: matchedEmp?.full_name,
+            institution_id: d.institution_id,
+            year: d.year,
+            annual_leave_quota: d.annual_leave_quota,
+            used_leave_adjustment: d.used_leave_adjustment,
+            returned_request_ids: Array.isArray(d.returned_request_ids)
+              ? d.returned_request_ids.map(String)
+              : undefined,
+            reason: d.reason || d.notes || '',
+            created_at: d.created_at,
+            updated_at: d.updated_at,
+          };
+        });
         this.saveEmployeeLeaveOverrides(mapped);
         return mapped;
       }
@@ -469,6 +507,7 @@ export const unitLeaveQuotaService = {
           Number(o.year) === Number(year) &&
           (o.employee_id === employeeId ||
             o.id === employeeId ||
+            isSameEmployeeIdentifier(o.employee_id, employeeId) ||
             (o.employee_id && o.employee_id.toLowerCase() === cleanId) ||
             (o.employee_code && o.employee_code.toLowerCase() === cleanId) ||
             (o.employee_name && o.employee_name.toLowerCase() === cleanId))
@@ -486,6 +525,104 @@ export const unitLeaveQuotaService = {
     if (!employeeId) return 0;
     const override = this.getEmployeeLeaveOverride(employeeId, year);
     return override?.used_leave_adjustment ?? 0;
+  },
+
+  /**
+   * Menghitung penyesuaian jatah kuota & hari terpakai untuk pengembalian penuh (100%),
+   * pengembalian 1/2 jatah cuti terpakai/defisit (50%), atau penambahan 1/2 kuota standar.
+   */
+  calculateLeaveQuotaRestoration(params: {
+    currentQuota: number;
+    standardUnitQuota: number;
+    currentEffectiveUsedDays: number;
+    approvedSystemDays?: number;
+    mode: LeaveQuotaRestoreMode;
+  }): LeaveQuotaRestorationResult {
+    const stdQuota =
+      params.standardUnitQuota > 0
+        ? Math.round(params.standardUnitQuota)
+        : DEFAULT_STANDARD_ANNUAL_LEAVE_DAYS;
+    const currentQuota = Math.max(1, Math.min(90, Math.round(params.currentQuota || stdQuota)));
+    const sysUsed = Math.max(0, Math.round(params.approvedSystemDays || 0));
+    const curUsed = Math.max(0, Math.round(params.currentEffectiveUsedDays || 0));
+
+    if (params.mode === 'full') {
+      const nextQuota = Math.min(90, Math.max(currentQuota, stdQuota));
+      const nextEffectiveUsedDays = 0;
+      const nextUsedLeaveAdjustment = -sysUsed;
+      const restoredDays = curUsed + Math.max(0, nextQuota - currentQuota);
+      return {
+        mode: 'full',
+        nextQuota,
+        nextEffectiveUsedDays,
+        nextUsedLeaveAdjustment,
+        restoredDays,
+        suggestedReason: 'Pengembalian penuh (100%) jatah cuti tahunan pegawai oleh Admin HR',
+      };
+    }
+
+    if (params.mode === 'half_used') {
+      if (curUsed > 0) {
+        const returnedFromUsed = Math.max(1, Math.ceil(curUsed / 2));
+        const nextEffectiveUsedDays = Math.max(0, curUsed - returnedFromUsed);
+        const nextQuota = Math.min(90, Math.max(currentQuota, stdQuota));
+        const nextUsedLeaveAdjustment = nextEffectiveUsedDays - sysUsed;
+        const restoredDays = returnedFromUsed + Math.max(0, nextQuota - currentQuota);
+        return {
+          mode: 'half_used',
+          nextQuota,
+          nextEffectiveUsedDays,
+          nextUsedLeaveAdjustment,
+          restoredDays,
+          suggestedReason: 'Pengembalian 1/2 (50%) jatah cuti tahunan pegawai oleh Admin HR',
+        };
+      }
+      if (currentQuota < stdQuota) {
+        const deficit = stdQuota - currentQuota;
+        const restoredFromDeficit = Math.max(1, Math.ceil(deficit / 2));
+        const nextQuota = Math.min(90, currentQuota + restoredFromDeficit);
+        return {
+          mode: 'half_used',
+          nextQuota,
+          nextEffectiveUsedDays: 0,
+          nextUsedLeaveAdjustment: -sysUsed,
+          restoredDays: restoredFromDeficit,
+          suggestedReason: 'Pengembalian 1/2 (50%) jatah cuti tahunan pegawai oleh Admin HR',
+        };
+      }
+      const addedHalf = Math.max(1, Math.round(stdQuota / 2));
+      const nextQuota = Math.min(90, currentQuota + addedHalf);
+      return {
+        mode: 'half_used',
+        nextQuota,
+        nextEffectiveUsedDays: 0,
+        nextUsedLeaveAdjustment: -sysUsed,
+        restoredDays: Math.max(0, nextQuota - currentQuota),
+        suggestedReason: 'Pengembalian 1/2 (50%) jatah cuti tahunan pegawai oleh Admin HR',
+      };
+    }
+
+    // mode === 'half_quota' (kembalikan / tambah 1/2 kuota standar unit)
+    const halfStd = Math.max(1, Math.round(stdQuota / 2));
+    let nextEffectiveUsedDays = curUsed;
+    let nextQuota = currentQuota;
+    if (curUsed >= halfStd) {
+      nextEffectiveUsedDays = curUsed - halfStd;
+    } else if (curUsed > 0) {
+      const remainderToAdd = halfStd - curUsed;
+      nextEffectiveUsedDays = 0;
+      nextQuota = Math.min(90, currentQuota + remainderToAdd);
+    } else {
+      nextQuota = Math.min(90, currentQuota + halfStd);
+    }
+    return {
+      mode: 'half_quota',
+      nextQuota,
+      nextEffectiveUsedDays,
+      nextUsedLeaveAdjustment: nextEffectiveUsedDays - sysUsed,
+      restoredDays: halfStd,
+      suggestedReason: 'Pengembalian 1/2 kuota standar cuti tahunan pegawai oleh Admin HR',
+    };
   },
 
   /**
@@ -517,6 +654,25 @@ export const unitLeaveQuotaService = {
       (o) => o.employee_id === payload.employee_id && Number(o.year) === year
     );
 
+    const parsedUsedAdj =
+      payload.used_leave_adjustment !== undefined
+        ? Math.max(-90, Math.min(90, Math.round(Number(payload.used_leave_adjustment))))
+        : existingIndex >= 0
+          ? list[existingIndex].used_leave_adjustment
+          : undefined;
+
+    const mergedReturnedRequestIds = Array.from(
+      new Set([
+        ...(existingIndex >= 0 && Array.isArray(list[existingIndex].returned_request_ids)
+          ? list[existingIndex].returned_request_ids
+          : []),
+        ...(Array.isArray(payload.returned_request_ids) ? payload.returned_request_ids : []),
+        ...(Array.isArray(payload.returned_requests)
+          ? payload.returned_requests.map((item) => item.request_id)
+          : []),
+      ].filter(Boolean))
+    );
+
     const newOverride: EmployeeLeaveOverride = {
       id: existingIndex >= 0 ? list[existingIndex].id : `ovr-${payload.employee_id}-${year}`,
       employee_id: payload.employee_id,
@@ -527,13 +683,11 @@ export const unitLeaveQuotaService = {
       division_name: payload.division_name || null,
       year,
       annual_leave_quota: effectiveQuota,
-      used_leave_adjustment:
-        payload.used_leave_adjustment !== undefined
-          ? Math.max(0, Number(payload.used_leave_adjustment))
-          : existingIndex >= 0
-          ? list[existingIndex].used_leave_adjustment
-          : undefined,
+      used_leave_adjustment: parsedUsedAdj,
       standard_unit_quota: standardQuota,
+      ...(mergedReturnedRequestIds.length > 0
+        ? { returned_request_ids: mergedReturnedRequestIds }
+        : {}),
       reason: cleanReason,
       created_at: existingIndex >= 0 ? list[existingIndex].created_at : now,
       updated_at: now,
@@ -565,7 +719,9 @@ export const unitLeaveQuotaService = {
                   year,
                   annual_leave_quota: effectiveQuota,
                   used_leave_adjustment: newOverride.used_leave_adjustment || 0,
-                  reason: cleanReason,
+                  notes:
+                    cleanReason ||
+                    'Penyesuaian kuota cuti pegawai oleh Admin HR',
                   updated_at: now,
                 },
                 { onConflict: 'employee_id,year' }
@@ -588,7 +744,12 @@ export const unitLeaveQuotaService = {
   ): boolean {
     const list = this.getEmployeeLeaveOverrides();
     const filtered = list.filter(
-      (o) => !(o.employee_id === employeeId && Number(o.year) === Number(year))
+      (o) =>
+        !(
+          Number(o.year) === Number(year) &&
+          (o.employee_id === employeeId ||
+            isSameEmployeeIdentifier(o.employee_id, employeeId))
+        )
     );
     if (filtered.length !== list.length) {
       this.saveEmployeeLeaveOverrides(filtered);

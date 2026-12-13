@@ -323,19 +323,25 @@ describe('NX Design System Tokens, Contrast, Themes & Self-Hosted Fonts', () => 
     expect(tailwindConfig).toContain("'nx-sheet': 'var(--nx-r-sheet)'");
     expect(tailwindConfig).toContain("'nx-pill': 'var(--nx-r-pill)'");
     expect(tailwindConfig).toContain("nx: 'var(--nx-ease)'");
+    expect(tailwindConfig).toContain("heading: ['\"Plus Jakarta Sans\"', '\"Cairo\"', 'sans-serif']");
+    expect(tailwindConfig).toContain("body: ['\"General Sans\"', '\"Cairo\"', 'sans-serif']");
+    expect(tailwindConfig).toContain("mono: ['\"General Sans\"', '\"Cairo\"', 'sans-serif']");
   });
 
-  it('self-hosts Plus Jakarta Sans and Cairo weights 300-800 offline and precaches them in sw.js', () => {
+  it('self-hosts Plus Jakarta Sans, General Sans, and Cairo offline and precaches them in sw.js', () => {
     expect(mainTsx).toContain("import './styles/fonts.css'");
     expect(fontsCss).toContain("font-family: 'Plus Jakarta Sans'");
+    expect(fontsCss).toContain("font-family: 'General Sans'");
     expect(fontsCss).toContain("font-family: 'Cairo'");
     expect(fontsCss).toContain('font-weight: 300 800');
     expect(fontsCss).toContain('font-display: swap');
 
     const woffMatches = [...fontsCss.matchAll(/url\(['"]?(\/fonts\/[^'")]+)['"]?\)/g)].map((m) => m[1]);
-    expect(woffMatches.length).toBeGreaterThanOrEqual(5);
+    expect(woffMatches.length).toBeGreaterThanOrEqual(7);
 
-    expect(swJs).toContain("const CACHE_NAME = 'tibyan-hub-shell-v7'");
+    expect(swJs).toContain("const CACHE_NAME = 'tibyan-hub-shell-v13'");
+    expect(swJs).toContain('/fonts/general-sans-latin-var.woff2');
+    expect(swJs).toContain('/fonts/general-sans-latin-ext-var.woff2');
     for (const fontPath of woffMatches) {
       const diskPath = path.join(rootDir, 'public', fontPath.replace(/^\//, ''));
       expect(fs.existsSync(diskPath), `Missing font asset on disk: ${diskPath}`).toBe(true);
@@ -343,5 +349,13 @@ describe('NX Design System Tokens, Contrast, Themes & Self-Hosted Fonts', () => 
       expect(header, `Invalid WOFF2 magic bytes in ${fontPath}`).toBe('wOF2');
       expect(swJs, `Font ${fontPath} must be precached in STATIC_ASSETS`).toContain(fontPath);
     }
+  });
+
+  it('configures typography tokens for Plus Jakarta Sans 700 (heading) and General Sans 400 (body)', () => {
+    expect(indexCss).toContain("--nx-font-display:    'Plus Jakarta Sans'");
+    expect(indexCss).toContain("--nx-font-heading:    'Plus Jakarta Sans'");
+    expect(indexCss).toContain("--nx-font-body:       'General Sans', 'Cairo'");
+    expect(indexCss).toContain('--nx-display-weight:  700;');
+    expect(indexCss).toContain("font-family: var(--nx-font-heading, var(--nx-font-display));");
   });
 });

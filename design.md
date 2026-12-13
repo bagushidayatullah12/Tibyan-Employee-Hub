@@ -262,7 +262,8 @@ Buat primitive reusable, lalu arahkan class lama secara bertahap. Class lama `.g
 
 ## 6. Typography dan Iconography
 
-- Latin: Plus Jakarta Sans.
+- Heading: Plus Jakarta Sans (700).
+- Body & Numerik: Inter (400).
 - Arab: Cairo.
 - Page title: 24–32 px desktop, 20–24 px mobile, weight 700.
 - Section title: 16–20 px, weight 700.

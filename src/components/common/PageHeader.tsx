@@ -1,7 +1,13 @@
 import type { ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { motion } from 'motion/react';
 import { cn } from '../../utils/cn';
+import {
+  hasCompletedInitialAppPaint,
+  NX_MOTION_SPRINGS,
+  shouldReduceMotion,
+} from '../../utils/motionEngine';
 
 export interface BreadcrumbItem {
   label: string;
@@ -29,24 +35,28 @@ export function PageHeader({
   actions,
   className,
 }: PageHeaderProps) {
-  return (
-    <div className={cn('flex flex-col gap-2 mb-6', className)}>
+  const reduce = shouldReduceMotion();
+  const shouldAnimate = !reduce && hasCompletedInitialAppPaint();
+  const containerClassName = cn('flex flex-col gap-1.5 mb-5', className);
+
+  const headerInner = (
+    <>
       {breadcrumbs && breadcrumbs.length > 0 && (
-        <nav aria-label="Breadcrumbs" className="flex items-center gap-1.5 text-[13px] font-normal text-[var(--nx-text-3)] mb-0.5">
+        <nav aria-label="Breadcrumbs" className="flex items-center gap-1.5 text-xs font-normal text-[var(--nx-ink)] opacity-80 mb-0.5">
           {breadcrumbs.map((crumb, idx) => {
             const isLast = idx === breadcrumbs.length - 1;
             return (
               <div key={idx} className="flex items-center gap-1.5">
-                {idx > 0 && <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180 text-[var(--nx-text-3)]" />}
+                {idx > 0 && <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180 text-[var(--nx-ink)] opacity-75" />}
                 {crumb.href && !isLast ? (
                   <Link
                     to={crumb.href}
-                    className="hover:text-[var(--nx-brand)] transition-colors"
+                    className="hover:underline transition-colors text-[var(--nx-ink)] opacity-80 hover:opacity-100"
                   >
                     {crumb.label}
                   </Link>
                 ) : (
-                  <span className={cn(isLast && 'font-medium text-[var(--nx-text-2)]')}>
+                  <span className={cn(isLast && 'font-medium text-[var(--nx-ink)]')}>
                     {crumb.label}
                   </span>
                 )}
@@ -62,32 +72,45 @@ export function PageHeader({
         </span>
       )}
 
-      <div className="flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-4">
-        <div className="space-y-1.5 flex-1 min-w-[280px]">
-          <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-3 sm:gap-4">
+        <div className="space-y-1 flex-1 min-w-[260px]">
+          <div className="flex items-center gap-2.5 flex-wrap">
             {Icon && (
-              <span className="w-10 h-10 rounded-full bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-                <Icon className="w-5 h-5" />
-              </span>
+              <Icon className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--nx-ink)] shrink-0" />
             )}
-            <h1 className="text-[26px] sm:text-[28px] leading-[1.15] [font-weight:var(--nx-display-weight,300)] tracking-[-0.01em] text-[var(--nx-text)]">
+            <h1 className="nx-display-title [font-weight:var(--nx-display-weight,700)] text-[var(--nx-ink)]">
               {title}
             </h1>
             {badge && <div className="shrink-0">{badge}</div>}
           </div>
           {description && (
-            <p className="text-sm sm:text-[15px] text-[var(--nx-text-2)] leading-relaxed max-w-3xl">
+            <p className="nx-page-subtitle max-w-3xl">
               {description}
             </p>
           )}
         </div>
 
         {actions && (
-          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap w-full 2xl:w-auto">
+          <div className="flex items-center gap-2 flex-wrap w-full 2xl:w-auto">
             {actions}
           </div>
         )}
       </div>
-    </div>
+    </>
+  );
+
+  if (!shouldAnimate) {
+    return <div className={containerClassName}>{headerInner}</div>;
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0.92, y: 5 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={NX_MOTION_SPRINGS.routeTransition}
+      className={containerClassName}
+    >
+      {headerInner}
+    </motion.div>
   );
 }

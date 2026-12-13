@@ -293,7 +293,7 @@ describe('E2E All Portals, Supabase Connection & RLS Policy Security Suite', () 
 
       expect(manifest.display).toBe('standalone');
       expect(manifest.name).toBe('Tibyan Employee Hub');
-      expect(manifest.short_name).toBe('Tibyan Hub');
+      expect(manifest.short_name).toBe('Tibyan Employee Hub');
     });
 
     it('verifies Service Worker contains install, activate, and push listeners', () => {

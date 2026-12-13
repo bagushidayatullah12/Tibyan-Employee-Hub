@@ -1,6 +1,24 @@
 import { create } from 'zustand';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  hasAuthenticatedSupabaseSession,
+  SUPABASE_UNAUTHORIZED_EVENT,
+  SUPABASE_REFRESH_FAILED_EVENT,
+} from '../lib/supabase';
+import { SUPABASE_AUTH_STORAGE_KEY } from '../lib/supabaseConstants';
+import {
+  isAuthPermissionError,
+  isDevProxyCircuitOpen,
+  onDevProxyUnavailable,
+} from '../utils/devLocalNetworkGuard';
 import { authService } from '../modules/auth/authService';
+import { normalizeInstitutionRecord } from '../utils/institutionFormat';
+import {
+  analyzeLoginIdentifier,
+  buildProductionCandidateEmails,
+  classifyAuthFailure,
+} from '../utils/loginIdentifier';
 import {
   canAccessInstitution,
   getPrimaryDashboard,
@@ -22,10 +40,14 @@ import {
   resolveEmployeeForIdentity,
 } from '../services/userManagementService';
 import { DEMO_USERS } from '../modules/auth/demoUsers';
-import { getStoredEmployees } from '../modules/employees/initialEmployees';
+import { getStoredEmployeesReadonly } from '../modules/employees/initialEmployees';
+import { isValidUuid, registerLiveEmployeeUuidAliases } from '../utils/uuid';
+
+const DEMO_EMAIL_SET = new Set(DEMO_USERS.map((d) => d.profile.email.toLowerCase()));
 import { cloudSyncService } from '../services/cloudSyncService';
 import { webPushService } from '../services/webPushService';
-import { capacitorPushBridge } from '../services/capacitorPushBridge';
+import { notificationService } from '../services/notificationService';
+import { preloadActivePortalBundle } from '../utils/routePreloader';
 import type {
   Profile,
   RoleAssignment,
@@ -61,6 +83,7 @@ interface AuthState {
   isAuthenticated: boolean;
   isDemoSession: boolean;
   isLoading: boolean;
+  authTransition: 'idle' | 'logging_in' | 'logging_out';
   error: string | null;
 
   // Portal Jumper / Impersonation State
@@ -128,6 +151,148 @@ export const DEFAULT_INSTITUTIONS: Institution[] = [
 
 const DEMO_STORAGE_KEY = 'tibyan_demo_session';
 const LIVE_SESSION_STORAGE_KEY = 'tibyan_live_session_v1';
+const AUTH_NOTIFICATION_SNAPSHOT_KEY = 'tibyan-auth-storage';
+const SUPABASE_AUTH_TOKEN_STORAGE_KEY = SUPABASE_AUTH_STORAGE_KEY;
+
+function syncActiveAuthNotificationSnapshot(state: {
+  isAuthenticated: boolean;
+  profile: Profile | null;
+  roles: RoleAssignment[];
+  assignedRoles?: RoleAssignment[];
+  activeInstitution: Institution | null;
+}): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!state.isAuthenticated || !state.profile) {
+      localStorage.removeItem(AUTH_NOTIFICATION_SNAPSHOT_KEY);
+      return;
+    }
+    const effectiveRoles =
+      state.assignedRoles && state.assignedRoles.length > 0
+        ? state.assignedRoles
+        : state.roles;
+    localStorage.setItem(
+      AUTH_NOTIFICATION_SNAPSHOT_KEY,
+      JSON.stringify({
+        state: {
+          isAuthenticated: true,
+          profile: state.profile,
+          roles: effectiveRoles,
+          activeInstitution: state.activeInstitution,
+        },
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function normalizeEmailAliasKey(rawEmail: string | null | undefined): string {
+  const email = (rawEmail || '').trim().toLowerCase();
+  if (!email.includes('@')) return email;
+  const [localPart, domain] = email.split('@');
+  if (domain === 'attibyan.sch.id' || domain === 'tibyan.sch.id' || domain === 'tibyan.id') {
+    return `${localPart}@tibyan`;
+  }
+  return email;
+}
+
+function decodeJwtSub(accessToken: unknown): string {
+  if (typeof accessToken !== 'string') return '';
+  const parts = accessToken.split('.');
+  if (parts.length !== 3 || !parts[1]) return '';
+  try {
+    const padded = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='));
+    const payload = JSON.parse(json) as { sub?: unknown };
+    return typeof payload.sub === 'string' ? payload.sub.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function isSameLiveSupabaseIdentity(
+  expectedProfile: Profile | null | undefined,
+  liveUser: { id?: string | null; email?: string | null }
+): boolean {
+  if (!expectedProfile) return false;
+
+  const expectedAuthId = (expectedProfile.auth_user_id || '').trim();
+  const liveAuthId = (liveUser.id || '').trim();
+  if (expectedAuthId && liveAuthId && expectedAuthId === liveAuthId) {
+    return true;
+  }
+
+  const expectedEmail = (expectedProfile.email || '').trim().toLowerCase();
+  const liveEmail = (liveUser.email || '').trim().toLowerCase();
+  if (!expectedEmail || !liveEmail) return false;
+  if (expectedEmail === liveEmail) return true;
+  if (normalizeEmailAliasKey(expectedEmail) === normalizeEmailAliasKey(liveEmail)) {
+    return true;
+  }
+
+  const empFromExpected = resolveEmployeeForIdentity({
+    employee_id: expectedProfile.employee_id,
+    email: expectedProfile.email,
+    full_name: expectedProfile.full_name,
+  });
+  const empFromLive = resolveEmployeeForIdentity({
+    email: liveEmail,
+  });
+  if (empFromExpected && empFromLive && empFromExpected.id === empFromLive.id) {
+    return true;
+  }
+  if (expectedProfile.employee_id && empFromLive?.id === expectedProfile.employee_id) {
+    return true;
+  }
+
+  return false;
+}
+
+function clearMismatchedSupabaseAuthToken(expectedProfile: Profile | null | undefined): void {
+  if (typeof window === 'undefined' || !expectedProfile?.email) return;
+  try {
+    const raw = localStorage.getItem(SUPABASE_AUTH_TOKEN_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as {
+      access_token?: string;
+      user?: { email?: string; id?: string };
+      currentSession?: {
+        access_token?: string;
+        user?: { email?: string; id?: string };
+      };
+    };
+    const tokenEmail = (
+      parsed?.user?.email ||
+      parsed?.currentSession?.user?.email ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    const tokenSub = (
+      parsed?.user?.id ||
+      parsed?.currentSession?.user?.id ||
+      decodeJwtSub(parsed?.access_token) ||
+      decodeJwtSub(parsed?.currentSession?.access_token) ||
+      ''
+    ).trim();
+
+    if (
+      isSameLiveSupabaseIdentity(expectedProfile, {
+        id: tokenSub || null,
+        email: tokenEmail || null,
+      })
+    ) {
+      return;
+    }
+
+    if (tokenSub || tokenEmail) {
+      localStorage.removeItem(SUPABASE_AUTH_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore parse errors
+  }
+}
 
 interface StoredDemoSession {
   profile: Profile;
@@ -150,10 +315,111 @@ interface StoredLiveSession {
   updatedAt: string;
 }
 
+type AuthStoreSetter = (
+  partial: Partial<AuthState> | ((state: AuthState) => Partial<AuthState>)
+) => void;
+type AuthStoreGetter = () => AuthState;
+
 let authStateSubscription: { unsubscribe: () => void } | null = null;
+let unauthorizedEventCleanup: (() => void) | null = null;
 let roleRealtimeChannel: { unsubscribe: () => void } | null = null;
 let roleFocusCleanup: (() => void) | null = null;
 let isInitializingPromise: Promise<void> | null = null;
+let inFlightRefreshRolesPromise: Promise<void> | null = null;
+let inFlightSyncSessionPromise: Promise<boolean> | null = null;
+let lastSessionSyncAt = 0;
+let lastSessionSyncEpoch = -1;
+let lastSessionSyncProfileId = '';
+let authSessionEpoch = 0;
+const ROLE_FOCUS_REFRESH_THROTTLE_MS = 15_000;
+const SESSION_SYNC_COOLDOWN_MS = 15_000;
+
+function cleanupAuthStateChangeSubscription(): void {
+  if (authStateSubscription) {
+    authStateSubscription.unsubscribe();
+    authStateSubscription = null;
+  }
+  if (unauthorizedEventCleanup) {
+    unauthorizedEventCleanup();
+    unauthorizedEventCleanup = null;
+  }
+}
+
+function clearGhostAuthenticatedSession(set: AuthStoreSetter): void {
+  cleanupAuthStateChangeSubscription();
+  cleanupLiveRoleSyncSubscription();
+  if (!isTestEnvironment()) {
+    try {
+      void supabase?.realtime?.disconnect?.();
+    } catch {
+      // ignore
+    }
+  }
+  if (typeof window !== 'undefined') {
+    sessionStorage.removeItem(DEMO_STORAGE_KEY);
+    try {
+      localStorage.removeItem(AUTH_NOTIFICATION_SNAPSHOT_KEY);
+      localStorage.removeItem(SUPABASE_AUTH_TOKEN_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+  clearStoredLiveSession();
+  notificationService.invalidateCloudNotificationsCache();
+  useUIStore.getState().setActiveViewMode('employee');
+  set({
+    profile: null,
+    roles: [],
+    assignedRoles: [],
+    activeRoleCode: null,
+    primaryDashboard: 'employee',
+    shellKind: 'employee',
+    originalAdminSession: null,
+    isImpersonating: false,
+    impersonatedAccount: null,
+    isAuthenticated: false,
+    isDemoSession: false,
+    isLoading: false,
+    authTransition: 'idle',
+    error: null,
+  });
+}
+
+function ensureAuthStateChangeSubscription(
+  set: AuthStoreSetter,
+  get: AuthStoreGetter
+): void {
+  cleanupAuthStateChangeSubscription();
+
+  const { data } = supabase.auth.onAuthStateChange((event, newSession) => {
+    // Guard: never let null Supabase background events destroy an active demo session!
+    if (get().isDemoSession) {
+      return;
+    }
+
+    if (!newSession && (event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED')) {
+      clearGhostAuthenticatedSession(set);
+    }
+  });
+  authStateSubscription = data?.subscription || null;
+
+  if (typeof window !== 'undefined') {
+    const handleUnauthorized = () => {
+      const current = get();
+      if (!current.isAuthenticated || current.isDemoSession) {
+        return;
+      }
+      lastSessionSyncAt = 0;
+      void current.syncSessionWithSupabase().catch(() => {});
+    };
+    window.addEventListener(SUPABASE_UNAUTHORIZED_EVENT, handleUnauthorized);
+    window.addEventListener(SUPABASE_REFRESH_FAILED_EVENT, handleUnauthorized);
+    unauthorizedEventCleanup = () => {
+      window.removeEventListener(SUPABASE_UNAUTHORIZED_EVENT, handleUnauthorized);
+      window.removeEventListener(SUPABASE_REFRESH_FAILED_EVENT, handleUnauthorized);
+    };
+  }
+}
 
 function isTestEnvironment(): boolean {
   return (
@@ -168,8 +434,8 @@ let isEnsuringAuthPromise: Promise<boolean> | null = null;
  * Ensures an authenticated Supabase session exists so PostgREST RLS allows querying
  * data (employees, profiles, configs) seamlessly on localhost / development.
  */
-export async function ensureSupabaseAuthenticatedSession(preferredEmail?: string | null): Promise<boolean> {
-  if (isTestEnvironment() || !isSupabaseConfigured()) {
+export async function ensureSupabaseAuthenticatedSession(_preferredEmail?: string | null): Promise<boolean> {
+  if (!import.meta.env.DEV || isTestEnvironment() || !isSupabaseConfigured()) {
     return false;
   }
   if (isEnsuringAuthPromise) {
@@ -182,41 +448,8 @@ export async function ensureSupabaseAuthenticatedSession(preferredEmail?: string
       if (existingSession?.user) {
         return true;
       }
-
-      const candidateEmails: string[] = [];
-      const addCandidate = (val?: string | null) => {
-        const v = (val || '').trim().toLowerCase();
-        if (v && v.includes('@') && !candidateEmails.includes(v)) {
-          candidateEmails.push(v);
-        }
-      };
-
-      addCandidate(preferredEmail);
-      addCandidate('bagus.hidayatullah.040@attibyan.sch.id');
-      addCandidate('superadmin@tibyan.sch.id');
-      addCandidate('fattah.alisyahputra.043@attibyan.sch.id');
-
-      const passwords = [
-        userManagementService.getBootstrapPassword(),
-        'Attibyan2026',
-        'tibyan-admin-2026!',
-        'tibyan-bismillah-2026',
-      ];
-
-      for (const email of candidateEmails) {
-        for (const pwd of passwords) {
-          try {
-            const res = await authService.signInWithEmail(email, pwd);
-            if (res?.user) {
-              return true;
-            }
-          } catch {
-            // continue next candidate
-          }
-        }
-      }
     } catch {
-      // ignore transient signin errors
+      // ignore transient session lookup errors
     }
     return false;
   })();
@@ -231,7 +464,13 @@ export async function ensureSupabaseAuthenticatedSession(preferredEmail?: string
 function saveStoredLiveSession(session: StoredLiveSession): void {
   if (typeof window === 'undefined') return;
   try {
-    const serialized = JSON.stringify(session);
+    const normalizedSession: StoredLiveSession = session.activeInstitution
+      ? {
+          ...session,
+          activeInstitution: normalizeInstitutionRecord(session.activeInstitution),
+        }
+      : session;
+    const serialized = JSON.stringify(normalizedSession);
     sessionStorage.setItem(LIVE_SESSION_STORAGE_KEY, serialized);
     localStorage.setItem(LIVE_SESSION_STORAGE_KEY, serialized);
   } catch {
@@ -249,7 +488,7 @@ function clearStoredLiveSession(): void {
   }
 }
 
-function readStoredLiveSessionForProfile(profile: Profile): StoredLiveSession | null {
+function readStoredLiveSessionRaw(): StoredLiveSession | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw =
@@ -260,32 +499,108 @@ function readStoredLiveSessionForProfile(profile: Profile): StoredLiveSession | 
     if (!parsed?.profile || !Array.isArray(parsed.roles) || parsed.roles.length === 0) {
       return null;
     }
-    const sameProfileId = parsed.profile.id === profile.id;
-    const sameAuthId =
-      Boolean(parsed.profile.auth_user_id) && parsed.profile.auth_user_id === profile.auth_user_id;
-    const sameEmail =
-      Boolean(parsed.profile.email) &&
-      Boolean(profile.email) &&
-      parsed.profile.email.toLowerCase() === profile.email.toLowerCase();
-    const storedEmp = resolveEmployeeForIdentity({
-      employee_id: parsed.profile.employee_id,
-      email: parsed.profile.email,
-      full_name: parsed.profile.full_name,
-    });
-    const currentEmp = resolveEmployeeForIdentity({
-      employee_id: profile.employee_id,
-      email: profile.email,
-      full_name: profile.full_name,
-    });
-    const sameEmployee = Boolean(storedEmp && currentEmp && storedEmp.id === currentEmp.id);
-
-    if (sameProfileId || sameAuthId || sameEmail || sameEmployee) {
-      return parsed;
-    }
+    return parsed.activeInstitution
+      ? {
+          ...parsed,
+          activeInstitution: normalizeInstitutionRecord(parsed.activeInstitution),
+        }
+      : parsed;
   } catch {
-    // ignore parse errors
+    return null;
+  }
+}
+
+function readStoredLiveSessionForAuthUser(
+  authUserId: string,
+  email?: string | null
+): StoredLiveSession | null {
+  const parsed = readStoredLiveSessionRaw();
+  if (!parsed) return null;
+  if (parsed.profile.auth_user_id && parsed.profile.auth_user_id === authUserId) {
+    return parsed;
+  }
+  if (
+    email &&
+    parsed.profile.email &&
+    parsed.profile.email.toLowerCase() === email.trim().toLowerCase()
+  ) {
+    return parsed;
   }
   return null;
+}
+
+function readStoredLiveSessionForProfile(profile: Profile): StoredLiveSession | null {
+  const parsed = readStoredLiveSessionRaw();
+  if (!parsed) return null;
+
+  const sameProfileId = parsed.profile.id === profile.id;
+  const sameAuthId =
+    Boolean(parsed.profile.auth_user_id) && parsed.profile.auth_user_id === profile.auth_user_id;
+  const sameEmail =
+    Boolean(parsed.profile.email) &&
+    Boolean(profile.email) &&
+    parsed.profile.email.toLowerCase() === profile.email.toLowerCase();
+
+  // Fast-path short-circuit avoids redundant employee identity resolution scans
+  if (sameProfileId || sameAuthId || sameEmail) {
+    return parsed;
+  }
+
+  const storedEmp = resolveEmployeeForIdentity({
+    employee_id: parsed.profile.employee_id,
+    email: parsed.profile.email,
+    full_name: parsed.profile.full_name,
+  });
+  const currentEmp = resolveEmployeeForIdentity({
+    employee_id: profile.employee_id,
+    email: profile.email,
+    full_name: profile.full_name,
+  });
+  if (storedEmp && currentEmp && storedEmp.id === currentEmp.id) {
+    return parsed;
+  }
+
+  return null;
+}
+
+async function fetchProfileAndRolesConcurrently(
+  authUserId: string,
+  email?: string | null
+): Promise<{
+  rawProfile: Profile | null;
+  profile: Profile | null;
+  dbRoles: RoleAssignment[];
+}> {
+  const speculativeSession = readStoredLiveSessionForAuthUser(authUserId, email);
+  const speculativeProfileId = speculativeSession?.profile?.id || null;
+
+  const profilePromise = authService.getProfileByAuthId(authUserId, email);
+  const speculativeRolesPromise = speculativeProfileId
+    ? authService.getRoleAssignments(speculativeProfileId).catch(() => null)
+    : Promise.resolve<RoleAssignment[] | null>(null);
+
+  const [rawProfile, speculativeRoles] = await Promise.all([
+    profilePromise,
+    speculativeRolesPromise,
+  ]);
+
+  if (!rawProfile || rawProfile.status !== 'active') {
+    return { rawProfile, profile: null, dbRoles: [] };
+  }
+
+  const profile = enrichProfileEmployeeLink(rawProfile);
+  if (speculativeRoles !== null && profile.id === speculativeProfileId) {
+    return { rawProfile, profile, dbRoles: speculativeRoles };
+  }
+
+  let dbRoles: RoleAssignment[] = [];
+  try {
+    dbRoles = await authService.getRoleAssignments(profile.id);
+  } catch {
+    // Fallback to verified roles if transient error occurs during hard refresh
+  }
+
+  return { rawProfile, profile, dbRoles };
 }
 
 function cleanupLiveRoleSyncSubscription(): void {
@@ -311,71 +626,128 @@ function setupLiveRoleSyncSubscription(profileId: string, onRefresh: () => void)
   cleanupLiveRoleSyncSubscription();
   if (!isSupabaseConfigured() || isTestEnvironment()) return;
 
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    if (typeof window !== 'undefined') {
-      const handleOnline = () => {
-        window.removeEventListener('online', handleOnline);
+  let disposed = false;
+
+  const deferUntilOnline = () => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      window.removeEventListener('online', handleOnline);
+      if (!disposed) {
         setupLiveRoleSyncSubscription(profileId, onRefresh);
-      };
-      window.addEventListener('online', handleOnline);
-      roleFocusCleanup = () => {
-        window.removeEventListener('online', handleOnline);
-      };
-    }
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    const prevCleanup = roleFocusCleanup;
+    roleFocusCleanup = () => {
+      disposed = true;
+      window.removeEventListener('online', handleOnline);
+      prevCleanup?.();
+    };
+  };
+
+  if ((typeof navigator !== 'undefined' && !navigator.onLine) || isDevProxyCircuitOpen()) {
+    deferUntilOnline();
     return;
   }
 
-  try {
-    if (typeof supabase.channel === 'function') {
-      const channel = supabase
-        .channel(`roles:${profileId}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'role_assignments',
-            filter: `profile_id=eq.${profileId}`,
-          },
-          () => {
-            onRefresh();
-          }
-        )
-        .subscribe();
-
-      roleRealtimeChannel = {
-        unsubscribe: () => {
-          try {
-            if (typeof supabase.removeChannel === 'function') {
-              void supabase.removeChannel(channel);
-            } else {
-              void channel.unsubscribe();
-            }
-          } catch {
-            // ignore
-          }
-        },
-      };
+  void (async () => {
+    const hasSession = await hasAuthenticatedSupabaseSession().catch(() => false);
+    if (disposed || !hasSession || isDevProxyCircuitOpen()) {
+      return;
     }
-  } catch {
-    // Realtime channel optional if offline
-  }
+    try {
+      if (typeof supabase.channel === 'function') {
+        const channel = supabase
+          .channel(`roles:${profileId}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'role_assignments',
+              filter: `profile_id=eq.${profileId}`,
+            },
+            () => {
+              onRefresh();
+            }
+          )
+          .subscribe();
+
+        roleRealtimeChannel = {
+          unsubscribe: () => {
+            try {
+              if (typeof supabase.removeChannel === 'function') {
+                void supabase.removeChannel(channel).catch(() => {});
+              } else {
+                void channel.unsubscribe();
+              }
+            } catch {
+              // ignore
+            }
+          },
+        };
+      }
+    } catch {
+      // Realtime channel optional if offline
+    }
+  })();
 
   if (typeof window !== 'undefined') {
-    const handleFocus = () => {
+    let lastFocusRefreshAt = 0;
+    const triggerThrottledRefresh = () => {
+      if ((typeof navigator !== 'undefined' && navigator.onLine === false) || isDevProxyCircuitOpen()) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastFocusRefreshAt < ROLE_FOCUS_REFRESH_THROTTLE_MS) {
+        return;
+      }
+      lastFocusRefreshAt = now;
       onRefresh();
+    };
+
+    const handleFocus = () => {
+      triggerThrottledRefresh();
     };
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        onRefresh();
+        triggerThrottledRefresh();
       }
     };
+    const teardownRoleChannelOnly = () => {
+      if (roleRealtimeChannel) {
+        try {
+          roleRealtimeChannel.unsubscribe();
+        } catch {
+          // ignore
+        }
+        roleRealtimeChannel = null;
+      }
+    };
+    const handleOnlineReconnect = () => {
+      if (!disposed && !roleRealtimeChannel) {
+        setupLiveRoleSyncSubscription(profileId, onRefresh);
+      }
+    };
+
     window.addEventListener('focus', handleFocus);
+    window.addEventListener('offline', teardownRoleChannelOnly);
+    window.addEventListener('online', handleOnlineReconnect);
+    window.addEventListener(SUPABASE_UNAUTHORIZED_EVENT, teardownRoleChannelOnly);
+    window.addEventListener(SUPABASE_REFRESH_FAILED_EVENT, teardownRoleChannelOnly);
+    const unsubProxy = onDevProxyUnavailable(teardownRoleChannelOnly);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility);
     }
+
     roleFocusCleanup = () => {
+      disposed = true;
+      unsubProxy();
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('offline', teardownRoleChannelOnly);
+      window.removeEventListener('online', handleOnlineReconnect);
+      window.removeEventListener(SUPABASE_UNAUTHORIZED_EVENT, teardownRoleChannelOnly);
+      window.removeEventListener(SUPABASE_REFRESH_FAILED_EVENT, teardownRoleChannelOnly);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
@@ -389,8 +761,7 @@ function setupLiveRoleSyncSubscription(profileId: string, onRefresh: () => void)
  */
 function enrichProfileEmployeeLink(profile: Profile): Profile {
   if (profile.employee_id) return profile;
-  const demoEmailSet = new Set(DEMO_USERS.map((d) => d.profile.email.toLowerCase()));
-  if (demoEmailSet.has((profile.email || '').toLowerCase())) {
+  if (DEMO_EMAIL_SET.has((profile.email || '').toLowerCase())) {
     return profile;
   }
   const matched = resolveEmployeeForIdentity({
@@ -415,7 +786,6 @@ function resolveSessionRoles(
   baseRoles: RoleAssignment[],
   activeInstitutionId: string,
   options?: {
-    userMetadata?: Record<string, unknown> | null;
     previousVerifiedRoles?: RoleAssignment[] | null;
     authoritativeDbOverride?: boolean;
   }
@@ -457,28 +827,17 @@ function resolveSessionRoles(
   // When database roles are empty or only returned default 'pegawai' (e.g. on Ctrl+Shift+R when an
   // alias profile is loaded or RLS hid sibling global roles), reconcile with verified multi-role sources:
   if (!options?.authoritativeDbOverride || !hasNonDefaultDbRole) {
-    // 1. Reconcile from previously verified live session for the same employee/profile
-    if (options?.previousVerifiedRoles && options.previousVerifiedRoles.length > 0) {
+    // 1. Reconcile from previously verified live session (DEV/test fallback only)
+    if (import.meta.env.DEV && options?.previousVerifiedRoles && options.previousVerifiedRoles.length > 0) {
       for (const prev of options.previousVerifiedRoles) {
         addRoleCode(prev.role_code, prev);
       }
     }
 
-    // 2. Reconcile from auth user_metadata (role_codes / role_code)
-    const meta = options?.userMetadata;
-    if (meta) {
-      if (Array.isArray(meta.role_codes)) {
-        for (const rc of meta.role_codes) {
-          addRoleCode(rc);
-        }
-      }
-      if (meta.role_code) {
-        addRoleCode(meta.role_code);
-      }
-    }
+    // Security: NEVER elevate roles from unverified client user_metadata.
 
-    // 3. Reconcile from local/remote synced UserAccount records belonging to the same employee
-    if (!options?.authoritativeDbOverride) {
+    // 3. Reconcile from local/remote synced UserAccount records belonging to the same employee (DEV/test only)
+    if (import.meta.env.DEV && !options?.authoritativeDbOverride) {
       try {
         const accounts = userManagementService.getUserAccounts();
         const profileEmp = resolveEmployeeForIdentity({
@@ -509,9 +868,9 @@ function resolveSessionRoles(
     }
   }
 
-  // 4. Canonical multi-role Super Admin + Pegawai guarantee for Bagus Hidayatullah (TYB-IKH-260040)
-  // unless an explicit authoritative DB override is testing a custom non-default role set in unit tests
+  // 4. Canonical multi-role Super Admin + Pegawai guarantee (DEV/test only)
   if (
+    import.meta.env.DEV &&
     isCanonicalMultiRoleSuperAdmin({
       employee_id: profile.employee_id,
       email: profile.email,
@@ -522,6 +881,7 @@ function resolveSessionRoles(
     addRoleCode('super_admin');
     addRoleCode('pegawai');
   } else if (
+    import.meta.env.DEV &&
     isCanonicalMultiRoleSuperAdmin({
       employee_id: profile.employee_id,
       email: profile.email,
@@ -532,8 +892,9 @@ function resolveSessionRoles(
     addRoleCode('pegawai');
   }
 
-  // 4b. Canonical multi-role guarantee for Fattah Alisyahputra Harahap (TYB-IKH-260043 / emp-098)
+  // 4b. Canonical multi-role guarantee for Fattah Alisyahputra Harahap (DEV/test only)
   if (
+    import.meta.env.DEV &&
     isCanonicalMultiRoleAdminHR({
       employee_id: profile.employee_id,
       email: profile.email,
@@ -565,25 +926,32 @@ function resolveSessionRoles(
 }
 
 function getInitialStoredSession(): StoredDemoSession | null {
-  if (typeof window === 'undefined') return null;
+  if (!import.meta.env.DEV || typeof window === 'undefined') return null;
   try {
     const raw = sessionStorage.getItem(DEMO_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredDemoSession;
     if (parsed.profile && parsed.profile.status === 'active' && parsed.roles) {
+      const normalizedActiveInstitution = parsed.activeInstitution
+        ? normalizeInstitutionRecord(parsed.activeInstitution)
+        : parsed.activeInstitution;
       if (!parsed.isImpersonating && !parsed.isExplicitMockFixture) {
         const enrichedProfile = enrichProfileEmployeeLink(parsed.profile);
         const targetInstId =
-          parsed.activeInstitution?.id ||
+          normalizedActiveInstitution?.id ||
           enrichedProfile.institution_id ||
           DEFAULT_INSTITUTIONS[0].id;
         return {
           ...parsed,
+          activeInstitution: normalizedActiveInstitution,
           profile: enrichedProfile,
           roles: resolveSessionRoles(enrichedProfile, parsed.roles, targetInstId),
         };
       }
-      return parsed;
+      return {
+        ...parsed,
+        activeInstitution: normalizedActiveInstitution,
+      };
     }
   } catch {
     // Graceful fallback
@@ -693,6 +1061,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: Boolean(initialDemo),
   isDemoSession: Boolean(initialDemo),
   isLoading: !initialDemo,
+  authTransition: 'idle',
   error: null,
 
   initializeAuth: async () => {
@@ -734,18 +1103,44 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             currentState.activeRoleCode,
             enrichedProfile.id
           );
-          useUIStore.getState().setActiveViewMode(lens.shellKind === 'employee' ? 'employee' : 'admin');
-          set({
-            profile: enrichedProfile,
-            roles: lens.roles,
-            assignedRoles: lens.assignedRoles,
-            activeRoleCode: lens.activeRoleCode,
-            primaryDashboard: lens.primaryDashboard,
-            shellKind: lens.shellKind,
-          });
+          const targetViewMode = lens.shellKind === 'employee' ? 'employee' : 'admin';
+          if (useUIStore.getState().activeViewMode !== targetViewMode) {
+            useUIStore.getState().setActiveViewMode(targetViewMode);
+          }
+
+          const currentRoleKey = currentState.roles.map((r) => `${r.role_code}:${r.institution_id || ''}`).join(',');
+          const nextRoleKey = lens.roles.map((r) => `${r.role_code}:${r.institution_id || ''}`).join(',');
+          const assignedKey = currentState.assignedRoles.map((r) => `${r.role_code}:${r.institution_id || ''}`).join(',');
+          const nextAssignedKey = lens.assignedRoles.map((r) => `${r.role_code}:${r.institution_id || ''}`).join(',');
+
+          if (
+            currentState.profile.id !== enrichedProfile.id ||
+            currentState.profile.employee_id !== enrichedProfile.employee_id ||
+            currentState.activeRoleCode !== lens.activeRoleCode ||
+            currentState.primaryDashboard !== lens.primaryDashboard ||
+            currentState.shellKind !== lens.shellKind ||
+            currentRoleKey !== nextRoleKey ||
+            assignedKey !== nextAssignedKey
+          ) {
+            set({
+              profile: enrichedProfile,
+              roles: lens.roles,
+              assignedRoles: lens.assignedRoles,
+              activeRoleCode: lens.activeRoleCode,
+              primaryDashboard: lens.primaryDashboard,
+              shellKind: lens.shellKind,
+            });
+          }
 
           if (isSupabaseConfigured() && !isTestEnvironment()) {
-            get().syncSessionWithSupabase().catch(() => {});
+            const runSessionSync = () => {
+              get().syncSessionWithSupabase().catch(() => {});
+            };
+            if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+              window.requestIdleCallback(runSessionSync, { timeout: 2000 });
+            } else if (typeof window !== 'undefined') {
+              window.setTimeout(runSessionSync, 500);
+            }
           }
         }
       }
@@ -757,13 +1152,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     isInitializingPromise = (async () => {
-      // 1. Check persistent demo/local session
+      // 1. Check persistent demo/local session ONLY in development / test
       if (typeof window !== 'undefined') {
-        const stored = sessionStorage.getItem(DEMO_STORAGE_KEY);
+        if (!import.meta.env.DEV) {
+          sessionStorage.removeItem(DEMO_STORAGE_KEY);
+        }
+        const stored = import.meta.env.DEV ? sessionStorage.getItem(DEMO_STORAGE_KEY) : null;
         if (stored) {
           try {
             const parsed = JSON.parse(stored) as StoredDemoSession;
             if (parsed.profile && parsed.profile.status === 'active' && parsed.roles) {
+              // Mulai preload bundle shell & dashboard aktif sejak dini tanpa menunggu jaringan
+              preloadActivePortalBundle(
+                getShellForRoles(parsed.roles),
+                getPrimaryDashboard(parsed.roles, parsed.profile)
+              );
+
               // If Supabase is configured and a real Supabase Auth session already exists,
               // prefer the live Supabase session over a stale non-impersonated demo session!
               let preferLiveSupabase = false;
@@ -789,7 +1193,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                   parsed.isImpersonating || parsed.isExplicitMockFixture
                     ? parsed.profile
                     : enrichProfileEmployeeLink(parsed.profile);
-                const targetInst = parsed.activeInstitution || DEFAULT_INSTITUTIONS[0];
+                const targetInst = normalizeInstitutionRecord(
+                  parsed.activeInstitution || DEFAULT_INSTITUTIONS[0]
+                );
                 const effectiveRoles =
                   parsed.isImpersonating || parsed.isExplicitMockFixture
                     ? parsed.roles
@@ -811,6 +1217,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                   undefined,
                   enrichedProfile.id
                 );
+
+                preloadActivePortalBundle(lens.shellKind, lens.primaryDashboard);
 
                 useUIStore
                   .getState()
@@ -834,23 +1242,33 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                   error: null,
                 });
 
-                // Sync Web Push subscription for this profile non-blockingly
-                webPushService
-                  .resyncOnAppStart({
-                    profileId: enrichedProfile.id,
-                    roleCodes: lens.roles.map((r) => r.role_code),
-                    institutionId: targetInst?.id,
-                  })
-                  .catch(() => {});
-
-                if (
-                  !parsed.isImpersonating &&
-                  isSupabaseConfigured() &&
-                  !isTestEnvironment()
-                ) {
-                  ensureSupabaseAuthenticatedSession(parsed.profile?.email)
-                    .then(() => get().syncSessionWithSupabase().catch(() => {}))
+                // Sync Web Push subscription & background Supabase check non-blockingly after initial paint
+                const runDemoIdleWarmup = () => {
+                  webPushService
+                    .resyncOnAppStart({
+                      profileId: enrichedProfile.id,
+                      roleCodes: lens.roles.map((r) => r.role_code),
+                      institutionId: targetInst?.id,
+                    })
                     .catch(() => {});
+
+                  if (
+                    !parsed.isImpersonating &&
+                    isSupabaseConfigured() &&
+                    !isTestEnvironment()
+                  ) {
+                    ensureSupabaseAuthenticatedSession(parsed.profile?.email)
+                      .then(() => get().syncSessionWithSupabase().catch(() => {}))
+                      .catch(() => {});
+                  }
+                };
+
+                if (isTestEnvironment() || typeof window === 'undefined') {
+                  runDemoIdleWarmup();
+                } else if (typeof window.requestIdleCallback === 'function') {
+                  window.requestIdleCallback(runDemoIdleWarmup, { timeout: 2000 });
+                } else {
+                  window.setTimeout(runDemoIdleWarmup, 500);
                 }
                 return;
               }
@@ -864,18 +1282,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ isLoading: true, error: null });
 
       try {
-        // 2. Fetch active institutions (non-blocking fallback)
-        let institutions = DEFAULT_INSTITUTIONS;
-        try {
-          const fetchedInstitutions = await authService.getInstitutions();
-          if (fetchedInstitutions.length > 0) {
-            institutions = fetchedInstitutions;
-          }
-        } catch {
-          // Fallback to default institutions if offline/local
+        // 2. Check current auth session first, while preloading shell & primary dashboard chunks
+        // from last live session hint (non-authoritative fetch hint).
+        const storedSessionHint = readStoredLiveSessionRaw();
+        if (storedSessionHint?.roles?.length) {
+          preloadActivePortalBundle(
+            getShellForRoles(storedSessionHint.roles),
+            getPrimaryDashboard(storedSessionHint.roles, storedSessionHint.profile)
+          );
         }
 
-        // 3. Check real Supabase Auth session
         let session = null;
         try {
           session = await authService.getSession();
@@ -883,20 +1299,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           // Supabase might not be reachable or configured
         }
 
-        // Pull remote profiles & multi-roles so local user table cache reflects Supabase Cloud
-        if (isSupabaseConfigured() && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-          await userManagementService.fetchRemoteSupabaseProfiles().catch(() => {});
-        }
-
         // 4. Process Supabase user session (Single Source of Truth: public.profiles + public.role_assignments)
+        // Fetch public.institutions only when an authenticated session exists (migration 039 revokes anon SELECT).
         if (session?.user) {
-          const rawProfile = await authService.getProfileByAuthId(
-            session.user.id,
-            session.user.email
-          );
+          const [fetchedInstitutions, { rawProfile, profile, dbRoles }] = await Promise.all([
+            authService.getInstitutions().catch((): Institution[] => []),
+            fetchProfileAndRolesConcurrently(session.user.id, session.user.email),
+          ]);
+          const institutions: Institution[] =
+            fetchedInstitutions.length > 0
+              ? fetchedInstitutions.map((inst) => normalizeInstitutionRecord<Institution>(inst))
+              : DEFAULT_INSTITUTIONS;
 
           // Inactive / suspended defense
-          if (!rawProfile || rawProfile.status !== 'active') {
+          if (!rawProfile || !profile || rawProfile.status !== 'active') {
             try {
               await authService.signOut();
             } catch {
@@ -919,21 +1335,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             return;
           }
 
-          const profile = enrichProfileEmployeeLink(rawProfile);
-          let dbRoles: RoleAssignment[] = [];
-          try {
-            dbRoles = await authService.getRoleAssignments(profile.id);
-          } catch {
-            // Fallback to verified roles if transient error occurs during hard refresh
-          }
-
           const activeInst =
             institutions.find((i) => i.id === profile.institution_id) || institutions[0];
 
           const storedLive = readStoredLiveSessionForProfile(profile);
           const effectiveRoles = resolveSessionRoles(profile, dbRoles, activeInst.id, {
-            userMetadata:
-              (session.user as { user_metadata?: Record<string, unknown> }).user_metadata || null,
             previousVerifiedRoles: storedLive?.roles || null,
           });
 
@@ -968,53 +1374,47 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             error: null,
           });
 
-          // Sync Web Push subscription for this profile non-blockingly
-          webPushService
-            .resyncOnAppStart({
-              profileId: profile.id,
-              roleCodes: lens.roles.map((r) => r.role_code),
-              institutionId: activeInst?.id,
-            })
-            .catch(() => {});
+          // Warm remote profile directory, live role realtime channel, & Web Push subscription non-blockingly after unblocking UI
+          const warmBackgroundServices = () => {
+            if (
+              isSupabaseConfigured() &&
+              !isDevProxyCircuitOpen() &&
+              (typeof navigator === 'undefined' || navigator.onLine !== false)
+            ) {
+              void userManagementService.fetchRemoteSupabaseProfiles().catch(() => {});
+            }
 
-          setupLiveRoleSyncSubscription(profile.id, () => {
-            get().refreshRoles().catch(() => {});
-          });
+            webPushService
+              .resyncOnAppStart({
+                profileId: profile.id,
+                roleCodes: lens.roles.map((r) => r.role_code),
+                institutionId: activeInst?.id,
+              })
+              .catch(() => {});
 
-          // Setup Auth State Change Listener (with single-subscription management)
-          if (authStateSubscription) {
-            authStateSubscription.unsubscribe();
-            authStateSubscription = null;
+            setupLiveRoleSyncSubscription(profile.id, () => {
+              get().refreshRoles().catch(() => {});
+            });
+          };
+
+          if (isTestEnvironment() || typeof window === 'undefined') {
+            warmBackgroundServices();
+          } else if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(warmBackgroundServices, { timeout: 2000 });
+          } else {
+            setTimeout(warmBackgroundServices, 1200);
           }
 
-          const { data } = supabase.auth.onAuthStateChange((event, newSession) => {
-            // Guard: never let null Supabase background events destroy an active demo session!
-            if (get().isDemoSession) {
-              return;
-            }
-
-            if (!newSession && event === 'SIGNED_OUT') {
-              if (typeof window !== 'undefined') {
-                sessionStorage.removeItem(DEMO_STORAGE_KEY);
-              }
-              clearStoredLiveSession();
-              useUIStore.getState().setActiveViewMode('employee');
-              set({
-                profile: null,
-                roles: [],
-                primaryDashboard: 'employee',
-                shellKind: 'employee',
-                isAuthenticated: false,
-                isLoading: false,
-              });
-            }
-          });
-          authStateSubscription = data?.subscription || null;
+          // Setup Auth State Change & Unauthorized Event Listeners (single-subscription management)
+          ensureAuthStateChangeSubscription(set, get);
 
           return;
         }
 
-        // 5. Unauthenticated fallback
+        // 5. Unauthenticated fallback (use normalized default branches without hitting authenticated-only REST tables)
+        const institutions: Institution[] = DEFAULT_INSTITUTIONS.map((inst) =>
+          normalizeInstitutionRecord<Institution>(inst)
+        );
         set({
           profile: null,
           roles: [],
@@ -1042,7 +1442,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   login: async (email, password) => {
-    set({ isLoading: true, error: null });
+    authSessionEpoch += 1;
+    set({ isLoading: true, authTransition: 'logging_in', error: null });
     try {
       // Helper to establish a local demo session
       const applyLocalAuthSession = (
@@ -1110,6 +1511,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
         useUIStore.getState().setActiveViewMode(lens.shellKind === 'employee' ? 'employee' : 'admin');
 
+        cleanupAuthStateChangeSubscription();
+        clearMismatchedSupabaseAuthToken(profile);
+        notificationService.invalidateCloudNotificationsCache();
+
         set({
           profile,
           roles: lens.roles,
@@ -1121,16 +1526,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           isAuthenticated: true,
           isDemoSession: true,
           isLoading: false,
+          authTransition: 'idle',
           error: null,
         });
+
+        webPushService
+          .resyncOnAppStart({
+            profileId: profile.id,
+            roleCodes: lens.assignedRoles.map((r) => r.role_code),
+            institutionId: activeInst?.id,
+          })
+          .catch(() => {});
       };
 
-      const cleanEmail = email.trim();
+      const identifierAnalysis = analyzeLoginIdentifier(email);
+      const cleanEmail = identifierAnalysis.cleaned;
       const cleanPassword = password;
 
       // 1. If Supabase is configured, prioritize real Supabase Auth
       // Also resolve candidate emails (e.g. if user entered employee code or alternate alias)
       let user = null;
+      let lastSupabaseAuthError: unknown = null;
+
       if (isSupabaseConfigured()) {
         const candidateEmails: string[] = [];
         const addCandidateEmail = (val?: string | null) => {
@@ -1149,6 +1566,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         // so legacy aliases (bagus.hidayatullah.s.pd@tibyan.sch.id / tyb.ikh.260040@tibyan.sch.id)
         // seamlessly authenticate against the active canonical account after migration 019
         if (
+          import.meta.env.DEV &&
           isCanonicalMultiRoleSuperAdmin({
             employee_id: resolvedEmp?.id,
             employee_code: resolvedEmp?.employee_code || cleanEmail,
@@ -1159,7 +1577,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           addCandidateEmail('bagus.hidayatullah.040@attibyan.sch.id');
         }
 
-        addCandidateEmail(cleanEmail);
+        const configuredDomain = userManagementService.getEmailDomainConfig().domain;
+        const productionCandidates = buildProductionCandidateEmails(cleanEmail, configuredDomain);
+
+        if (identifierAnalysis.incompleteDomainIssue === 'incomplete_institute_domain') {
+          for (const candidate of productionCandidates) {
+            addCandidateEmail(candidate);
+          }
+        } else {
+          addCandidateEmail(cleanEmail);
+        }
 
         // Resolve local account/employee aliases so login via code/username or alternate email still hits live Supabase
         const localAccounts = userManagementService.getUserAccounts();
@@ -1182,7 +1609,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           }
         }
 
+        // Expand candidate emails for pure usernames, separator typos, and alternate official Yayasan domain
+        for (const candidate of productionCandidates) {
+          addCandidateEmail(candidate);
+        }
+
         if (
+          import.meta.env.DEV &&
           isCanonicalMultiRoleSuperAdmin({
             employee_id: resolvedEmp?.id,
             employee_code: resolvedEmp?.employee_code || cleanEmail,
@@ -1199,22 +1632,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             const authData = await authService.signInWithEmail(targetEmail, cleanPassword);
             if (authData?.user) {
               user = authData.user;
+              lastSupabaseAuthError = null;
               break;
             }
           } catch (authErr: unknown) {
+            lastSupabaseAuthError = authErr;
+            const classified = classifyAuthFailure(
+              authErr,
+              identifierAnalysis,
+              useUIStore.getState().locale
+            );
             console.info(
-              'Supabase sign-in attempt did not succeed, checking next candidate or local accounts:',
+              `Supabase sign-in attempt did not succeed (${classified.category}), checking next candidate:`,
               authErr
             );
+            if (classified.isFatalStopLoop) {
+              break;
+            }
           }
         }
       }
 
       if (user) {
-        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-          await userManagementService.fetchRemoteSupabaseProfiles().catch(() => {});
-        }
-
         const rawProfile = await authService.getProfileByAuthId(user.id, user.email);
         if (!rawProfile) {
           throw new Error('Profil pegawai belum terdaftar di sistem HR.');
@@ -1234,14 +1673,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           // Fallback to verified roles if transient error occurs
         }
 
-        const { institutions } = get();
-        const activeInst =
-          institutions.find((i) => i.id === profile.institution_id) || institutions[0];
+        const institutions = (get().institutions || DEFAULT_INSTITUTIONS).map((inst) =>
+          normalizeInstitutionRecord(inst)
+        );
+        const activeInst = normalizeInstitutionRecord(
+          institutions.find((i) => i.id === profile.institution_id) || institutions[0]
+        );
 
         const storedLive = readStoredLiveSessionForProfile(profile);
         const effectiveRoles = resolveSessionRoles(profile, dbRoles, activeInst.id, {
-          userMetadata:
-            (user as { user_metadata?: Record<string, unknown> }).user_metadata || null,
           previousVerifiedRoles: storedLive?.roles || null,
         });
 
@@ -1261,6 +1701,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
         // Clean presentation mode and sync with verified role
         useUIStore.getState().setActiveViewMode(lens.shellKind === 'employee' ? 'employee' : 'admin');
+        notificationService.invalidateCloudNotificationsCache();
 
         set({
           profile,
@@ -1273,9 +1714,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           isAuthenticated: true,
           isDemoSession: false,
           isLoading: false,
+          authTransition: 'idle',
           error: null,
         });
 
+        ensureAuthStateChangeSubscription(set, get);
         setupLiveRoleSyncSubscription(profile.id, () => {
           get().refreshRoles().catch(() => {});
         });
@@ -1289,19 +1732,34 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           reason: 'Pengguna berhasil masuk ke sistem',
         });
 
-        // Sync Web Push subscription for this profile non-blockingly
-        webPushService.resyncOnAppStart(profile.id).catch(() => {});
+        // Warm remote profile directory & Web Push subscription non-blockingly after UI transition
+        if (
+          !isDevProxyCircuitOpen() &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false)
+        ) {
+          void userManagementService.fetchRemoteSupabaseProfiles().catch(() => {});
+        }
+        webPushService
+          .resyncOnAppStart({
+            profileId: profile.id,
+            roleCodes: lens.assignedRoles.map((r) => r.role_code),
+            institutionId: activeInst?.id,
+          })
+          .catch(() => {});
         return;
       }
 
       // 2. High-priority local check (Dev mode, offline fallback, or locally managed accounts):
+      // 2. Fallback to Local User Accounts & Master Employee Database ONLY in DEV/test
       let localAuth = null;
-      try {
-        localAuth = userManagementService.authenticateLocalUser(cleanEmail, cleanPassword);
-      } catch (localErr: unknown) {
-        const msg = localErr instanceof Error ? localErr.message : String(localErr);
-        if (msg.includes('dinonaktifkan') || msg.includes('suspended') || msg.includes('Kata sandi')) {
-          throw localErr;
+      if (import.meta.env.DEV) {
+        try {
+          localAuth = userManagementService.authenticateLocalUser(cleanEmail, cleanPassword);
+        } catch (localErr: unknown) {
+          const msg = localErr instanceof Error ? localErr.message : String(localErr);
+          if (msg.includes('dinonaktifkan') || msg.includes('suspended') || msg.includes('Kata sandi')) {
+            throw localErr;
+          }
         }
       }
 
@@ -1310,15 +1768,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return;
       }
 
-      // 3. Fallback error when neither Supabase nor local credentials match
-      throw new Error(
-        'Email atau kata sandi tidak valid. Pastikan data akun yang Anda masukkan benar, atau hubungi Admin HR.'
+      // 3. Surface accurate classified error when neither Supabase nor local credentials succeed
+      const currentLocale = useUIStore.getState().locale;
+      const classifiedFailure = classifyAuthFailure(
+        lastSupabaseAuthError,
+        identifierAnalysis,
+        currentLocale
       );
+      throw new Error(classifiedFailure.userMessage);
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Gagal melakukan login. Periksa email dan kata sandi Anda.';
       set({
         isLoading: false,
+        authTransition: 'idle',
         error: message,
       });
       throw err;
@@ -1326,44 +1789,67 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    const logoutEpoch = ++authSessionEpoch;
     const { profile } = get();
 
-    // Deactivate push subscription ownership for this device on logout
-    await webPushService.deactivateOnLogout().catch(() => {});
-
-    // Native APK: revoke this profile's device poll token and stop the background service
-    await capacitorPushBridge.clearNativeUserContext(profile?.id).catch(() => {});
-
-    if (profile) {
-      await authService.logAudit({
-        actor_id: profile.id,
-        action: 'LOGOUT',
-        entity_type: 'profile',
-        entity_id: profile.id,
-        reason: 'Pengguna keluar dari aplikasi',
-      });
-    }
-
-    try {
-      await authService.signOut();
-    } catch {
-      // Ignore network errors during signout
-    }
-
-    if (authStateSubscription) {
-      authStateSubscription.unsubscribe();
-      authStateSubscription = null;
-    }
+    cleanupAuthStateChangeSubscription();
     cleanupLiveRoleSyncSubscription();
+    if (!isTestEnvironment()) {
+      try {
+        void supabase?.realtime?.disconnect?.();
+      } catch {
+        // ignore
+      }
+    }
 
-    const activeProfile = get().profile;
-    clearStoredActiveRoleForProfile(activeProfile?.id);
+    clearStoredActiveRoleForProfile(profile?.id);
 
-    // Clean session storage and reset preview mode
+    // Clean session storage and purge cached domain PII from localStorage synchronously so shared workstations
+    // and rapid re-logins never expose previous user/admin employee records, salaries, or HR queues
     if (typeof window !== 'undefined') {
       sessionStorage.removeItem(DEMO_STORAGE_KEY);
+      try {
+        localStorage.removeItem(AUTH_NOTIFICATION_SNAPSHOT_KEY);
+        const piiCachePrefixes = [
+          'tibyan_employees',
+          'tibyan_user_accounts',
+          'tibyan_paychecks',
+          'tibyan_local_paychecks',
+          'tibyan_payroll',
+          'tibyan_leave',
+          'tibyan_permission',
+          'tibyan_kpi',
+          'tibyan_employee_kpi',
+          'tibyan_disciplinary',
+          'tibyan_contracts',
+          'tibyan_documents',
+          'tibyan_notifications',
+          'tibyan_cloud_config_',
+          'tibyan_audit',
+          'tibyan_attendance',
+          'tibyan_performance',
+          'tibyan_draft_',
+          'tibyan_deleted_',
+          'tibyan_official_letters',
+          'tibyan_explicit_role_overrides',
+          'tibyan_bootstrap_password',
+        ];
+        const keysToPurge: string[] = [];
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i);
+          if (k && piiCachePrefixes.some((prefix) => k.startsWith(prefix))) {
+            keysToPurge.push(k);
+          }
+        }
+        for (const k of keysToPurge) {
+          localStorage.removeItem(k);
+        }
+      } catch {
+        // ignore
+      }
     }
     clearStoredLiveSession();
+    notificationService.invalidateCloudNotificationsCache();
     useUIStore.getState().setActiveViewMode('employee');
 
     set({
@@ -1379,8 +1865,45 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isAuthenticated: false,
       isDemoSession: false,
       isLoading: false,
+      authTransition: 'logging_out',
       error: null,
     });
+
+    try {
+      // Deactivate push subscription ownership for this device on logout
+      await webPushService.deactivateOnLogout().catch(() => {});
+      if (logoutEpoch !== authSessionEpoch) return;
+
+      // Native APK: revoke this profile's device poll token and stop the background service
+      try {
+        const { capacitorPushBridge } = await import('../services/capacitorPushBridge');
+        await capacitorPushBridge.clearNativeUserContext(profile?.id).catch(() => {});
+      } catch {
+        // ignore dynamic import errors on shutdown
+      }
+      if (logoutEpoch !== authSessionEpoch) return;
+
+      if (profile) {
+        await authService.logAudit({
+          actor_id: profile.id,
+          action: 'LOGOUT',
+          entity_type: 'profile',
+          entity_id: profile.id,
+          reason: 'Pengguna keluar dari aplikasi',
+        });
+        if (logoutEpoch !== authSessionEpoch) return;
+      }
+
+      try {
+        await authService.signOut();
+      } catch {
+        // Ignore network errors during signout
+      }
+    } finally {
+      if (logoutEpoch === authSessionEpoch) {
+        set({ authTransition: 'idle' });
+      }
+    }
   },
 
   switchInstitution: (institutionId) => {
@@ -1396,31 +1919,42 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     const target = institutions.find((i) => i.id === institutionId);
     if (target) {
-      set({ activeInstitution: target, error: null });
+      set({ activeInstitution: normalizeInstitutionRecord(target), error: null });
       return true;
     }
     return false;
   },
 
   setMockSession: (profile, roles, activeInstitution) => {
+    if (!import.meta.env.DEV) {
+      set({ error: 'Mode simulasi demo dinonaktifkan di build produksi.' });
+      return;
+    }
+
     // Defense: Validate profile status
     if (profile.status !== 'active') {
       set({ error: 'Akun fixture demo sedang tidak aktif.' });
       return;
     }
 
+    const normalizedInstitution = normalizeInstitutionRecord(activeInstitution);
+
     let resolvedProfile = profile;
     if (!resolvedProfile.employee_id) {
-      const storedEmps = getStoredEmployees();
-      const matched =
-        storedEmps.find((e) => e.email?.toLowerCase() === profile.email.toLowerCase()) ||
-        storedEmps.find((e) => e.full_name.toLowerCase() === profile.full_name.toLowerCase());
+      const matched = resolveEmployeeForIdentity(
+        {
+          employee_id: profile.employee_id,
+          email: profile.email,
+          full_name: profile.full_name,
+        },
+        getStoredEmployeesReadonly() as Employee[]
+      );
       if (matched) {
         resolvedProfile = { ...profile, employee_id: matched.id };
       }
     }
 
-    const effectiveRoles = resolveSessionRoles(resolvedProfile, roles, activeInstitution.id);
+    const effectiveRoles = resolveSessionRoles(resolvedProfile, roles, normalizedInstitution.id);
     const lens = applyRoleLens(effectiveRoles, undefined, resolvedProfile.id);
 
     // Sync presentation view mode with user's verified role
@@ -1433,7 +1967,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         JSON.stringify({
           profile: resolvedProfile,
           roles: lens.assignedRoles,
-          activeInstitution,
+          activeInstitution: normalizedInstitution,
           isExplicitMockFixture: true,
         })
       );
@@ -1444,7 +1978,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       roles: lens.roles,
       assignedRoles: lens.assignedRoles,
       activeRoleCode: lens.activeRoleCode,
-      activeInstitution,
+      activeInstitution: normalizedInstitution,
       primaryDashboard: lens.primaryDashboard,
       shellKind: lens.shellKind,
       isAuthenticated: true,
@@ -1500,7 +2034,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     let targetProfile = target.profile;
     if (!targetProfile.employee_id) {
-      const storedEmps = getStoredEmployees();
+      const storedEmps = getStoredEmployeesReadonly();
       const matched =
         storedEmps.find((e) => e.email?.toLowerCase() === targetProfile.email.toLowerCase()) ||
         storedEmps.find((e) => e.full_name.toLowerCase() === targetProfile.full_name.toLowerCase());
@@ -1514,11 +2048,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // Synchronize UI view mode
     useUIStore.getState().setActiveViewMode(lens.shellKind === 'employee' ? 'employee' : 'admin');
 
+    const normalizedTargetInstitution = normalizeInstitutionRecord(target.activeInstitution);
     const meta: ImpersonatedAccountMeta = target.accountMeta || {
       fullName: targetProfile.full_name,
       roleCode: target.roles[0]?.role_code || 'pegawai',
       roleName: target.roles[0]?.role_name || 'Pegawai',
-      branchName: target.activeInstitution.name,
+      branchName: normalizedTargetInstitution.name,
       employeeCode: targetProfile.employee_id || undefined,
       avatarUrl: targetProfile.avatar_url,
     };
@@ -1529,7 +2064,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         JSON.stringify({
           profile: targetProfile,
           roles: lens.assignedRoles,
-          activeInstitution: target.activeInstitution,
+          activeInstitution: normalizedTargetInstitution,
           originalAdminSession,
           isImpersonating: true,
           impersonatedAccount: meta,
@@ -1542,7 +2077,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       roles: lens.roles,
       assignedRoles: lens.assignedRoles,
       activeRoleCode: lens.activeRoleCode,
-      activeInstitution: target.activeInstitution,
+      activeInstitution: normalizedTargetInstitution,
       primaryDashboard: lens.primaryDashboard,
       shellKind: lens.shellKind,
       originalAdminSession,
@@ -1551,11 +2086,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       error: null,
     });
 
+    notificationService.invalidateCloudNotificationsCache();
+
     // Re-bind Web Push subscription to target account roles non-blockingly
     webPushService
       .resyncOnAppStart({
         profileId: targetProfile.id,
-        roleCodes: lens.roles.map((r) => r.role_code),
+        roleCodes: lens.assignedRoles.map((r) => r.role_code),
         institutionId: target.activeInstitution?.id,
       })
       .catch(() => {});
@@ -1723,11 +2260,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       error: null,
     });
 
+    notificationService.invalidateCloudNotificationsCache();
+
     // Re-bind Web Push subscription back to original admin session
     webPushService
       .resyncOnAppStart({
         profileId: profile.id,
-        roleCodes: lens.roles.map((r) => r.role_code),
+        roleCodes: lens.assignedRoles.map((r) => r.role_code),
         institutionId: activeInstitution?.id,
       })
       .catch(() => {});
@@ -1755,12 +2294,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       shellKind: lens.shellKind,
     });
 
-    // Re-bind Web Push subscription with newly selected role
+    // Re-bind Web Push subscription with user's assigned roles cleanly
     if (currentState.profile?.id) {
       webPushService
         .resyncOnAppStart({
           profileId: currentState.profile.id,
-          roleCodes: [roleCode],
+          roleCodes: assigned.map((r) => r.role_code),
           institutionId: currentState.activeInstitution?.id,
         })
         .catch(() => {});
@@ -1770,122 +2309,171 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   refreshRoles: async () => {
-    const state = get();
-    if (!state.isAuthenticated || !state.profile || state.isImpersonating) {
-      return;
+    if (inFlightRefreshRolesPromise) {
+      return inFlightRefreshRolesPromise;
     }
 
-    const activeInstId =
-      state.activeInstitution?.id || state.profile.institution_id || DEFAULT_INSTITUTIONS[0].id;
+    const executeRefresh = async (): Promise<void> => {
+      const state = get();
+      if (!state.isAuthenticated || !state.profile || state.isImpersonating) {
+        return;
+      }
 
-    // Live Supabase session: fetch fresh role_assignments directly from PostgreSQL
-    if (!state.isDemoSession && isSupabaseConfigured()) {
-      try {
-        const dbRoles = await authService.getRoleAssignments(state.profile.id);
-        const storedLive = readStoredLiveSessionForProfile(state.profile);
-        const sourceRoles =
-          state.assignedRoles && state.assignedRoles.length > 0
-            ? state.assignedRoles
-            : state.roles;
-        const effectiveRoles = resolveSessionRoles(state.profile, dbRoles, activeInstId, {
-          previousVerifiedRoles: storedLive?.roles || sourceRoles,
-          authoritativeDbOverride: dbRoles.length > 0 && dbRoles.some((r) => r.role_code !== 'pegawai'),
-        });
+      const activeInstId =
+        state.activeInstitution?.id || state.profile.institution_id || DEFAULT_INSTITUTIONS[0].id;
 
-        saveStoredLiveSession({
-          profile: state.profile,
-          roles: effectiveRoles,
-          activeInstitution: state.activeInstitution || DEFAULT_INSTITUTIONS[0],
-          updatedAt: new Date().toISOString(),
-        });
+      // Live Supabase session: fetch fresh role_assignments directly from PostgreSQL
+      if (
+        !state.isDemoSession &&
+        isSupabaseConfigured() &&
+        !isDevProxyCircuitOpen() &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)
+      ) {
+        try {
+          if (!(await hasAuthenticatedSupabaseSession())) {
+            return;
+          }
+          const dbRoles = await authService.getRoleAssignments(state.profile.id);
+          const storedLive = readStoredLiveSessionForProfile(state.profile);
+          const sourceRoles =
+            state.assignedRoles && state.assignedRoles.length > 0
+              ? state.assignedRoles
+              : state.roles;
+          const effectiveRoles = resolveSessionRoles(state.profile, dbRoles, activeInstId, {
+            previousVerifiedRoles: storedLive?.roles || sourceRoles,
+            authoritativeDbOverride: dbRoles.length > 0 && dbRoles.some((r) => r.role_code !== 'pegawai'),
+          });
 
-        const availableCodes = getAssignedRoleCodes(effectiveRoles);
-        let revokedNotice: string | null = null;
-        if (state.activeRoleCode && !availableCodes.includes(state.activeRoleCode)) {
-          revokedNotice = `Peran Anda telah diperbarui oleh administrator.`;
+          saveStoredLiveSession({
+            profile: state.profile,
+            roles: effectiveRoles,
+            activeInstitution: state.activeInstitution || DEFAULT_INSTITUTIONS[0],
+            updatedAt: new Date().toISOString(),
+          });
+
+          const availableCodes = getAssignedRoleCodes(effectiveRoles);
+          let revokedNotice: string | null = null;
+          if (state.activeRoleCode && !availableCodes.includes(state.activeRoleCode)) {
+            revokedNotice = `Peran Anda telah diperbarui oleh administrator.`;
+          }
+
+          const lens = applyRoleLens(effectiveRoles, state.activeRoleCode, state.profile.id);
+          const currentRoleSig = state.roles
+            .map((r) => `${r.role_code}:${r.institution_id || ''}`)
+            .sort()
+            .join('|');
+          const nextRoleSig = lens.roles
+            .map((r) => `${r.role_code}:${r.institution_id || ''}`)
+            .sort()
+            .join('|');
+          const currentAssignedSig = state.assignedRoles
+            .map((r) => `${r.role_code}:${r.institution_id || ''}`)
+            .sort()
+            .join('|');
+          const nextAssignedSig = lens.assignedRoles
+            .map((r) => `${r.role_code}:${r.institution_id || ''}`)
+            .sort()
+            .join('|');
+
+          const roleLensChanged =
+            currentRoleSig !== nextRoleSig ||
+            currentAssignedSig !== nextAssignedSig ||
+            state.activeRoleCode !== lens.activeRoleCode ||
+            state.primaryDashboard !== lens.primaryDashboard ||
+            state.shellKind !== lens.shellKind ||
+            Boolean(revokedNotice);
+
+          if (roleLensChanged) {
+            const targetViewMode = lens.shellKind === 'employee' ? 'employee' : 'admin';
+            if (useUIStore.getState().activeViewMode !== targetViewMode) {
+              useUIStore.getState().setActiveViewMode(targetViewMode);
+            }
+
+            set({
+              roles: lens.roles,
+              assignedRoles: lens.assignedRoles,
+              activeRoleCode: lens.activeRoleCode,
+              primaryDashboard: lens.primaryDashboard,
+              shellKind: lens.shellKind,
+              ...(revokedNotice ? { error: revokedNotice } : {}),
+            });
+          }
+
+          // Keep local user accounts table cache aligned with refreshed live roles
+          const roleCodes = effectiveRoles.map((r) => r.role_code);
+          const primaryRole = roleCodes[0] || 'pegawai';
+          const roleName = roleCodes.map((r) => ROLE_DISPLAY_NAMES[r] || r).join(', ');
+          const accounts = userManagementService.getUserAccounts();
+          let changed = false;
+          const nextAccounts = accounts.map((acc) => {
+            if (
+              acc.profile_id === state.profile?.id ||
+              acc.email.toLowerCase() === state.profile?.email.toLowerCase()
+            ) {
+              changed = true;
+              return {
+                ...acc,
+                role_code: primaryRole,
+                role_codes: roleCodes,
+                role_name: roleName,
+                synced_with_supabase: true,
+              };
+            }
+            return acc;
+          });
+          if (changed) {
+            userManagementService.saveUserAccounts(nextAccounts);
+          }
+        } catch {
+          // Ignore transient network errors during background role refresh
         }
+        return;
+      }
 
+      // Local / Demo session (or offline/proxy-cooldown fallback): refresh from local user accounts if matching
+      const accounts = userManagementService.getUserAccounts();
+      const matched = accounts.find(
+        (a) =>
+          a.profile_id === state.profile?.id ||
+          a.email.toLowerCase() === state.profile?.email.toLowerCase()
+      );
+      if (matched) {
+        const roleCodes =
+          matched.role_codes && matched.role_codes.length > 0
+            ? matched.role_codes
+            : [matched.role_code];
+        const baseRoles: RoleAssignment[] = roleCodes.map((rCode, idx) => ({
+          id: `role-asg-${matched.id}-${idx}`,
+          profile_id: state.profile!.id,
+          role_id: `role-${rCode}`,
+          role_code: rCode,
+          role_name: ROLE_DISPLAY_NAMES[rCode] || rCode,
+          institution_id: ['super_admin', 'pembina_yayasan'].includes(rCode)
+            ? null
+            : activeInstId,
+          scope_type: ['super_admin', 'pembina_yayasan'].includes(rCode)
+            ? 'global'
+            : 'institution',
+          scope_id: ['super_admin', 'pembina_yayasan'].includes(rCode) ? null : activeInstId,
+          created_at: matched.updated_at || new Date().toISOString(),
+        }));
+        const effectiveRoles = resolveSessionRoles(state.profile, baseRoles, activeInstId);
         const lens = applyRoleLens(effectiveRoles, state.activeRoleCode, state.profile.id);
         useUIStore.getState().setActiveViewMode(lens.shellKind === 'employee' ? 'employee' : 'admin');
-
         set({
           roles: lens.roles,
           assignedRoles: lens.assignedRoles,
           activeRoleCode: lens.activeRoleCode,
           primaryDashboard: lens.primaryDashboard,
           shellKind: lens.shellKind,
-          ...(revokedNotice ? { error: revokedNotice } : {}),
         });
-
-        // Keep local user accounts table cache aligned with refreshed live roles
-        const roleCodes = effectiveRoles.map((r) => r.role_code);
-        const primaryRole = roleCodes[0] || 'pegawai';
-        const roleName = roleCodes.map((r) => ROLE_DISPLAY_NAMES[r] || r).join(', ');
-        const accounts = userManagementService.getUserAccounts();
-        let changed = false;
-        const nextAccounts = accounts.map((acc) => {
-          if (
-            acc.profile_id === state.profile?.id ||
-            acc.email.toLowerCase() === state.profile?.email.toLowerCase()
-          ) {
-            changed = true;
-            return {
-              ...acc,
-              role_code: primaryRole,
-              role_codes: roleCodes,
-              role_name: roleName,
-              synced_with_supabase: true,
-            };
-          }
-          return acc;
-        });
-        if (changed) {
-          userManagementService.saveUserAccounts(nextAccounts);
-        }
-      } catch {
-        // Ignore transient network errors during background role refresh
       }
-      return;
-    }
+    };
 
-    // Local / Demo session: refresh from local user accounts if matching
-    const accounts = userManagementService.getUserAccounts();
-    const matched = accounts.find(
-      (a) =>
-        a.profile_id === state.profile?.id ||
-        a.email.toLowerCase() === state.profile?.email.toLowerCase()
-    );
-    if (matched) {
-      const roleCodes =
-        matched.role_codes && matched.role_codes.length > 0
-          ? matched.role_codes
-          : [matched.role_code];
-      const baseRoles: RoleAssignment[] = roleCodes.map((rCode, idx) => ({
-        id: `role-asg-${matched.id}-${idx}`,
-        profile_id: state.profile!.id,
-        role_id: `role-${rCode}`,
-        role_code: rCode,
-        role_name: ROLE_DISPLAY_NAMES[rCode] || rCode,
-        institution_id: ['super_admin', 'pembina_yayasan'].includes(rCode)
-          ? null
-          : activeInstId,
-        scope_type: ['super_admin', 'pembina_yayasan'].includes(rCode)
-          ? 'global'
-          : 'institution',
-        scope_id: ['super_admin', 'pembina_yayasan'].includes(rCode) ? null : activeInstId,
-        created_at: matched.updated_at || new Date().toISOString(),
-      }));
-      const effectiveRoles = resolveSessionRoles(state.profile, baseRoles, activeInstId);
-      const lens = applyRoleLens(effectiveRoles, state.activeRoleCode, state.profile.id);
-      useUIStore.getState().setActiveViewMode(lens.shellKind === 'employee' ? 'employee' : 'admin');
-      set({
-        roles: lens.roles,
-        assignedRoles: lens.assignedRoles,
-        activeRoleCode: lens.activeRoleCode,
-        primaryDashboard: lens.primaryDashboard,
-        shellKind: lens.shellKind,
-      });
-    }
+    inFlightRefreshRolesPromise = executeRefresh().finally(() => {
+      inFlightRefreshRolesPromise = null;
+    });
+    return inFlightRefreshRolesPromise;
   },
 
   syncSessionWithSupabase: async () => {
@@ -1894,121 +2482,240 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const currentState = get();
     if (currentState.isImpersonating) return false;
 
-    try {
-      await ensureSupabaseAuthenticatedSession(currentState.profile?.email).catch(() => false);
-      await cloudSyncService.pullAllCloudData().catch(() => {});
-      await userManagementService.fetchRemoteSupabaseProfiles().catch(() => {});
-
-      let isExplicitMock = false;
-      if (typeof window !== 'undefined' && currentState.isDemoSession) {
-        try {
-          const raw = sessionStorage.getItem(DEMO_STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw) as StoredDemoSession;
-            isExplicitMock = Boolean(parsed.isExplicitMockFixture);
-          }
-        } catch {
-          // ignore
-        }
-      }
-
-      if (isExplicitMock) {
-        // Return true since cloud data was successfully pulled, without replacing user's chosen mock fixture
-        return true;
-      }
-
-      const liveSession = await authService.getSession();
-      if (liveSession?.user) {
-        // Prevent transport-bridge fallback session (e.g., Bagus) from overwriting a different active user profile (e.g., Fattah)
-        if (
-          currentState.profile?.email &&
-          liveSession.user.email &&
-          currentState.profile.email.trim().toLowerCase() !== liveSession.user.email.trim().toLowerCase()
-        ) {
-          webPushService
-            .resyncOnAppStart({
-              profileId: currentState.profile.id,
-              roleCodes: currentState.roles.map((r) => r.role_code),
-              institutionId: currentState.activeInstitution?.id,
-            })
-            .catch(() => {});
-          return true;
-        }
-
-        const rawProfile = await authService.getProfileByAuthId(
-          liveSession.user.id,
-          liveSession.user.email
-        );
-        if (rawProfile && rawProfile.status === 'active') {
-          const profile = enrichProfileEmployeeLink(rawProfile);
-          let dbRoles: RoleAssignment[] = [];
-          try {
-            dbRoles = await authService.getRoleAssignments(profile.id);
-          } catch {
-            // Fallback to verified roles if transient error occurs
-          }
-
-          const institutions = get().institutions || DEFAULT_INSTITUTIONS;
-          const activeInst =
-            institutions.find((i) => i.id === profile.institution_id) || institutions[0];
-          const storedLive = readStoredLiveSessionForProfile(profile);
-          const sourceRoles =
-            currentState.assignedRoles && currentState.assignedRoles.length > 0
-              ? currentState.assignedRoles
-              : currentState.roles;
-          const effectiveRoles = resolveSessionRoles(profile, dbRoles, activeInst.id, {
-            userMetadata:
-              (liveSession.user as { user_metadata?: Record<string, unknown> }).user_metadata ||
-              null,
-            previousVerifiedRoles: storedLive?.roles || sourceRoles,
-          });
-
-          if (typeof window !== 'undefined') {
-            sessionStorage.removeItem(DEMO_STORAGE_KEY);
-          }
-
-          saveStoredLiveSession({
-            profile,
-            roles: effectiveRoles,
-            activeInstitution: activeInst,
-            updatedAt: new Date().toISOString(),
-          });
-
-          const lens = applyRoleLens(effectiveRoles, currentState.activeRoleCode, profile.id);
-          useUIStore.getState().setActiveViewMode(lens.shellKind === 'employee' ? 'employee' : 'admin');
-
-          set({
-            profile,
-            roles: lens.roles,
-            assignedRoles: lens.assignedRoles,
-            activeRoleCode: lens.activeRoleCode,
-            activeInstitution: activeInst,
-            primaryDashboard: lens.primaryDashboard,
-            shellKind: lens.shellKind,
-            isAuthenticated: true,
-            isDemoSession: false,
-            isLoading: false,
-            error: null,
-          });
-
-          setupLiveRoleSyncSubscription(profile.id, () => {
-            get().refreshRoles().catch(() => {});
-          });
-
-          return true;
-        }
-      }
-
-      if (!currentState.isDemoSession && currentState.profile) {
-        await get().refreshRoles();
-        return true;
-      }
-    } catch {
-      // Ignore network errors
+    const currentProfileId = currentState.profile?.id || '';
+    const now = Date.now();
+    if (
+      !isTestEnvironment() &&
+      currentProfileId &&
+      lastSessionSyncEpoch === authSessionEpoch &&
+      lastSessionSyncProfileId === currentProfileId &&
+      now - lastSessionSyncAt < SESSION_SYNC_COOLDOWN_MS
+    ) {
+      return true;
     }
 
-    return false;
+    if (inFlightSyncSessionPromise) {
+      return inFlightSyncSessionPromise;
+    }
+
+    const syncEpoch = authSessionEpoch;
+    const executeSync = async (): Promise<boolean> => {
+      try {
+        let isExplicitMock = false;
+        if (typeof window !== 'undefined' && currentState.isDemoSession) {
+          try {
+            const raw = sessionStorage.getItem(DEMO_STORAGE_KEY);
+            if (raw) {
+              const parsed = JSON.parse(raw) as StoredDemoSession;
+              isExplicitMock = Boolean(parsed.isExplicitMockFixture);
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        if (isExplicitMock) {
+          return true;
+        }
+
+        const liveSession = await authService.getSession();
+        if (syncEpoch !== authSessionEpoch) return false;
+        if (liveSession?.user) {
+          // Never delete valid same-identity JWTs when auth email differs from employee alias email;
+          // only guard active local/demo sessions against mismatched background live tokens.
+          const isSameUser = isSameLiveSupabaseIdentity(currentState.profile, liveSession.user);
+          if (currentState.isDemoSession && currentState.profile && !isSameUser) {
+            clearMismatchedSupabaseAuthToken(currentState.profile);
+            notificationService.invalidateCloudNotificationsCache();
+            webPushService
+              .resyncOnAppStart({
+                profileId: currentState.profile.id,
+                roleCodes: (currentState.assignedRoles.length ? currentState.assignedRoles : currentState.roles).map((r) => r.role_code),
+                institutionId: currentState.activeInstitution?.id,
+              })
+              .catch(() => {});
+            return true;
+          }
+
+          const { profile, dbRoles } = await fetchProfileAndRolesConcurrently(
+            liveSession.user.id,
+            liveSession.user.email
+          );
+          if (syncEpoch !== authSessionEpoch) return false;
+          if (profile && profile.status === 'active') {
+            const institutions = (get().institutions || DEFAULT_INSTITUTIONS).map((inst) =>
+              normalizeInstitutionRecord(inst)
+            );
+            const activeInst = normalizeInstitutionRecord(
+              institutions.find((i) => i.id === profile.institution_id) || institutions[0]
+            );
+            const storedLive = readStoredLiveSessionForProfile(profile);
+            const sourceRoles =
+              currentState.assignedRoles && currentState.assignedRoles.length > 0
+                ? currentState.assignedRoles
+                : currentState.roles;
+            const effectiveRoles = resolveSessionRoles(profile, dbRoles, activeInst.id, {
+              previousVerifiedRoles: storedLive?.roles || sourceRoles,
+            });
+
+            if (typeof window !== 'undefined') {
+              sessionStorage.removeItem(DEMO_STORAGE_KEY);
+            }
+
+            saveStoredLiveSession({
+              profile,
+              roles: effectiveRoles,
+              activeInstitution: activeInst,
+              updatedAt: new Date().toISOString(),
+            });
+
+            const lens = applyRoleLens(effectiveRoles, currentState.activeRoleCode, profile.id);
+            useUIStore.getState().setActiveViewMode(lens.shellKind === 'employee' ? 'employee' : 'admin');
+
+            const prevProfile = currentState.profile;
+            const stableProfile =
+              prevProfile &&
+              prevProfile.id === profile.id &&
+              prevProfile.employee_id === profile.employee_id &&
+              prevProfile.auth_user_id === profile.auth_user_id &&
+              prevProfile.institution_id === profile.institution_id &&
+              prevProfile.full_name === profile.full_name &&
+              prevProfile.email === profile.email &&
+              prevProfile.phone === profile.phone &&
+              prevProfile.avatar_url === profile.avatar_url &&
+              prevProfile.status === profile.status &&
+              prevProfile.preferred_language === profile.preferred_language &&
+              prevProfile.preferred_theme === profile.preferred_theme &&
+              prevProfile.updated_at === profile.updated_at
+                ? prevProfile
+                : profile;
+
+            const prevRoles = currentState.roles;
+            const rolesUnchanged =
+              prevRoles.length === lens.roles.length &&
+              prevRoles.every((r, idx) => r.id === lens.roles[idx]?.id && r.role_code === lens.roles[idx]?.role_code);
+            const prevAssignedRoles = currentState.assignedRoles;
+            const assignedUnchanged =
+              prevAssignedRoles.length === lens.assignedRoles.length &&
+              prevAssignedRoles.every(
+                (r, idx) => r.id === lens.assignedRoles[idx]?.id && r.role_code === lens.assignedRoles[idx]?.role_code
+              );
+            const stableActiveInstitution =
+              currentState.activeInstitution?.id === activeInst.id &&
+              currentState.activeInstitution?.name === activeInst.name
+                ? currentState.activeInstitution
+                : activeInst;
+
+            set({
+              profile: stableProfile,
+              roles: rolesUnchanged ? prevRoles : lens.roles,
+              assignedRoles: assignedUnchanged ? prevAssignedRoles : lens.assignedRoles,
+              activeRoleCode: lens.activeRoleCode,
+              activeInstitution: stableActiveInstitution,
+              primaryDashboard: lens.primaryDashboard,
+              shellKind: lens.shellKind,
+              isAuthenticated: true,
+              isDemoSession: false,
+              isLoading: false,
+              error: null,
+            });
+
+            lastSessionSyncAt = Date.now();
+            lastSessionSyncEpoch = syncEpoch;
+            lastSessionSyncProfileId = profile.id;
+
+            if (profile.employee_id && isValidUuid(profile.employee_id)) {
+              registerLiveEmployeeUuidAliases(profile.employee_id, [profile.email]);
+            }
+
+            if (
+              !isTestEnvironment() &&
+              typeof navigator !== 'undefined' &&
+              navigator.onLine !== false &&
+              getStoredEmployeesReadonly().length === 0
+            ) {
+              import('../modules/employees/employeeService')
+                .then(({ employeeService }) => employeeService.syncEmployeesFromRemote())
+                .catch(() => {});
+            }
+
+            if (!authStateSubscription || !unauthorizedEventCleanup) {
+              ensureAuthStateChangeSubscription(set, get);
+            }
+            setupLiveRoleSyncSubscription(profile.id, () => {
+              get().refreshRoles().catch(() => {});
+            });
+
+            return true;
+          }
+        }
+
+        if (!currentState.isDemoSession && currentState.profile) {
+          if (!isDevProxyCircuitOpen() && !(await hasAuthenticatedSupabaseSession())) {
+            clearGhostAuthenticatedSession(set);
+            lastSessionSyncAt = Date.now();
+            lastSessionSyncEpoch = syncEpoch;
+            lastSessionSyncProfileId = '';
+            return false;
+          }
+          await get().refreshRoles();
+          lastSessionSyncAt = Date.now();
+          lastSessionSyncEpoch = syncEpoch;
+          lastSessionSyncProfileId = currentState.profile.id;
+          return true;
+        }
+      } catch (err) {
+        if (
+          !currentState.isDemoSession &&
+          currentState.profile &&
+          !isDevProxyCircuitOpen() &&
+          isAuthPermissionError(err)
+        ) {
+          try {
+            await authService.signOut();
+          } catch {
+            // ignore signOut failure on dead token
+          }
+          clearGhostAuthenticatedSession(set);
+          lastSessionSyncAt = Date.now();
+          lastSessionSyncEpoch = syncEpoch;
+          lastSessionSyncProfileId = '';
+          return false;
+        }
+        // Ignore transient network errors
+      }
+
+      return false;
+    };
+
+    const pendingSync = executeSync().finally(() => {
+      if (inFlightSyncSessionPromise === pendingSync) {
+        inFlightSyncSessionPromise = null;
+      }
+    });
+    inFlightSyncSessionPromise = pendingSync;
+    return pendingSync;
   },
 
   clearError: () => set({ error: null }),
 }));
+
+// Keep local notification snapshot synchronized with active authenticated session
+let lastSnapshotSignature = '';
+useAuthStore.subscribe((state, prevState) => {
+  if (typeof window === 'undefined') return;
+  const effectiveRoles = state.assignedRoles?.length ? state.assignedRoles : state.roles;
+  const sig = state.isAuthenticated && state.profile
+    ? `${state.profile.id}|${state.profile.employee_id || ''}|${state.activeInstitution?.id || ''}|${effectiveRoles.map((r) => r.role_code).join(',')}`
+    : '';
+
+  if (state.isAuthenticated && state.profile) {
+    if (sig !== lastSnapshotSignature) {
+      lastSnapshotSignature = sig;
+      syncActiveAuthNotificationSnapshot(state);
+    }
+  } else if (prevState.isAuthenticated || state.authTransition === 'logging_out') {
+    lastSnapshotSignature = '';
+    syncActiveAuthNotificationSnapshot(state);
+  }
+});

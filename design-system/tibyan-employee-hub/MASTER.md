@@ -123,8 +123,9 @@
 
 ## 3. Typography & Internationalization (RTL)
 
-- **Latin Font:** `Plus Jakarta Sans`, sans-serif (Weights: 400, 500, 600, 700)
-- **Arabic Font:** `Cairo`, sans-serif (Weights: 400, 600, 700)
+- **Heading Font:** `Plus Jakarta Sans`, sans-serif (Default weight `700`; Weights: 300–800 variable)
+- **Body & Numerics Font:** `Inter`, sans-serif (Default weight `400`; Weights: 300–800 variable)
+- **Arabic Font:** `Cairo`, sans-serif (Weights: 300–800 variable)
 - **RTL Support:** Full mirroring when `dir="rtl"` (e.g. `start-3`, `pe-4`, `border-s`, logical flex ordering).
 - **Tabular Data:** Tabular numerals (`tabular-nums` / `font-mono`) for payroll sums, employee NIKs, dates, and attendance timestamps.
 

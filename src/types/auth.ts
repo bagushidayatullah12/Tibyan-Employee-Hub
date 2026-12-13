@@ -52,7 +52,8 @@ export type AppModule =
   | 'portal_jumper'
   | 'disciplinary'
   | 'kpi'
-  | 'work_sop';
+  | 'work_sop'
+  | 'settings';
 
 export type ProfileStatus = 'active' | 'inactive' | 'suspended';
 

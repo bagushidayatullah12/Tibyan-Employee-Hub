@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, AlertTriangle, User, Calendar, FileText, CheckCircle2, ShieldAlert, Clock } from 'lucide-react';
 import { ModalPortal } from '../common/ModalPortal';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import { NativeSelect } from '../ui/NativeSelect';
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -55,6 +56,13 @@ export function DisciplinaryFormModal({
   const [isLoadingEmployees, setIsLoadingEmployees] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+
+  useDialogAccessibility({
+    isOpen,
+    onClose,
+    containerRef: dialogCardRef,
+  });
 
   // Load employees list on open
   useEffect(() => {
@@ -205,17 +213,19 @@ export function DisciplinaryFormModal({
         aria-labelledby="disciplinary-modal-title"
         className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 overflow-y-auto animate-fadeIn"
       >
-        <div className="rounded-t-[28px] sm:rounded-[24px] w-full max-w-2xl bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] overflow-hidden max-h-[92vh] flex flex-col animate-scaleIn">
+        <div
+          ref={dialogCardRef}
+          tabIndex={-1}
+          className="rounded-t-[28px] sm:rounded-[24px] w-full max-w-2xl bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col animate-scaleIn focus:outline-none"
+        >
           {/* Header */}
           <div className="px-5 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between shrink-0 bg-[var(--nx-surface)]">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center shrink-0 border border-[var(--nx-hairline)]">
-                <ShieldAlert className="w-5 h-5" />
-              </div>
+              <ShieldAlert className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
               <div>
                 <h2
                   id="disciplinary-modal-title"
-                  className="text-base font-bold text-[var(--nx-text)] flex items-center gap-2"
+                  className="text-base font-bold text-[var(--nx-ink)] flex items-center gap-2"
                 >
                   {initialData
                     ? isAr
@@ -225,7 +235,7 @@ export function DisciplinaryFormModal({
                       ? 'تسجيل مخالفة تأديبية جديدة'
                       : 'Catat Pelanggaran Pegawai Baru'}
                 </h2>
-                <p className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+                <p className="text-[11px] text-[var(--nx-ink)] mt-0.5">
                   {isAr
                     ? 'سجل رسمي للمخالفات والإنذارات وإجراءات Pembinaan'
                     : 'Pencatatan resmi pelanggaran tata tertib, sanksi SP, dan rekam pembinaan'}
@@ -235,7 +245,7 @@ export function DisciplinaryFormModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-full text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)] transition-colors cursor-pointer"
+              className="p-1.5 rounded-full text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)] transition-colors cursor-pointer"
               aria-label={isAr ? 'إغلاق' : 'Tutup'}
             >
               <X className="w-5 h-5" />
@@ -246,7 +256,7 @@ export function DisciplinaryFormModal({
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
             <div className="p-5 space-y-4 overflow-y-auto flex-1 text-xs">
               {errorMessage && (
-                <div className="p-3 rounded-2xl bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline-strong)] text-[var(--nx-danger)] flex items-start gap-2.5">
+                <div className="p-3 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{errorMessage}</span>
                 </div>
@@ -254,8 +264,8 @@ export function DisciplinaryFormModal({
 
               {/* Row 1: Pilih Pegawai */}
               <div className="space-y-1.5">
-                <label className="font-semibold text-[var(--nx-text)] flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                <label className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                   <span>{isAr ? 'الموظف المعني *' : 'Pegawai Terkait *'}</span>
                 </label>
                 <NativeSelect
@@ -286,8 +296,8 @@ export function DisciplinaryFormModal({
               {/* Row 2: Tanggal Pelanggaran & Kategori */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-[var(--nx-text)] flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                  <label className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                     <span>{isAr ? 'تاريخ وقوع المخالفة *' : 'Tanggal Pelanggaran *'}</span>
                   </label>
                   <input
@@ -298,12 +308,12 @@ export function DisciplinaryFormModal({
                       if (!validFrom) setValidFrom(e.target.value);
                     }}
                     required
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] text-xs nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] text-xs nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-[var(--nx-text)]">
+                  <label className="font-semibold text-[var(--nx-ink)]">
                     {isAr ? 'نوع / تصنيف المخالفة *' : 'Kategori Pelanggaran *'}
                   </label>
                   <NativeSelect
@@ -323,7 +333,7 @@ export function DisciplinaryFormModal({
               {/* Row 3: Tingkat Sanksi / Tindakan */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-[var(--nx-text)]">
+                  <label className="font-semibold text-[var(--nx-ink)]">
                     {isAr ? 'مستوى العقوبة / الإجراء *' : 'Tingkat Sanksi / Sanksi SP *'}
                   </label>
                   <NativeSelect
@@ -342,7 +352,7 @@ export function DisciplinaryFormModal({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-[var(--nx-text)]">
+                  <label className="font-semibold text-[var(--nx-ink)]">
                     {isAr ? 'حالة السجل التأديبي *' : 'Status Catatan *'}
                   </label>
                   <NativeSelect
@@ -360,8 +370,8 @@ export function DisciplinaryFormModal({
 
               {/* Row 4: Judul Pelanggaran */}
               <div className="space-y-1.5">
-                <label className="font-semibold text-[var(--nx-text)] flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                <label className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                   <span>{isAr ? 'عنوان المخالفة الموجز *' : 'Judul / Perkara Pelanggaran *'}</span>
                 </label>
                 <input
@@ -374,13 +384,13 @@ export function DisciplinaryFormModal({
                       : 'Contoh: Keterlambatan mengajar berulang / kelalaian piket malam...'
                   }
                   required
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] text-xs focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] text-xs focus:outline-none focus:border-[var(--nx-focus)]"
                 />
               </div>
 
               {/* Row 5: Deskripsi & Kronologi */}
               <div className="space-y-1.5">
-                <label className="font-semibold text-[var(--nx-text)]">
+                <label className="font-semibold text-[var(--nx-ink)]">
                   {isAr ? 'تفاصيل الواقعة والوقائع المثبتة *' : 'Kronologi & Deskripsi Kejadian *'}
                 </label>
                 <textarea
@@ -393,13 +403,13 @@ export function DisciplinaryFormModal({
                       : 'Jelaskan kronologi kejadian, saksi/temuan, dan aturan pondok yang dilanggar...'
                   }
                   required
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] text-xs focus:outline-none focus:border-[var(--nx-focus)] resize-y"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] text-xs focus:outline-none focus:border-[var(--nx-focus)] resize-y"
                 />
               </div>
 
               {/* Row 6: Tindakan / Sanksi Nyata */}
               <div className="space-y-1.5">
-                <label className="font-semibold text-[var(--nx-text)]">
+                <label className="font-semibold text-[var(--nx-ink)]">
                   {isAr ? 'الإجراء المتخذ تفصيلاً' : 'Tindakan / Sanksi yang Diberikan'}
                 </label>
                 <input
@@ -411,35 +421,35 @@ export function DisciplinaryFormModal({
                       ? 'مثال: إصدار خطاب إنذار أول مع تعهد خطي بعدم التكرار...'
                       : 'Contoh: Penerbitan SP 1 resmi dan penandatanganan pakta integritas...'
                   }
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] text-xs focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] text-xs focus:outline-none focus:border-[var(--nx-focus)]"
                 />
               </div>
 
               {/* Row 7: Masa Berlaku Sanksi (Mulai s.d. Berakhir) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-[var(--nx-text)]">
+                  <label className="font-semibold text-[var(--nx-ink)]">
                     {isAr ? 'ساري من تاريخ' : 'Berlaku Sejak'}
                   </label>
                   <input
                     type="date"
                     value={validFrom}
                     onChange={(e) => setValidFrom(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] text-xs nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] text-xs nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-semibold text-[var(--nx-text)]">
+                  <label className="font-semibold text-[var(--nx-ink)]">
                     {isAr ? 'حتى تاريخ (نهاية العقوبة)' : 'Berlaku Hingga (Masa Kedaluwarsa Sanksi)'}
                   </label>
                   <input
                     type="date"
                     value={validUntil}
                     onChange={(e) => setValidUntil(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] text-xs nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] text-xs nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                   />
-                  <p className="text-[10px] text-[var(--nx-text-2)]">
+                  <p className="text-[10px] text-[var(--nx-ink)]">
                     {isSpEligibleForPemutihan(severity)
                       ? isAr
                         ? 'تلقائياً: 6 أشهر فترة تبييض الإنذار'
@@ -453,13 +463,13 @@ export function DisciplinaryFormModal({
 
               {/* Informative Banner Khusus SP 1 & SP 2 Pemutihan */}
               {isSpEligibleForPemutihan(severity) && (
-                <div className="p-3 rounded-2xl bg-[var(--nx-warning-bg)] border border-[var(--nx-hairline-strong)] text-[var(--nx-warning)] text-xs flex items-start gap-2.5">
+                <div className="p-3 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs flex items-start gap-2.5">
                   <Clock className="w-4 h-4 shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
                     <span className="font-bold block">
                       {isAr ? 'قاعدة التبييض الرسمي (6 أشهر):' : 'Ketentuan Pemutihan SP Yayasan (6 Bulan):'}
                     </span>
-                    <p className="text-[11px] leading-relaxed opacity-90">
+                    <p className="text-[11px] leading-relaxed">
                       {isAr
                         ? `يتم تبييض إنذار (${severity === 'sp_1' ? 'SP 1' : 'SP 2'}) للموظف تلقائياً بعد مرور 6 أشهر من تاريخ الإصدار (${validUntil || calculatePemutihanDate(validFrom || violationDate)}).`
                         : `Surat Peringatan (${severity === 'sp_1' ? 'SP 1' : 'SP 2'}) memiliki masa pemutihan resmi selama 6 bulan sejak tanggal diterbitkan (${validUntil || calculatePemutihanDate(validFrom || violationDate)}).`}
@@ -470,7 +480,7 @@ export function DisciplinaryFormModal({
 
               {/* Row 8: Tindak Lanjut & Catatan Pembinaan */}
               <div className="space-y-1.5">
-                <label className="font-semibold text-[var(--nx-text)]">
+                <label className="font-semibold text-[var(--nx-ink)]">
                   {isAr ? 'ملاحظات المتابعة والتأهيل (Pembinaan)' : 'Tindak Lanjut & Rekomendasi Pembinaan'}
                 </label>
                 <textarea
@@ -482,7 +492,7 @@ export function DisciplinaryFormModal({
                       ? 'ملاحظات المستشار أو رئيس الوحدة حول تحسن أداء الموظف...'
                       : 'Catatan pembinaan dari Kepala Unit / Kepala Divisi terkait perbaikan pegawai...'
                   }
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] text-xs focus:outline-none focus:border-[var(--nx-focus)] resize-y"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] text-xs focus:outline-none focus:border-[var(--nx-focus)] resize-y"
                 />
               </div>
             </div>
@@ -493,7 +503,7 @@ export function DisciplinaryFormModal({
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
+                className="rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
               >
                 {isAr ? 'إلغاء' : 'Batal'}
               </button>

@@ -1,9 +1,11 @@
-import { lazy, Suspense } from 'react';
+import '../utils/overlayBackStack';
+import { lazy } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell';
 import { ProtectedRoute } from './ProtectedRoute';
 import { ScopeGuard } from './ScopeGuard';
-import { PageLoadingSkeleton } from '../components/feedback/LoadingSkeleton';
+import { LazyRouteSuspense } from './RouteScrollReset';
+import { AppAuthLoader } from '../components/feedback/LoadingSkeleton';
 import { RouteErrorFallback } from '../components/feedback/RouteErrorFallback';
 import { useUIStore } from '../stores/useUIStore';
 
@@ -77,6 +79,9 @@ const EmployeePerformancePage = lazy(() =>
 const PublicCareersPage = lazy(() =>
   import('../pages/public/PublicCareersPage').then((m) => ({ default: m.PublicCareersPage }))
 );
+const VerifyDocumentPage = lazy(() =>
+  import('../pages/public/VerifyDocumentPage').then((m) => ({ default: m.VerifyDocumentPage }))
+);
 const AdminRecruitmentPage = lazy(() =>
   import('../pages/admin/AdminRecruitmentPage').then((m) => ({ default: m.AdminRecruitmentPage }))
 );
@@ -106,6 +111,12 @@ const EmployeeKpiPage = lazy(() =>
 );
 const SopKerjaPage = lazy(() =>
   import('../pages/shared/SopKerjaPage').then((m) => ({ default: m.SopKerjaPage }))
+);
+const NotificationsPage = lazy(() =>
+  import('../pages/notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage }))
+);
+const SettingsPage = lazy(() =>
+  import('../pages/shared/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
 
 import { useAuthStore } from '../stores/useAuthStore';
@@ -184,6 +195,22 @@ function LeaveDispatcher() {
   );
 }
 
+function LeaveConfigDispatcher() {
+  const effectiveShell = useEffectiveShell();
+  if (effectiveShell === 'employee') {
+    return (
+      <ScopeGuard requiredRole="admin_hr" fallbackRoute="/leave">
+        <AdminLeaveApprovalsPage />
+      </ScopeGuard>
+    );
+  }
+  return (
+    <ScopeGuard requiredModule="leave_approval" fallbackRoute="/leave">
+      <AdminLeaveApprovalsPage />
+    </ScopeGuard>
+  );
+}
+
 function PermissionDispatcher() {
   const effectiveShell = useEffectiveShell();
   return effectiveShell === 'employee' ? (
@@ -252,18 +279,45 @@ export const router = createBrowserRouter([
     path: '/login',
     errorElement: <RouteErrorFallback />,
     element: (
-      <Suspense fallback={<PageLoadingSkeleton />}>
+      <LazyRouteSuspense fallback={<AppAuthLoader />}>
         <LoginPage />
-      </Suspense>
+      </LazyRouteSuspense>
     ),
   },
   {
     path: '/careers',
     errorElement: <RouteErrorFallback />,
     element: (
-      <Suspense fallback={<PageLoadingSkeleton />}>
+      <LazyRouteSuspense>
         <PublicCareersPage />
-      </Suspense>
+      </LazyRouteSuspense>
+    ),
+  },
+  {
+    path: '/verify',
+    errorElement: <RouteErrorFallback />,
+    element: (
+      <LazyRouteSuspense>
+        <VerifyDocumentPage />
+      </LazyRouteSuspense>
+    ),
+  },
+  {
+    path: '/verify/paycheck/:docNo',
+    errorElement: <RouteErrorFallback />,
+    element: (
+      <LazyRouteSuspense>
+        <VerifyDocumentPage />
+      </LazyRouteSuspense>
+    ),
+  },
+  {
+    path: '/verify/letter/:docNo',
+    errorElement: <RouteErrorFallback />,
+    element: (
+      <LazyRouteSuspense>
+        <VerifyDocumentPage />
+      </LazyRouteSuspense>
     ),
   },
   {
@@ -278,201 +332,227 @@ export const router = createBrowserRouter([
       {
         index: true,
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <HomeDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'employees',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <EmployeesDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'organization',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <ScopeGuard requiredModule="organization">
               <AdminOrganizationPage />
             </ScopeGuard>
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'documents',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <DocumentsDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'contracts',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <ContractsDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'leave',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <LeaveDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
+        ),
+      },
+      {
+        path: 'leave/config',
+        element: (
+          <LazyRouteSuspense>
+            <LeaveConfigDispatcher />
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'permissions',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <PermissionDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'payroll',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <PayrollDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'paychecks',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <PayrollDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'attendance',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <ScopeGuard requiredModule="attendance">
               <AttendancePage />
             </ScopeGuard>
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'performance',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <PerformanceDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'disciplinary',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <DisciplinaryDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'kpi',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <KpiDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'sop',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <SopDispatcher />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'recruitment',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <ScopeGuard requiredModule="recruitment">
               <AdminRecruitmentPage />
             </ScopeGuard>
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'reports',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <ScopeGuard requiredModule="reports">
               <ReportsPage />
             </ScopeGuard>
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'audit',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <ScopeGuard requiredModule="audit_logs">
               <AuditPage />
             </ScopeGuard>
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'announcements',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <AnnouncementsPage />
-          </Suspense>
+          </LazyRouteSuspense>
+        ),
+      },
+      {
+        path: 'notifications',
+        element: (
+          <LazyRouteSuspense>
+            <NotificationsPage />
+          </LazyRouteSuspense>
+        ),
+      },
+      {
+        path: 'settings',
+        element: (
+          <LazyRouteSuspense>
+            <ScopeGuard requiredModule="settings">
+              <SettingsPage />
+            </ScopeGuard>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'users',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <ScopeGuard requiredModule="user_management">
               <AdminUsersPage />
             </ScopeGuard>
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'portal-jumper',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <ScopeGuard requiredModule="portal_jumper">
               <AdminPortalJumperPage />
             </ScopeGuard>
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'migration',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <ScopeGuard requiredModule="migration">
               <MigrationAndUATPage />
             </ScopeGuard>
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'profile',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <EmployeeProfilePage />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
       {
         path: 'menu',
         element: (
-          <Suspense fallback={<PageLoadingSkeleton />}>
+          <LazyRouteSuspense>
             <EmployeeMenuPage />
-          </Suspense>
+          </LazyRouteSuspense>
         ),
       },
     ],
@@ -481,9 +561,9 @@ export const router = createBrowserRouter([
   {
     path: '*',
     element: (
-      <Suspense fallback={<PageLoadingSkeleton />}>
+      <LazyRouteSuspense>
         <NotFoundPage />
-      </Suspense>
+      </LazyRouteSuspense>
     ),
   },
 ]);

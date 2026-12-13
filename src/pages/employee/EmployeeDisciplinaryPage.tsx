@@ -164,20 +164,20 @@ export function EmployeeDisciplinaryPage() {
       {/* Top Warm Gold Wash Header */}
       <div className="nx-wash-gold -mx-5 px-5 pt-4 pb-6 rounded-b-[28px] md:mx-0 md:rounded-[24px] md:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
+          <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="nx-eyebrow">
+              <span className="nx-eyebrow text-[var(--nx-ink)] opacity-75">
                 {isAr ? 'الخدمة الذاتية للموظف' : 'Portal Pegawai Mandiri'}
               </span>
-              <span className="text-xs text-[var(--nx-text-2)] nx-tabular">
+              <span className="text-xs text-[var(--nx-ink)] opacity-80 nx-tabular">
                 &bull; {targetEmployeeName} ({targetEmployeeCode})
               </span>
             </div>
-            <h1 className="nx-display-title flex items-center gap-2.5">
-              <AlertTriangle className="w-6 h-6 text-[var(--nx-warning)] shrink-0" />
+            <h1 className="nx-display-title flex items-center gap-2.5 text-[var(--nx-ink)]">
+              <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--nx-ink)] shrink-0" />
               <span>{isAr ? 'سجل المخالفات والتأديب' : 'Catatan Disiplin & SP'}</span>
             </h1>
-            <p className="text-sm text-[var(--nx-text-2)] max-w-2xl leading-relaxed">
+            <p className="nx-page-subtitle max-w-2xl">
               {isAr
                 ? 'متابعة سجل المخالفات والإنذارات الرسمية وفترة التبييض التلقائية (6 أشهر) لـ SP 1 و SP 2'
                 : 'Transparansi rekam kedisiplinan pegawai, surat peringatan resmi (SP), dan sisa waktu pemutihan berkala (6 bulan) Yayasan Ponpes At Tibyan'}
@@ -187,34 +187,32 @@ export function EmployeeDisciplinaryPage() {
           <button
             type="button"
             onClick={() => loadData()}
-            className="w-10 h-10 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-field)] flex items-center justify-center transition-colors cursor-pointer self-start sm:self-center shrink-0"
+            className="w-9 h-9 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] hover:bg-[var(--nx-field)] flex items-center justify-center transition-colors cursor-pointer self-start sm:self-center shrink-0"
             title={isAr ? 'تحديث البيانات' : 'Muat Ulang'}
             aria-label={isAr ? 'تحديث البيانات' : 'Muat Ulang'}
           >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 text-[var(--nx-ink)] ${isLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
       {/* Banner Khusus Jika Memiliki SP Aktif Dalam Masa Pemutihan */}
       {activeSpRecords.length > 0 && (
-        <div className="p-5 rounded-[24px] bg-[var(--nx-warning-bg)] border border-[var(--nx-gold)]/45 space-y-4">
+        <div className="p-5 rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] space-y-4">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-gold)]/30 text-[var(--nx-warning)] flex items-center justify-center shrink-0 mt-0.5">
-              <Clock className="w-5 h-5" />
-            </div>
+            <Clock className="w-5 h-5 text-[var(--nx-ink)] shrink-0 mt-0.5" />
             <div className="space-y-1 flex-1">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <h3 className="font-semibold text-base text-[var(--nx-text)]">
+                <h3 className="font-semibold text-base text-[var(--nx-ink)]">
                   {isAr
                     ? 'تنبيه: أنت في فترة متابعة الإنذار (فترة التبييض 6 أشهر)'
                     : 'Pemberitahuan: Anda Memiliki Surat Peringatan (Masa Pemutihan 6 Bulan)'}
                 </h3>
-                <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--nx-surface)] border border-[var(--nx-gold)]/40 text-[var(--nx-warning)] nx-tabular">
+                <span className="text-xs font-semibold text-[var(--nx-ink)] nx-tabular shrink-0">
                   {activeSpRecords.length} SP Aktif
                 </span>
               </div>
-              <p className="text-xs text-[var(--nx-text-2)] leading-relaxed">
+              <p className="text-xs text-[var(--nx-ink)] leading-relaxed">
                 {isAr
                   ? 'وفقاً للوائح معهد التبيان، يتم تبييض وإسقاط الإنذار الأول (SP 1) والإنذار الثاني (SP 2) تلقائياً بعد مرور 6 أشهر من تاريخ صدور الإنذار في حال عدم ارتكاب مخالفات جديدة.'
                   : 'Sesuai tata tertib kepegawaian Yayasan Ponpes At Tibyan, Surat Peringatan 1 (SP 1) dan Surat Peringatan 2 (SP 2) akan diputihkan secara otomatis setelah melewati masa pembinaan selama 6 bulan sejak diterbitkan, selama tidak melakukan pelanggaran baru.'}
@@ -229,29 +227,29 @@ export function EmployeeDisciplinaryPage() {
               return (
                 <div
                   key={sp.id}
-                  className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-3 text-xs text-[var(--nx-text)]"
+                  className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-3 text-xs text-[var(--nx-ink)]"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-sm truncate max-w-[210px]">
+                    <span className="font-semibold text-sm truncate max-w-[210px] text-[var(--nx-ink)]">
                       {sp.title}
                     </span>
                     {getSeverityBadge(sp.severity)}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-xs text-[var(--nx-text-2)]">
+                  <div className="grid grid-cols-2 gap-2 text-xs text-[var(--nx-ink)]">
                     <div>
-                      <span className="block text-[11px] text-[var(--nx-text-3)]">
+                      <span className="block text-[11px] text-[var(--nx-ink)]">
                         {isAr ? 'تاريخ الإصدار' : 'Diterbitkan'}:
                       </span>
-                      <span className="font-semibold text-[var(--nx-text)] nx-tabular">
+                      <span className="font-semibold text-[var(--nx-ink)] nx-tabular">
                         {pemutihan.issueDate}
                       </span>
                     </div>
                     <div>
-                      <span className="block text-[11px] text-[var(--nx-text-3)]">
+                      <span className="block text-[11px] text-[var(--nx-ink)]">
                         {isAr ? 'تاريخ التبييض' : 'Jatuh Tempo Pemutihan'}:
                       </span>
-                      <span className="font-semibold text-[var(--nx-text)] nx-tabular">
+                      <span className="font-semibold text-[var(--nx-ink)] nx-tabular">
                         {pemutihan.pemutihanDate}
                       </span>
                     </div>
@@ -259,26 +257,26 @@ export function EmployeeDisciplinaryPage() {
 
                   {/* Progress bar countdown */}
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] text-[var(--nx-text-2)]">
+                    <div className="flex items-center justify-between text-[11px] text-[var(--nx-ink)]">
                       <span>{isAr ? 'التقدم نحو التبييض:' : 'Progres Pemutihan:'}</span>
-                      <span className="nx-tabular font-semibold text-[var(--nx-warning)]">
+                      <span className="nx-tabular font-semibold text-[var(--nx-ink)]">
                         {pemutihan.progressPercent}%
                       </span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-[var(--nx-field)] overflow-hidden">
                       <div
-                        className="h-full bg-[var(--nx-gold)] transition-all duration-300 rounded-full"
+                        className="h-full bg-[var(--nx-ink)] transition-all duration-300 rounded-full"
                         style={{ width: `${pemutihan.progressPercent}%` }}
                       />
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-[var(--nx-hairline)] text-xs">
-                    <span className="text-[var(--nx-text-2)]">
+                    <span className="text-[var(--nx-ink)]">
                       {isAr ? 'الوقت المتبقي للتبييض:' : 'Sisa Waktu Pemutihan:'}
                     </span>
-                    <span className="font-semibold text-[var(--nx-warning)] flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
                       <span>{isAr ? pemutihan.countdownTextAr : pemutihan.countdownTextId}</span>
                     </span>
                   </div>
@@ -292,37 +290,37 @@ export function EmployeeDisciplinaryPage() {
       {/* KPI Cards */}
       <div className="grid grid-cols-3 gap-3 sm:gap-4">
         <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 space-y-1">
-          <span className="text-xs font-medium text-[var(--nx-text-2)] block">
+          <span className="text-xs font-medium text-[var(--nx-ink)] block">
             {isAr ? 'إجمالي السجلات' : 'Total Catatan'}
           </span>
-          <div className="text-2xl font-medium nx-tabular text-[var(--nx-text)]">
+          <div className="text-2xl font-medium nx-tabular text-[var(--nx-ink)]">
             {stats.total}
           </div>
-          <span className="text-[11px] text-[var(--nx-text-3)] block truncate">
+          <span className="text-[11px] text-[var(--nx-ink)] block truncate">
             {isAr ? 'كل الحالات المسجلة' : 'Riwayat kedisiplinan'}
           </span>
         </div>
 
         <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 space-y-1">
-          <span className="text-xs font-medium text-[var(--nx-text-2)] block">
+          <span className="text-xs font-medium text-[var(--nx-ink)] block">
             {isAr ? 'الإنذارات السارية' : 'SP Aktif Berjalan'}
           </span>
-          <div className="text-2xl font-medium nx-tabular text-[var(--nx-warning)]">
+          <div className="text-2xl font-medium nx-tabular text-[var(--nx-ink)]">
             {stats.activeSp}
           </div>
-          <span className="text-[11px] text-[var(--nx-text-3)] block truncate">
+          <span className="text-[11px] text-[var(--nx-ink)] block truncate">
             {isAr ? 'في انتظار اكتمال الـ 6 أشهر' : 'Menunggu pemutihan 6 bln'}
           </span>
         </div>
 
         <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 space-y-1">
-          <span className="text-xs font-medium text-[var(--nx-text-2)] block">
+          <span className="text-xs font-medium text-[var(--nx-ink)] block">
             {isAr ? 'سجلات تمت تسويتها' : 'Telah Diputihkan'}
           </span>
-          <div className="text-2xl font-medium nx-tabular text-[var(--nx-success)]">
+          <div className="text-2xl font-medium nx-tabular text-[var(--nx-ink)]">
             {stats.expungedOrResolved}
           </div>
-          <span className="text-[11px] text-[var(--nx-text-3)] block truncate">
+          <span className="text-[11px] text-[var(--nx-ink)] block truncate">
             {isAr ? 'سقطت بانقضاء المدة' : 'Selesai masa berlaku'}
           </span>
         </div>
@@ -330,7 +328,7 @@ export function EmployeeDisciplinaryPage() {
 
       {/* List Catatan Pelanggaran */}
       <div className="space-y-3.5">
-        <h2 className="nx-eyebrow px-1">
+        <h2 className="nx-section-title px-1 text-[var(--nx-ink)]">
           {isAr ? 'قائمة سجلات المخالفات والإجراءات' : 'Daftar Riwayat Sanksi & Pembinaan'}
         </h2>
 
@@ -341,22 +339,20 @@ export function EmployeeDisciplinaryPage() {
           </div>
         ) : records.length === 0 ? (
           /* Empty state yang apresiatif & damai */
-          <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-8 sm:p-12 text-center space-y-4">
-            <div className="w-20 h-20 rounded-full bg-[var(--nx-success-bg)] text-[var(--nx-success)] flex items-center justify-center mx-auto">
-              <ShieldCheck className="w-9 h-9 stroke-[1.5]" />
-            </div>
-            <div className="space-y-2 max-w-md mx-auto">
-              <h3 className="text-lg font-semibold text-[var(--nx-text)]">
+          <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-8 sm:p-10 text-center space-y-3.5">
+            <ShieldCheck className="w-10 h-10 stroke-[1.5] text-[var(--nx-ink)] mx-auto" />
+            <div className="space-y-1.5 max-w-md mx-auto">
+              <h3 className="nx-card-title text-base sm:text-[17px] text-[var(--nx-ink)]">
                 {isAr ? 'الحمد لله، سجلك التأديبي نظيف' : 'Alhamdulillah, Catatan Kedisiplinan Anda Bersih'}
               </h3>
-              <p className="text-sm text-[var(--nx-text-2)] leading-relaxed">
+              <p className="text-[13px] sm:text-sm text-[var(--nx-ink)] opacity-80 leading-relaxed">
                 {isAr
                   ? 'لا توجد أي مخالفات أو إنذارات مسجلة باسمك. استمر في الحفاظ على الأمانة والإخلاص في خدمة كتاب الله وطلبة العلم بمعهد التبيان.'
                   : 'Tidak ada catatan pelanggaran atau surat peringatan yang tercatat atas nama Anda. Pertahankan integritas, kedisiplinan amanah tugas, dan akhlak mulia dalam melayani santri dan pondok pesantren.'}
               </p>
             </div>
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--nx-success-bg)] text-[var(--nx-success)] text-xs font-semibold">
-              <CheckCircle2 className="w-4 h-4" />
+            <div className="inline-flex items-center justify-center gap-1.5 text-[var(--nx-ink)] text-xs font-semibold">
+              <CheckCircle2 className="w-4 h-4 text-[var(--nx-ink)]" />
               <span>{isAr ? 'حالة السجل: ممتاز ومنضبط' : 'Status: Teladan & Tertib'}</span>
             </div>
           </div>
@@ -376,8 +372,8 @@ export function EmployeeDisciplinaryPage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       {getSeverityBadge(record.severity)}
                       {getStatusBadge(record.status)}
-                      <span className="text-xs text-[var(--nx-text-3)] flex items-center gap-1 nx-tabular">
-                        <Calendar className="w-3.5 h-3.5" />
+                      <span className="text-xs text-[var(--nx-ink)] flex items-center gap-1 nx-tabular">
+                        <Calendar className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                         <span>{record.violation_date}</span>
                       </span>
                     </div>
@@ -385,20 +381,20 @@ export function EmployeeDisciplinaryPage() {
                     <Button
                       type="button"
                       variant="secondary"
-                      size="sm"
+                      size="xs"
                       onClick={() => setDetailRecord(record)}
                     >
-                      <Eye className="w-3.5 h-3.5" />
+                      <Eye className="text-[var(--nx-ink)]" />
                       <span>{isAr ? 'التفاصيل' : 'Lihat Detail'}</span>
                     </Button>
                   </div>
 
                   {/* Judul & Deskripsi */}
                   <div className="space-y-1">
-                    <h3 className="font-semibold text-base text-[var(--nx-text)]">
+                    <h3 className="font-semibold text-base text-[var(--nx-ink)]">
                       {record.title}
                     </h3>
-                    <p className="text-xs text-[var(--nx-text-2)] leading-relaxed line-clamp-2">
+                    <p className="text-xs text-[var(--nx-ink)] leading-relaxed line-clamp-2">
                       {record.description}
                     </p>
                   </div>
@@ -406,19 +402,19 @@ export function EmployeeDisciplinaryPage() {
                   {/* Tindakan yang Diberikan */}
                   {record.action_taken && (
                     <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-xs space-y-1">
-                      <span className="text-[11px] uppercase tracking-wider font-semibold text-[var(--nx-text-3)] block">
+                      <span className="text-[11px] uppercase tracking-wider font-semibold text-[var(--nx-ink)] block">
                         {isAr ? 'الإجراء التأديبي المتخذ:' : 'Tindakan / Sanksi Diberikan:'}
                       </span>
-                      <p className="text-[var(--nx-text)]">{record.action_taken}</p>
+                      <p className="text-[var(--nx-ink)]">{record.action_taken}</p>
                     </div>
                   )}
 
                   {/* Khusus SP 1 & SP 2: Box Sisa Waktu Pemutihan */}
                   {isSp && pemutihan && (
-                    <div className="p-4 rounded-[20px] bg-[var(--nx-warning-bg)] border border-[var(--nx-gold)]/40 space-y-3 text-xs">
+                    <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] space-y-3 text-xs">
                       <div className="flex items-center justify-between flex-wrap gap-2">
-                        <span className="font-semibold text-[var(--nx-text)] flex items-center gap-1.5">
-                          <Clock className="w-4 h-4 text-[var(--nx-warning)]" />
+                        <span className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5">
+                          <Clock className="w-4 h-4 text-[var(--nx-ink)]" />
                           <span>{isAr ? 'فترة التبييض (6 أشهر):' : 'Masa Pemutihan (6 Bulan):'}</span>
                         </span>
                         <StatusBadge
@@ -428,20 +424,20 @@ export function EmployeeDisciplinaryPage() {
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3 text-xs text-[var(--nx-text-2)]">
+                      <div className="grid grid-cols-2 gap-3 text-xs text-[var(--nx-ink)]">
                         <div>
-                          <span className="block text-[11px] text-[var(--nx-text-3)]">
+                          <span className="block text-[11px] text-[var(--nx-ink)]">
                             {isAr ? 'تاريخ البداية' : 'Diterbitkan'}:
                           </span>
-                          <span className="font-semibold text-[var(--nx-text)] nx-tabular">
+                          <span className="font-semibold text-[var(--nx-ink)] nx-tabular">
                             {pemutihan.issueDate}
                           </span>
                         </div>
                         <div>
-                          <span className="block text-[11px] text-[var(--nx-text-3)]">
+                          <span className="block text-[11px] text-[var(--nx-ink)]">
                             {isAr ? 'تاريخ التبييض الرسمي' : 'Batas Pemutihan'}:
                           </span>
-                          <span className="font-semibold text-[var(--nx-text)] nx-tabular">
+                          <span className="font-semibold text-[var(--nx-ink)] nx-tabular">
                             {pemutihan.pemutihanDate}
                           </span>
                         </div>
@@ -449,31 +445,23 @@ export function EmployeeDisciplinaryPage() {
 
                       {/* Progress Bar */}
                       <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px] text-[var(--nx-text-2)]">
+                        <div className="flex items-center justify-between text-[11px] text-[var(--nx-ink)]">
                           <span>{isAr ? 'انقضاء فترة المراقبة:' : 'Masa Berlaku Berjalan:'}</span>
-                          <span className="nx-tabular font-semibold">{pemutihan.progressPercent}%</span>
+                          <span className="nx-tabular font-semibold text-[var(--nx-ink)]">{pemutihan.progressPercent}%</span>
                         </div>
-                        <div className="w-full h-2 rounded-full bg-[var(--nx-surface)] overflow-hidden">
+                        <div className="w-full h-2 rounded-full bg-[var(--nx-field)] overflow-hidden">
                           <div
-                            className={`h-full transition-all duration-300 rounded-full ${
-                              pemutihan.isExpunged ? 'bg-[var(--nx-success)]' : 'bg-[var(--nx-gold)]'
-                            }`}
+                            className="h-full bg-[var(--nx-ink)] transition-all duration-300 rounded-full"
                             style={{ width: `${pemutihan.progressPercent}%` }}
                           />
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-[var(--nx-gold)]/25 text-xs">
-                        <span className="text-[var(--nx-text-2)] font-normal">
+                      <div className="flex items-center justify-between pt-2 border-t border-[var(--nx-hairline)] text-xs">
+                        <span className="text-[var(--nx-ink)] font-normal">
                           {isAr ? 'الوقت المتبقي حتى التبييض: ' : 'Sisa Waktu Hingga Pemutihan: '}
                         </span>
-                        <span
-                          className={
-                            pemutihan.isExpunged
-                              ? 'text-[var(--nx-success)] font-semibold'
-                              : 'text-[var(--nx-warning)] font-semibold'
-                          }
-                        >
+                        <span className="text-[var(--nx-ink)] font-semibold">
                           {isAr ? pemutihan.countdownTextAr : pemutihan.countdownTextId}
                         </span>
                       </div>
@@ -482,11 +470,11 @@ export function EmployeeDisciplinaryPage() {
 
                   {/* Sanksi Non-SP */}
                   {!isSp && record.valid_until && (
-                    <div className="flex items-center gap-2 text-xs text-[var(--nx-text-2)] pt-1">
-                      <Clock className="w-3.5 h-3.5 text-[var(--nx-text-3)]" />
+                    <div className="flex items-center gap-2 text-xs text-[var(--nx-ink)] pt-1">
+                      <Clock className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                       <span>
                         {isAr ? 'ساري حتى: ' : 'Masa berlaku sanksi: '}
-                        <strong className="text-[var(--nx-text)] font-semibold nx-tabular">
+                        <strong className="text-[var(--nx-ink)] font-semibold nx-tabular">
                           {record.valid_until}
                         </strong>
                       </span>
@@ -508,7 +496,7 @@ export function EmployeeDisciplinaryPage() {
             aria-labelledby="emp-detail-modal-title"
             className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn"
           >
-            <div className="w-full max-w-lg rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col">
+            <div className="w-full max-w-lg rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col">
               {/* Mobile drag handle */}
               <div
                 className="mx-auto mt-3 mb-1 h-1 w-10 rounded-full bg-[var(--nx-hairline-strong)] md:hidden shrink-0"
@@ -516,11 +504,9 @@ export function EmployeeDisciplinaryPage() {
               />
 
               <div className="px-6 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-text)] flex items-center justify-center shrink-0">
-                    <FileText className="w-4 h-4" />
-                  </div>
-                  <h3 id="emp-detail-modal-title" className="text-base font-semibold text-[var(--nx-text)]">
+                <div className="flex items-center gap-2.5">
+                  <FileText className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
+                  <h3 id="emp-detail-modal-title" className="text-base font-semibold text-[var(--nx-ink)]">
                     {isAr ? 'تفاصيل السجل التأديبي' : 'Rincian Catatan Kedisiplinan'}
                   </h3>
                 </div>
@@ -528,7 +514,7 @@ export function EmployeeDisciplinaryPage() {
                   type="button"
                   onClick={() => setDetailRecord(null)}
                   aria-label={isAr ? 'إخفاء التفاصيل' : 'Sembunyikan Rincian'}
-                  className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-ink)] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -538,7 +524,7 @@ export function EmployeeDisciplinaryPage() {
                 {/* Status & Sanksi Header */}
                 <div className="p-4 rounded-[20px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] uppercase tracking-wider font-semibold text-[var(--nx-text-3)]">
+                    <span className="text-[11px] uppercase tracking-wider font-semibold text-[var(--nx-ink)]">
                       {isAr ? 'نوع العقوبة' : 'Sanksi Resmi'}
                     </span>
                     {getStatusBadge(detailRecord.status)}
@@ -548,23 +534,23 @@ export function EmployeeDisciplinaryPage() {
 
                 {/* Judul & Tanggal */}
                 <div className="space-y-1">
-                  <span className="text-[11px] font-semibold text-[var(--nx-text-3)] uppercase tracking-wider">
+                  <span className="text-[11px] font-semibold text-[var(--nx-ink)] uppercase tracking-wider">
                     {isAr ? 'عنوان المخالفة' : 'Perkara Pelanggaran'}
                   </span>
-                  <div className="font-semibold text-base text-[var(--nx-text)]">
+                  <div className="font-semibold text-base text-[var(--nx-ink)]">
                     {detailRecord.title}
                   </div>
-                  <span className="text-xs text-[var(--nx-text-2)] block nx-tabular">
+                  <span className="text-xs text-[var(--nx-ink)] block nx-tabular">
                     {isAr ? 'تاريخ الواقعة: ' : 'Tanggal Kejadian: '} {detailRecord.violation_date}
                   </span>
                 </div>
 
                 {/* Kronologi */}
                 <div className="space-y-1.5">
-                  <span className="text-[11px] font-semibold text-[var(--nx-text-3)] uppercase tracking-wider block">
+                  <span className="text-[11px] font-semibold text-[var(--nx-ink)] uppercase tracking-wider block">
                     {isAr ? 'وصف الواقعة والملابسات' : 'Kronologi Kejadian'}
                   </span>
-                  <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] text-[var(--nx-text-2)] leading-relaxed whitespace-pre-wrap">
+                  <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] text-[var(--nx-ink)] leading-relaxed whitespace-pre-wrap">
                     {detailRecord.description}
                   </div>
                 </div>
@@ -572,10 +558,10 @@ export function EmployeeDisciplinaryPage() {
                 {/* Tindakan */}
                 {detailRecord.action_taken && (
                   <div className="space-y-1.5">
-                    <span className="text-[11px] font-semibold text-[var(--nx-text-3)] uppercase tracking-wider block">
+                    <span className="text-[11px] font-semibold text-[var(--nx-ink)] uppercase tracking-wider block">
                       {isAr ? 'الإجراء المتخذ' : 'Tindakan yang Diberikan'}
                     </span>
-                    <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] text-[var(--nx-text)] leading-relaxed">
+                    <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] text-[var(--nx-ink)] leading-relaxed">
                       {detailRecord.action_taken}
                     </div>
                   </div>
@@ -586,10 +572,10 @@ export function EmployeeDisciplinaryPage() {
                   (() => {
                     const pemutihan = getPemutihanDetails(detailRecord);
                     return (
-                      <div className="p-4 rounded-[20px] bg-[var(--nx-warning-bg)] border border-[var(--nx-gold)]/40 space-y-3">
+                      <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] space-y-3">
                         <div className="flex items-center justify-between flex-wrap gap-2">
-                          <span className="text-xs font-semibold text-[var(--nx-text)] flex items-center gap-1.5">
-                            <Clock className="w-4 h-4 text-[var(--nx-warning)]" />
+                          <span className="text-xs font-semibold text-[var(--nx-ink)] flex items-center gap-1.5">
+                            <Clock className="w-4 h-4 text-[var(--nx-ink)]" />
                             <span>
                               {isAr ? 'تفاصيل فترة التبييض (6 أشهر):' : 'Rincian Pemutihan SP (6 Bulan):'}
                             </span>
@@ -603,18 +589,18 @@ export function EmployeeDisciplinaryPage() {
 
                         <div className="grid grid-cols-2 gap-3 text-xs">
                           <div>
-                            <span className="text-[var(--nx-text-3)] block text-[11px]">
+                            <span className="text-[var(--nx-ink)] block text-[11px]">
                               {isAr ? 'تاريخ صدور الإنذار' : 'Tanggal Terbit SP'}
                             </span>
-                            <span className="font-semibold text-[var(--nx-text)] nx-tabular">
+                            <span className="font-semibold text-[var(--nx-ink)] nx-tabular">
                               {pemutihan.issueDate}
                             </span>
                           </div>
                           <div>
-                            <span className="text-[var(--nx-text-3)] block text-[11px]">
+                            <span className="text-[var(--nx-ink)] block text-[11px]">
                               {isAr ? 'موعد استحقاق التبييض' : 'Target Tanggal Pemutihan'}
                             </span>
-                            <span className="font-semibold text-[var(--nx-text)] nx-tabular">
+                            <span className="font-semibold text-[var(--nx-ink)] nx-tabular">
                               {pemutihan.pemutihanDate}
                             </span>
                           </div>
@@ -622,35 +608,27 @@ export function EmployeeDisciplinaryPage() {
 
                         {/* Progress Bar */}
                         <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[11px] text-[var(--nx-text-2)]">
+                          <div className="flex items-center justify-between text-[11px] text-[var(--nx-ink)]">
                             <span>
                               {isAr ? 'نسبة اكتمال فترة المراقبة:' : 'Progres Masa Berlaku Sanksi:'}
                             </span>
-                            <span className="nx-tabular font-semibold text-[var(--nx-text)]">
+                            <span className="nx-tabular font-semibold text-[var(--nx-ink)]">
                               {pemutihan.progressPercent}%
                             </span>
                           </div>
-                          <div className="w-full h-2 rounded-full bg-[var(--nx-surface)] overflow-hidden">
+                          <div className="w-full h-2 rounded-full bg-[var(--nx-field)] overflow-hidden">
                             <div
-                              className={`h-full transition-all duration-300 rounded-full ${
-                                pemutihan.isExpunged ? 'bg-[var(--nx-success)]' : 'bg-[var(--nx-gold)]'
-                              }`}
+                              className="h-full bg-[var(--nx-ink)] transition-all duration-300 rounded-full"
                               style={{ width: `${pemutihan.progressPercent}%` }}
                             />
                           </div>
                         </div>
 
-                        <div className="text-xs font-semibold text-[var(--nx-text)] pt-0.5">
-                          <span className="text-[var(--nx-text-2)] font-normal">
+                        <div className="text-xs font-semibold text-[var(--nx-ink)] pt-0.5">
+                          <span className="text-[var(--nx-ink)] font-normal">
                             {isAr ? 'الوقت المتبقي حتى التبييض: ' : 'Sisa Waktu Hingga Pemutihan: '}
                           </span>
-                          <span
-                            className={
-                              pemutihan.isExpunged
-                                ? 'text-[var(--nx-success)] font-semibold'
-                                : 'text-[var(--nx-warning)] font-semibold'
-                            }
-                          >
+                          <span className="text-[var(--nx-ink)] font-semibold">
                             {isAr ? pemutihan.countdownTextAr : pemutihan.countdownTextId}
                           </span>
                         </div>
@@ -661,10 +639,10 @@ export function EmployeeDisciplinaryPage() {
                 {/* Catatan Pembinaan & Tindak Lanjut */}
                 {detailRecord.follow_up && (
                   <div className="space-y-1.5">
-                    <span className="text-[11px] font-semibold text-[var(--nx-text-3)] uppercase tracking-wider block">
+                    <span className="text-[11px] font-semibold text-[var(--nx-ink)] uppercase tracking-wider block">
                       {isAr ? 'ملاحظات المتابعة والتأهيل' : 'Catatan Pembinaan & Tindak Lanjut'}
                     </span>
-                    <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] text-[var(--nx-text)] leading-relaxed">
+                    <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] text-[var(--nx-ink)] leading-relaxed">
                       {detailRecord.follow_up}
                     </div>
                   </div>

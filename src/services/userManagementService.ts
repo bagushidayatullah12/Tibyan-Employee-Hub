@@ -3,13 +3,31 @@ import {
   supabase,
   authProvisioningClient,
   isSupabaseConfigured,
-  CANONICAL_SUPABASE_PROJECT_URL,
+  hasAuthenticatedSupabaseSession,
 } from '../lib/supabase';
+import {
+  CANONICAL_SUPABASE_PROJECT_REF,
+  CANONICAL_SUPABASE_PROJECT_URL,
+} from '../lib/supabaseConstants';
 import type { RoleCode, ProfileStatus, RoleAssignment } from '../types/auth';
 import { isSuperAdmin, ROLE_HIERARCHY } from '../modules/auth/scopeResolver';
+import { formatInstitutionDisplayName } from '../utils/institutionFormat';
 import type { Employee } from '../types/employee';
-import { getStoredEmployees, saveStoredEmployees } from '../modules/employees/initialEmployees';
+import {
+  getStoredEmployees,
+  getStoredEmployeesReadonly,
+  saveStoredEmployees,
+  isDummyEmployeeRecord,
+} from '../modules/employees/initialEmployees';
 import { cloudSyncService } from './cloudSyncService';
+import { getDeterministicEmployeeUuid } from '../utils/uuid';
+import {
+  isAuthPermissionError,
+  isCloudTransportCircuitOpen,
+  isDevProxyCircuitOpen,
+  isTransientCloudTransportError,
+  shouldLogRateLimitedWarning,
+} from '../utils/devLocalNetworkGuard';
 import type {
   UserAccount,
   EmailDomainConfig,
@@ -22,6 +40,63 @@ const STORAGE_ACCOUNTS_KEY = 'tibyan_user_accounts_real_v3';
 const STORAGE_EMAIL_CONFIG_KEY = 'tibyan_email_config';
 const STORAGE_BOOTSTRAP_PASSWORD_KEY = 'tibyan_bootstrap_password';
 const STORAGE_DELETED_ACCOUNTS_KEY = 'tibyan_deleted_user_accounts_v1';
+const EXPLICIT_ROLE_OVERRIDES_KEY = 'tibyan_explicit_role_overrides_v1';
+
+interface ExplicitRoleOverrideRecord {
+  roleCodes: RoleCode[];
+  updatedAt: string;
+}
+
+function readExplicitRoleOverrideMap(): Record<string, ExplicitRoleOverrideRecord> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(EXPLICIT_ROLE_OVERRIDES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, ExplicitRoleOverrideRecord>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeExplicitRoleOverrideMap(map: Record<string, ExplicitRoleOverrideRecord>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(EXPLICIT_ROLE_OVERRIDES_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+const PROFILES_SYNC_TTL_MS = 20_000;
+const PROFILES_SYNC_BASE_BACKOFF_MS = 15_000;
+const PROFILES_SYNC_MAX_BACKOFF_MS = 120_000;
+
+let inFlightRemoteProfilesPromise: Promise<UserAccount[]> | null = null;
+let lastRemoteProfilesSucceededAt = 0;
+let remoteProfilesCooldownUntil = 0;
+let remoteProfilesConsecutiveFailures = 0;
+
+function isTestEnvironment(): boolean {
+  return (
+    (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') ||
+    (typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test')
+  );
+}
+
+function shouldScrubDummyUsers(): boolean {
+  return !import.meta.env.DEV || !isTestEnvironment();
+}
+
+export function isDummyUserAccount(acc: Partial<UserAccount> | null | undefined): boolean {
+  if (!acc) return false;
+  return isDummyEmployeeRecord({
+    id: acc.employee_id || acc.profile_id || acc.id || '',
+    employee_code: acc.employee_code || '',
+    email: acc.email || '',
+    full_name: acc.full_name || '',
+  });
+}
 
 export interface DeletedAccountTombstone {
   id?: string;
@@ -32,16 +107,33 @@ export interface DeletedAccountTombstone {
   deleted_at: string;
 }
 
-export const DEFAULT_BOOTSTRAP_PASSWORD = 'Attibyan2026';
+export const HARDCODED_EMAIL_DOMAIN = 'attibyan.sch.id' as const;
+export const HARDCODED_USERNAME_PATTERN = 'name_and_code_or_device' as const;
+export const HARDCODED_PASSWORD_PATTERN = (
+  import.meta.env.DEV || import.meta.env.MODE === 'test' ? 'fixed' : 'random'
+) as 'fixed' | 'random';
+// SECURITY (CRIT-04): Static bootstrap password is strictly tree-shaken out of production Web & APK bundles.
+// Production provisioning uses cryptographically random per-account temporary passwords via crypto.getRandomValues().
+export const DEFAULT_BOOTSTRAP_PASSWORD: string =
+  import.meta.env.DEV || import.meta.env.MODE === 'test' ? 'Attibyan2026' : '';
 
-export const DEFAULT_EMAIL_CONFIG: EmailDomainConfig = {
-  domain: 'tibyan.sch.id',
-  usernamePattern: 'employee_code',
+/**
+ * Hardcoded, immutable email & credential provisioning template for all employees.
+ * Ensures Web PWA, Android APK, and Supabase Auth always use @attibyan.sch.id,
+ * Full Name + Employee Code / Device ID, and Attibyan2026 without manual choices.
+ */
+export const HARDCODED_EMAIL_TEMPLATE_CONFIG: EmailDomainConfig = {
+  domain: HARDCODED_EMAIL_DOMAIN,
+  usernamePattern: HARDCODED_USERNAME_PATTERN,
   defaultRole: 'pegawai',
-  defaultPasswordPattern: 'fixed',
+  defaultPasswordPattern: HARDCODED_PASSWORD_PATTERN,
   fixedPassword: DEFAULT_BOOTSTRAP_PASSWORD,
   bootstrapPassword: DEFAULT_BOOTSTRAP_PASSWORD,
   autoDetectRoleFromPosition: true,
+};
+
+export const DEFAULT_EMAIL_CONFIG: EmailDomainConfig = {
+  ...HARDCODED_EMAIL_TEMPLATE_CONFIG,
 };
 
 export const ROLE_DISPLAY_NAMES: Record<RoleCode, string> = {
@@ -56,6 +148,105 @@ export const ROLE_DISPLAY_NAMES: Record<RoleCode, string> = {
   pegawai: 'Pegawai / Guru',
 };
 
+const MAX_SANITIZE_CACHE_SIZE = 1500;
+const SANITIZED_NAME_CACHE = new Map<string, string>();
+const SANITIZED_CODE_CACHE = new Map<string, string>();
+
+const NAME_PREFIX_REGEX =
+  /^(?:(?:Prof|Dr|dr|Drs|Dra|Ir|K\.?H|KH|H|Hj)\.?(?=\s|\.|$)\s*|(?:(?:Al-)?(?:Ustadzah|Ustazah|Ustadz|Ust)|Kyai|Kiai|Gus|Ning|Bpk|Bapak|Ibu)\b(?:\.|\s+)\s*)/i;
+const NAME_SUFFIX_DEGREE_REGEX =
+  /\b(S\.?Pd\.?I?|M\.?Pd\.?I?|Lc\.?|M\.?A\.?|S\.?Sos\.?|M\.?Sos\.?|S\.?Kom\.?|M\.?Kom\.?|S\.?T\.?|M\.?T\.?|S\.?E\.?|M\.?M\.?|S\.?Ag\.?|M\.?Ag\.?|S\.?Psi\.?|M\.?Psi\.?|S\.?Si\.?|M\.?Si\.?|S\.?H\.?|M\.?H\.?|Gr\.?|S\.?Th\.?I\.?|Ph\.?D\.?|Al-Hafizh|Al-Hafiz)\b/gi;
+const NAME_HYPHEN_UNDERSCORE_REGEX = /[-_]/g;
+const NAME_NON_ALNUM_SPACE_REGEX = /[^a-z0-9\s]/g;
+const NAME_WHITESPACE_REGEX = /\s+/;
+const CODE_NON_ALNUM_REGEX = /[^a-z0-9]/g;
+const CODE_MULTI_DOT_REGEX = /\.+/g;
+const CODE_EDGE_DOT_REGEX = /^\.|\.$/g;
+
+interface EmployeeIdentityIndex {
+  sourceLength: number;
+  byUserId: Map<string, Employee>;
+  byId: Map<string, Employee>;
+  byCodeUpper: Map<string, Employee>;
+  byEmailLower: Map<string, Employee>;
+  byCodeUsername: Map<string, Employee>;
+  byExactNameLower: Map<string, Employee>;
+  bySanitizedName: Map<string, Employee>;
+}
+
+const EMPLOYEE_IDENTITY_INDEX_CACHE = new WeakMap<readonly Employee[], EmployeeIdentityIndex>();
+
+function getOrBuildEmployeeIdentityIndex(employees: readonly Employee[]): EmployeeIdentityIndex {
+  const existing = EMPLOYEE_IDENTITY_INDEX_CACHE.get(employees);
+  if (existing && existing.sourceLength === employees.length) {
+    return existing;
+  }
+
+  const byUserId = new Map<string, Employee>();
+  const byId = new Map<string, Employee>();
+  const byCodeUpper = new Map<string, Employee>();
+  const byEmailLower = new Map<string, Employee>();
+  const byCodeUsername = new Map<string, Employee>();
+  const byExactNameLower = new Map<string, Employee>();
+  const bySanitizedName = new Map<string, Employee>();
+
+  for (const emp of employees) {
+    if (emp.user_id && !byUserId.has(emp.user_id)) {
+      byUserId.set(emp.user_id, emp);
+    }
+    if (emp.id && !byId.has(emp.id)) {
+      byId.set(emp.id, emp);
+    }
+    const upperCode = (emp.employee_code || '').trim().toUpperCase();
+    if (upperCode && !byCodeUpper.has(upperCode)) {
+      byCodeUpper.set(upperCode, emp);
+    }
+    const lowerEmail = (emp.email || '').trim().toLowerCase();
+    if (lowerEmail && !byEmailLower.has(lowerEmail)) {
+      byEmailLower.set(lowerEmail, emp);
+    }
+    if (emp.employee_code) {
+      const codeUsername = sanitizeCodeToUsername(emp.employee_code);
+      if (codeUsername && !byCodeUsername.has(codeUsername)) {
+        byCodeUsername.set(codeUsername, emp);
+      }
+    }
+    if (emp.full_name) {
+      const exactLower = emp.full_name.trim().toLowerCase();
+      if (exactLower && !byExactNameLower.has(exactLower)) {
+        byExactNameLower.set(exactLower, emp);
+      }
+      const cleanName = sanitizeNameToUsername(emp.full_name, 'full');
+      if (cleanName && !bySanitizedName.has(cleanName)) {
+        bySanitizedName.set(cleanName, emp);
+      }
+    }
+  }
+
+  const index: EmployeeIdentityIndex = {
+    sourceLength: employees.length,
+    byUserId,
+    byId,
+    byCodeUpper,
+    byEmailLower,
+    byCodeUsername,
+    byExactNameLower,
+    bySanitizedName,
+  };
+  EMPLOYEE_IDENTITY_INDEX_CACHE.set(employees, index);
+  return index;
+}
+
+function setBoundedSanitizeCache(cache: Map<string, string>, key: string, value: string): void {
+  if (cache.size >= MAX_SANITIZE_CACHE_SIZE) {
+    const firstKey = cache.keys().next().value;
+    if (firstKey !== undefined) {
+      cache.delete(firstKey);
+    }
+  }
+  cache.set(key, value);
+}
+
 /**
  * Normalizes full name into clean dot-separated email username
  * e.g. "Dr. H. Muhammad Ilyas, M.A." -> "muhammad.ilyas"
@@ -66,6 +257,12 @@ export function sanitizeNameToUsername(
 ): string {
   if (!name) return 'pegawai';
 
+  const cacheKey = `${mode}\u0000${name}`;
+  const cached = SANITIZED_NAME_CACHE.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+
   // 1. Remove academic degrees and suffix titles after comma
   // e.g. "MUHAMMAD RIZKI DERMAWAN SARAGIH, S.Pd., M.Pd." -> "MUHAMMAD RIZKI DERMAWAN SARAGIH"
   // e.g. "MUHAMMAD IKHSAN, S.Sos." -> "MUHAMMAD IKHSAN"
@@ -74,49 +271,60 @@ export function sanitizeNameToUsername(
   // 2. Strip prefix honorifics & titles repeatedly (longest matches first)
   // Requires word boundary and dot or whitespace to prevent truncating actual names
   // e.g. "GUSTI" must NOT match "Gus", "IBUNDA" must NOT match "Ibu"
-  const prefixRegex =
-    /^(?:(?:Prof|Dr|dr|Drs|Dra|Ir|K\.?H|KH|H|Hj)\.?(?=\s|\.|$)\s*|(?:(?:Al-)?(?:Ustadzah|Ustazah|Ustadz|Ust)|Kyai|Kiai|Gus|Ning|Bpk|Bapak|Ibu)\b(?:\.|\s+)\s*)/i;
-  while (prefixRegex.test(clean)) {
-    const after = clean.replace(prefixRegex, '').trim();
+  while (NAME_PREFIX_REGEX.test(clean)) {
+    const after = clean.replace(NAME_PREFIX_REGEX, '').trim();
     if (!after || after === clean) break;
     clean = after;
   }
 
   // 3. Strip standalone suffix degrees without commas (e.g. "SUARSONO Lc")
   clean = clean
-    .replace(/\b(S\.?Pd\.?I?|M\.?Pd\.?I?|Lc\.?|M\.?A\.?|S\.?Sos\.?|M\.?Sos\.?|S\.?Kom\.?|M\.?Kom\.?|S\.?T\.?|M\.?T\.?|S\.?E\.?|M\.?M\.?|S\.?Ag\.?|M\.?Ag\.?|S\.?Psi\.?|M\.?Psi\.?|S\.?Si\.?|M\.?Si\.?|S\.?H\.?|M\.?H\.?|Gr\.?|S\.?Th\.?I\.?|Ph\.?D\.?|Al-Hafizh|Al-Hafiz)\b/gi, '')
+    .replace(NAME_SUFFIX_DEGREE_REGEX, '')
     .trim()
     .toLowerCase();
 
   const parts = clean
-    .replace(/[-_]/g, ' ')
-    .replace(/[^a-z0-9\s]/g, '')
-    .split(/\s+/)
+    .replace(NAME_HYPHEN_UNDERSCORE_REGEX, ' ')
+    .replace(NAME_NON_ALNUM_SPACE_REGEX, '')
+    .split(NAME_WHITESPACE_REGEX)
     .filter(Boolean);
 
-  if (parts.length === 0) return 'pegawai';
-  if (parts.length === 1) return parts[0];
+  let result: string;
+  if (parts.length === 0) {
+    result = 'pegawai';
+  } else if (parts.length === 1) {
+    result = parts[0];
+  } else {
+    switch (mode) {
+      case 'first_last':
+        result = `${parts[0]}.${parts[parts.length - 1]}`;
+        break;
 
-  switch (mode) {
-    case 'first_last':
-      return `${parts[0]}.${parts[parts.length - 1]}`;
+      case 'initial_last':
+        result = `${parts[0][0]}.${parts[parts.length - 1]}`;
+        break;
 
-    case 'initial_last':
-      return `${parts[0][0]}.${parts[parts.length - 1]}`;
+      case 'first_only':
+        result = parts[0];
+        break;
 
-    case 'first_only':
-      return parts[0];
+      case 'last_only':
+        result = parts[parts.length - 1];
+        break;
 
-    case 'last_only':
-      return parts[parts.length - 1];
+      case 'compact':
+        result = parts.join('').slice(0, 20);
+        break;
 
-    case 'compact':
-      return parts.join('').slice(0, 20);
-
-    case 'full':
-    default:
-      return parts.join('.');
+      case 'full':
+      default:
+        result = parts.join('.');
+        break;
+    }
   }
+
+  setBoundedSanitizeCache(SANITIZED_NAME_CACHE, cacheKey, result);
+  return result;
 }
 
 /**
@@ -124,11 +332,18 @@ export function sanitizeNameToUsername(
  * e.g. "TYB-IKH-2022-0042" -> "tyb.ikh.0042" or "ikh0042"
  */
 export function sanitizeCodeToUsername(code: string): string {
-  return code
+  if (!code) return '';
+  const cached = SANITIZED_CODE_CACHE.get(code);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const result = code
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, '.')
-    .replace(/\.+/g, '.')
-    .replace(/^\.|\.$/g, '');
+    .replace(CODE_NON_ALNUM_REGEX, '.')
+    .replace(CODE_MULTI_DOT_REGEX, '.')
+    .replace(CODE_EDGE_DOT_REGEX, '');
+  setBoundedSanitizeCache(SANITIZED_CODE_CACHE, code, result);
+  return result;
 }
 
 /**
@@ -228,26 +443,59 @@ export function detectRoleFromUsernameOrEmail(emailOrUsername: string): RoleCode
 }
 
 
+function generateSecureRandomPassword(length = 12): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*';
+  const all = upper + lower + digits + symbols;
+  const randomInt = (max: number): number => {
+    if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(1);
+      const limit = Math.floor(0x100000000 / max) * max;
+      let val: number;
+      do {
+        globalThis.crypto.getRandomValues(buf);
+        val = buf[0];
+      } while (val >= limit);
+      return val % max;
+    }
+    return Math.floor(Math.random() * max);
+  };
+  const pick = (pool: string): string => pool.charAt(randomInt(pool.length));
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < length) {
+    chars.push(pick(all));
+  }
+  // Fisher-Yates shuffle using unbiased CSPRNG
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join('');
+}
+
 /**
- * Generates initial placeholder password according to chosen pattern
+ * Generates initial temporary password according to chosen pattern.
+ * In production builds (where DEFAULT_BOOTSTRAP_PASSWORD is empty), always emits a unique CSPRNG password.
  */
 export function generateInitialPassword(
   pattern: EmailDomainConfig['defaultPasswordPattern'],
   employeeCode: string,
   fixedPassword = DEFAULT_BOOTSTRAP_PASSWORD
 ): string {
-  if (pattern === 'fixed') return fixedPassword || DEFAULT_BOOTSTRAP_PASSWORD;
+  if (pattern === 'fixed') {
+    const candidate = fixedPassword || DEFAULT_BOOTSTRAP_PASSWORD;
+    if (candidate) return candidate;
+    return generateSecureRandomPassword(14);
+  }
   if (pattern === 'code_year') {
     const cleanCode = employeeCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     return `${cleanCode.slice(-4) || 'TYB'}#2026!`;
   }
-  // Random secure 8 chars
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  let rand = '';
-  for (let i = 0; i < 8; i++) {
-    rand += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return `Tb!${rand}`;
+  return `Tb!${generateSecureRandomPassword(11)}`;
 }
 
 export const VALID_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -258,6 +506,128 @@ export function isValidUuid(value?: string | null): value is string {
 
 export function isValidRoleCode(code: unknown): code is RoleCode {
   return typeof code === 'string' && Object.prototype.hasOwnProperty.call(ROLE_HIERARCHY, code);
+}
+
+export interface SyncAccountOptions {
+  /**
+   * Preserves existing role_assignments stored in Supabase by unioning them with target roles.
+   * Defaults to true so bulk provisioning & cloud sync NEVER strip elevated roles (e.g. super_admin).
+   */
+  preserveExistingRoles?: boolean;
+  /**
+   * Avoids overwriting custom profile fields (full_name, email, institution_id, status) when an active
+   * profile already exists on Supabase. Defaults to true.
+   */
+  preserveExistingProfile?: boolean;
+}
+
+/**
+ * Extracts normalized 4-digit canonical sequence key from deterministic employee IDs
+ * (`emp-095` or `bbbbbbbb-0095-...` -> `'0095'`).
+ */
+export function extractEmployeeSequenceKey(id?: string | null): string | null {
+  const clean = (id || '').trim();
+  if (!clean) return null;
+  const empMatch = clean.match(/^emp-(\d+)$/i);
+  if (empMatch) {
+    return empMatch[1].padStart(4, '0');
+  }
+  const uuidMatch = clean.match(/^bbbbbbbb-(\d{4})-/i);
+  if (uuidMatch) {
+    return uuidMatch[1].padStart(4, '0');
+  }
+  return null;
+}
+
+interface ExistingAccountMatcher {
+  existingEmployeeIds: Set<string>;
+  existingSeqKeys: Set<string>;
+  existingCodesUpper: Set<string>;
+  existingNonDemoEmails: Set<string>;
+  existingAllEmails: Set<string>;
+  hasAccountForEmployee: (emp: Employee) => boolean;
+}
+
+function buildExistingAccountMatcher(
+  existingAccounts: UserAccount[],
+  employees: Employee[]
+): ExistingAccountMatcher {
+  const demoEmailSet = new Set(DEMO_USERS.map((d) => d.profile.email.toLowerCase()));
+  const existingEmployeeIds = new Set<string>();
+  const existingSeqKeys = new Set<string>();
+  const existingCodesUpper = new Set<string>();
+  const existingNonDemoEmails = new Set<string>();
+  const existingAllEmails = new Set<string>();
+
+  const registerEmployeeKey = (empId?: string | null) => {
+    const trimmed = (empId || '').trim();
+    if (!trimmed) return;
+    existingEmployeeIds.add(trimmed);
+    const seq = extractEmployeeSequenceKey(trimmed);
+    if (seq) existingSeqKeys.add(seq);
+  };
+
+  for (const a of existingAccounts) {
+    const emailLower = (a.email || '').trim().toLowerCase();
+    const isOfflineDemoAccount =
+      !a.synced_with_supabase && !a.employee_id && Boolean(emailLower && demoEmailSet.has(emailLower));
+    if (emailLower) {
+      existingAllEmails.add(emailLower);
+      if (!isOfflineDemoAccount) {
+        existingNonDemoEmails.add(emailLower);
+      }
+    }
+    if (Array.isArray(a.email_aliases)) {
+      for (const alias of a.email_aliases) {
+        const cleanAlias = (alias || '').trim().toLowerCase();
+        if (cleanAlias) {
+          existingAllEmails.add(cleanAlias);
+          if (!demoEmailSet.has(cleanAlias) || Boolean(a.synced_with_supabase) || Boolean(a.employee_id)) {
+            existingNonDemoEmails.add(cleanAlias);
+          }
+        }
+      }
+    }
+
+    registerEmployeeKey(a.employee_id);
+
+    if ((!isOfflineDemoAccount || Boolean(a.synced_with_supabase)) && a.employee_code && a.employee_code.trim()) {
+      existingCodesUpper.add(a.employee_code.trim().toUpperCase());
+    }
+
+    // Resolve canonical employee record for any real / non-demo or explicitly linked account
+    if (!isOfflineDemoAccount || Boolean(a.employee_id) || Boolean(a.synced_with_supabase)) {
+      const resolved = resolveEmployeeForIdentity(a, employees);
+      if (resolved) {
+        registerEmployeeKey(resolved.id);
+        if (resolved.employee_code && resolved.employee_code.trim()) {
+          existingCodesUpper.add(resolved.employee_code.trim().toUpperCase());
+        }
+      }
+    }
+  }
+
+  const hasAccountForEmployee = (emp: Employee): boolean => {
+    if (existingEmployeeIds.has(emp.id)) return true;
+    const seq = extractEmployeeSequenceKey(emp.id);
+    if (seq && existingSeqKeys.has(seq)) return true;
+    if (emp.employee_code && existingCodesUpper.has(emp.employee_code.trim().toUpperCase())) {
+      return true;
+    }
+    if (emp.email && existingNonDemoEmails.has(emp.email.trim().toLowerCase())) {
+      return true;
+    }
+    return false;
+  };
+
+  return {
+    existingEmployeeIds,
+    existingSeqKeys,
+    existingCodesUpper,
+    existingNonDemoEmails,
+    existingAllEmails,
+    hasAccountForEmployee,
+  };
 }
 
 export interface SyncCapability {
@@ -272,6 +642,7 @@ export interface SyncCapability {
  */
 export function resolveEmployeeForIdentity(
   identity: {
+    user_id?: string | null;
     employee_id?: string | null;
     employee_code?: string | null;
     email?: string | null;
@@ -279,18 +650,27 @@ export function resolveEmployeeForIdentity(
   },
   employeesList?: Employee[]
 ): Employee | null {
-  const employees = employeesList || getStoredEmployees();
+  const employees: readonly Employee[] = employeesList || getStoredEmployeesReadonly();
   if (!employees || employees.length === 0) return null;
 
+  const index = getOrBuildEmployeeIdentityIndex(employees);
+
+  const userId = (identity.user_id || '').trim();
   const empId = (identity.employee_id || '').trim();
   const empCode = (identity.employee_code || '').trim().toUpperCase();
   const email = (identity.email || '').trim().toLowerCase();
   const emailUser = email.includes('@') ? email.split('@')[0] : email;
   const rawName = (identity.full_name || '').trim();
 
+  // 0. Direct user_id link on Employee record
+  if (userId) {
+    const byUserId = index.byUserId.get(userId);
+    if (byUserId) return byUserId;
+  }
+
   // 1. Direct employee_id match or deterministic Supabase UUID bbbbbbbb-XXXX-... -> emp-XXX
   if (empId) {
-    const direct = employees.find((e) => e.id === empId);
+    const direct = index.byId.get(empId);
     if (direct) return direct;
 
     const uuidSeqMatch = empId.match(/^bbbbbbbb-(\d{4})-/i);
@@ -298,7 +678,7 @@ export function resolveEmployeeForIdentity(
       const seqNum = parseInt(uuidSeqMatch[1], 10);
       if (!Number.isNaN(seqNum) && seqNum > 0) {
         const localEmpId = `emp-${String(seqNum).padStart(3, '0')}`;
-        const bySeq = employees.find((e) => e.id === localEmpId);
+        const bySeq = index.byId.get(localEmpId);
         if (bySeq) return bySeq;
       }
     }
@@ -306,19 +686,17 @@ export function resolveEmployeeForIdentity(
 
   // 2. Match by employee_code
   if (empCode) {
-    const byCode = employees.find((e) => (e.employee_code || '').trim().toUpperCase() === empCode);
+    const byCode = index.byCodeUpper.get(empCode);
     if (byCode) return byCode;
   }
 
   // 3. Match by email or code-based email alias (e.g. tyb.ikh.260040@tibyan.sch.id -> TYB-IKH-260040)
   if (email) {
-    const byEmail = employees.find((e) => (e.email || '').trim().toLowerCase() === email);
+    const byEmail = index.byEmailLower.get(email);
     if (byEmail) return byEmail;
 
     if (emailUser) {
-      const byEmailCode = employees.find(
-        (e) => e.employee_code && sanitizeCodeToUsername(e.employee_code) === emailUser
-      );
+      const byEmailCode = index.byCodeUsername.get(emailUser);
       if (byEmailCode) return byEmailCode;
     }
   }
@@ -326,14 +704,12 @@ export function resolveEmployeeForIdentity(
   // 4. Match by exact full_name or sanitized multi-part full name
   if (rawName) {
     const lowerName = rawName.toLowerCase();
-    const byExactName = employees.find((e) => e.full_name.trim().toLowerCase() === lowerName);
+    const byExactName = index.byExactNameLower.get(lowerName);
     if (byExactName) return byExactName;
 
     const cleanTarget = sanitizeNameToUsername(rawName, 'full');
     if (cleanTarget && cleanTarget !== 'pegawai' && cleanTarget.includes('.')) {
-      const bySanitized = employees.find(
-        (e) => sanitizeNameToUsername(e.full_name, 'full') === cleanTarget
-      );
+      const bySanitized = index.bySanitizedName.get(cleanTarget);
       if (bySanitized) return bySanitized;
     }
   }
@@ -351,6 +727,7 @@ export function isCanonicalMultiRoleSuperAdmin(identity: {
   email?: string | null;
   full_name?: string | null;
 }): boolean {
+  if (!import.meta.env.DEV) return false;
   const empId = (identity.employee_id || '').trim().toLowerCase();
   const empCode = (identity.employee_code || '').trim().toUpperCase();
   const email = (identity.email || '').trim().toLowerCase();
@@ -387,6 +764,7 @@ export function isCanonicalMultiRoleAdminHR(identity: {
   email?: string | null;
   full_name?: string | null;
 }): boolean {
+  if (!import.meta.env.DEV) return false;
   const empId = (identity.employee_id || '').trim().toLowerCase();
   const empCode = (identity.employee_code || '').trim().toUpperCase();
   const email = (identity.email || '').trim().toLowerCase();
@@ -437,10 +815,287 @@ export function getCanonicalMultiRoles(
   return [defaultRole];
 }
 
+function buildExplicitRoleOverrideKeys(
+  identity: {
+    employeeId?: string | null;
+    employeeCode?: string | null;
+    email?: string | null;
+    emailAliases?: string[] | null;
+    fullName?: string | null;
+  },
+  employeesList?: readonly Employee[]
+): string[] {
+  const keys = new Set<string>();
+  const cleanEmpId = (identity.employeeId || '').trim();
+  if (cleanEmpId) {
+    keys.add(`emp:${cleanEmpId.toLowerCase()}`);
+    const seq = extractEmployeeSequenceKey(cleanEmpId);
+    if (seq) keys.add(`seq:${seq}`);
+  }
+  const cleanCode = (identity.employeeCode || '').trim().toUpperCase();
+  if (cleanCode) keys.add(`code:${cleanCode}`);
+
+  const addEmail = (rawEmail?: string | null) => {
+    const clean = (rawEmail || '').trim().toLowerCase();
+    if (!clean) return;
+    keys.add(`email:${clean}`);
+  };
+  addEmail(identity.email);
+  if (Array.isArray(identity.emailAliases)) {
+    for (const al of identity.emailAliases) addEmail(al);
+  }
+
+  if (identity.fullName) {
+    const cleanName = sanitizeNameToUsername(identity.fullName, 'full');
+    if (cleanName && cleanName !== 'pegawai' && cleanName.includes('.')) {
+      keys.add(`name:${cleanName}`);
+    }
+  }
+
+  const employees = employeesList || getStoredEmployeesReadonly();
+  const matchedEmp = resolveEmployeeForIdentity(
+    {
+      employee_id: identity.employeeId,
+      employee_code: identity.employeeCode,
+      email: identity.email,
+      full_name: identity.fullName,
+    },
+    employees as Employee[]
+  );
+  if (matchedEmp) {
+    keys.add(`emp:${matchedEmp.id.toLowerCase()}`);
+    const seq = extractEmployeeSequenceKey(matchedEmp.id);
+    if (seq) keys.add(`seq:${seq}`);
+    if (matchedEmp.employee_code) keys.add(`code:${matchedEmp.employee_code.trim().toUpperCase()}`);
+    if (matchedEmp.email) keys.add(`email:${matchedEmp.email.trim().toLowerCase()}`);
+    if (matchedEmp.full_name) {
+      const cleanEmpName = sanitizeNameToUsername(matchedEmp.full_name, 'full');
+      if (cleanEmpName && cleanEmpName !== 'pegawai' && cleanEmpName.includes('.')) {
+        keys.add(`name:${cleanEmpName}`);
+      }
+    }
+  }
+  return Array.from(keys);
+}
+
+function recordExplicitRoleOverride(
+  identity: {
+    employeeId?: string | null;
+    employeeCode?: string | null;
+    email?: string | null;
+    emailAliases?: string[] | null;
+    fullName?: string | null;
+  },
+  roleCodes: RoleCode[],
+  employeesList?: readonly Employee[]
+): void {
+  const validSorted = Array.from(new Set(roleCodes.filter(isValidRoleCode))).sort(
+    (a, b) => (ROLE_HIERARCHY[a] ?? 99) - (ROLE_HIERARCHY[b] ?? 99)
+  );
+  if (validSorted.length === 0) return;
+
+  const keys = buildExplicitRoleOverrideKeys(identity, employeesList);
+  if (keys.length === 0) return;
+
+  const map = readExplicitRoleOverrideMap();
+  const entry: ExplicitRoleOverrideRecord = {
+    roleCodes: validSorted,
+    updatedAt: new Date().toISOString(),
+  };
+  for (const k of keys) {
+    map[k] = entry;
+  }
+  writeExplicitRoleOverrideMap(map);
+}
+
+function getExplicitRoleOverride(
+  identity: {
+    employeeId?: string | null;
+    employeeCode?: string | null;
+    email?: string | null;
+    emailAliases?: string[] | null;
+    fullName?: string | null;
+  },
+  employeesList?: readonly Employee[]
+): ExplicitRoleOverrideRecord | null {
+  const keys = buildExplicitRoleOverrideKeys(identity, employeesList);
+  if (keys.length === 0) return null;
+
+  const map = readExplicitRoleOverrideMap();
+  let newest: ExplicitRoleOverrideRecord | null = null;
+  for (const k of keys) {
+    const rec = map[k];
+    if (!rec || !Array.isArray(rec.roleCodes) || rec.roleCodes.length === 0) continue;
+    const valid = rec.roleCodes.filter(isValidRoleCode);
+    if (valid.length === 0) continue;
+    if (!newest || rec.updatedAt > newest.updatedAt) {
+      newest = {
+        roleCodes: Array.from(new Set(valid)).sort(
+          (a, b) => (ROLE_HIERARCHY[a] ?? 99) - (ROLE_HIERARCHY[b] ?? 99)
+        ),
+        updatedAt: rec.updatedAt,
+      };
+    }
+  }
+  return newest;
+}
+
+function haveSameSortedRoleCodes(a: readonly RoleCode[], b: readonly RoleCode[]): boolean {
+  const cleanA = Array.from(new Set(a.filter(isValidRoleCode))).sort();
+  const cleanB = Array.from(new Set(b.filter(isValidRoleCode))).sort();
+  if (cleanA.length !== cleanB.length) return false;
+  return cleanA.every((code, idx) => code === cleanB[idx]);
+}
+
+async function findSiblingRemoteProfiles(params: {
+  primaryProfileId?: string | null;
+  email?: string | null;
+  emailAliases?: string[] | null;
+  employeeUuid?: string | null;
+  fullName?: string | null;
+  matchedEmpId?: string | null;
+  employees?: readonly Employee[];
+}): Promise<Array<{ id: string; institution_id?: string | null }>> {
+  const results = new Map<string, { id: string; institution_id?: string | null }>();
+  if (params.primaryProfileId && isValidUuid(params.primaryProfileId)) {
+    results.set(params.primaryProfileId.toLowerCase(), {
+      id: params.primaryProfileId,
+    });
+  }
+
+  try {
+    if (typeof supabase.from !== 'function') {
+      return Array.from(results.values());
+    }
+
+    const candidates: Array<{
+      id: string;
+      email?: string | null;
+      full_name?: string | null;
+      employee_id?: string | null;
+      institution_id?: string | null;
+      status?: string | null;
+    }> = [];
+
+    const collectRows = (rows: unknown) => {
+      if (!Array.isArray(rows)) return;
+      for (const r of rows) {
+        if (r && typeof r === 'object' && isValidUuid((r as { id?: string }).id)) {
+          candidates.push(r as (typeof candidates)[number]);
+        }
+      }
+    };
+
+    const selectCols = 'id, email, full_name, employee_id, institution_id, status';
+
+    if (params.employeeUuid && isValidUuid(params.employeeUuid)) {
+      const q = supabase.from('profiles');
+      if (q && typeof q.select === 'function') {
+        const s = q.select(selectCols);
+        if (s && typeof s.eq === 'function') {
+          const res = await s.eq('employee_id', params.employeeUuid);
+          collectRows(res?.data);
+        }
+      }
+    }
+
+    if (params.fullName && params.fullName.trim().length > 0) {
+      const q = supabase.from('profiles');
+      if (q && typeof q.select === 'function') {
+        const s = q.select(selectCols);
+        if (s && typeof s.ilike === 'function') {
+          const res = await s.ilike('full_name', params.fullName.trim());
+          collectRows(res?.data);
+        }
+      }
+    }
+
+    const emailSet = new Set<string>();
+    const cleanEmail = (params.email || '').trim().toLowerCase();
+    if (cleanEmail) emailSet.add(cleanEmail);
+    for (const al of params.emailAliases || []) {
+      const cleanAl = (al || '').trim().toLowerCase();
+      if (cleanAl) emailSet.add(cleanAl);
+    }
+    if (cleanEmail.includes('@')) {
+      const [localPart] = cleanEmail.split('@');
+      const strippedDigits = localPart.replace(/\.\d+$/, '');
+      if (strippedDigits && strippedDigits !== localPart) {
+        emailSet.add(`${strippedDigits}@tibyan.sch.id`);
+        emailSet.add(`${strippedDigits}@attibyan.sch.id`);
+      }
+      emailSet.add(`${localPart}@tibyan.sch.id`);
+      emailSet.add(`${localPart}@attibyan.sch.id`);
+    }
+
+    if (emailSet.size > 0) {
+      const q = supabase.from('profiles');
+      if (q && typeof q.select === 'function') {
+        const s = q.select(selectCols);
+        if (s && typeof s.in === 'function') {
+          const res = await s.in('email', Array.from(emailSet));
+          collectRows(res?.data);
+        }
+      }
+    }
+
+    const employees = params.employees || getStoredEmployeesReadonly();
+    const targetCleanName = params.fullName ? sanitizeNameToUsername(params.fullName, 'full') : '';
+
+    for (const row of candidates) {
+      if (row.status === 'inactive') continue;
+      const rowEmpUuidMatch = Boolean(
+        params.employeeUuid &&
+          row.employee_id &&
+          row.employee_id.toLowerCase() === params.employeeUuid.toLowerCase()
+      );
+      const rowEmailLower = (row.email || '').trim().toLowerCase();
+      const rowEmailMatch = Boolean(rowEmailLower && emailSet.has(rowEmailLower));
+      const rowExactNameMatch = Boolean(
+        params.fullName &&
+          row.full_name &&
+          row.full_name.trim().toLowerCase() === params.fullName.trim().toLowerCase()
+      );
+      const rowMatchedEmp = resolveEmployeeForIdentity(
+        {
+          employee_id: row.employee_id,
+          email: row.email,
+          full_name: row.full_name,
+        },
+        employees as Employee[]
+      );
+      const rowEmpIdMatch = Boolean(
+        params.matchedEmpId && rowMatchedEmp && rowMatchedEmp.id === params.matchedEmpId
+      );
+      const rowSanitizedNameMatch = Boolean(
+        targetCleanName &&
+          targetCleanName.includes('.') &&
+          row.full_name &&
+          sanitizeNameToUsername(row.full_name, 'full') === targetCleanName
+      );
+
+      if (rowEmpUuidMatch || rowEmailMatch || rowExactNameMatch || rowEmpIdMatch || rowSanitizedNameMatch) {
+        const key = row.id.toLowerCase();
+        if (!results.has(key)) {
+          results.set(key, {
+            id: row.id,
+            institution_id: row.institution_id,
+          });
+        }
+      }
+    }
+  } catch {
+    // Non-blocking fallback for offline or mocked test environments
+  }
+
+  return Array.from(results.values());
+}
+
 /**
  * Deduplicates user accounts by canonical employee identity or standalone demo email.
  * Merges sibling accounts (e.g. @attibyan.sch.id and @tibyan.sch.id for the same employee),
- * uniting all role_codes and preserving alternate emails in `email_aliases`.
+ * preserving alternate emails in `email_aliases` without allowing stale unsynced `@tibyan.sch.id`
+ * or demo stubs to resurrect removed roles on synced `@attibyan.sch.id` accounts.
  */
 export function deduplicateAccounts(
   accounts: UserAccount[],
@@ -449,13 +1104,16 @@ export function deduplicateAccounts(
   if (!accounts || accounts.length === 0) return [];
   const employees = employeesList || getStoredEmployees();
   const demoEmailSet = new Set(DEMO_USERS.map((d) => d.profile.email.toLowerCase()));
+  // Authoritative cloud state must group identically between localhost DEV and Production Web/APK
+  const hasAuthoritativeCloudAccounts = accounts.some((a) => a.synced_with_supabase === true);
 
   const groups = new Map<string, UserAccount[]>();
 
   for (const acc of accounts) {
     const emailLower = (acc.email || '').trim().toLowerCase();
-    const isDemoEmail = demoEmailSet.has(emailLower);
-    const matchedEmp = !isDemoEmail ? resolveEmployeeForIdentity(acc, employees) : null;
+    const isOfflineDemoOnly =
+      !hasAuthoritativeCloudAccounts && !acc.synced_with_supabase && demoEmailSet.has(emailLower);
+    const matchedEmp = !isOfflineDemoOnly ? resolveEmployeeForIdentity(acc, employees) : null;
     const key = matchedEmp ? `emp:${matchedEmp.id}` : `email:${emailLower}`;
 
     const existing = groups.get(key);
@@ -490,7 +1148,12 @@ export function deduplicateAccounts(
       if (!a.is_placeholder_email && b.is_placeholder_email) return -1;
       if (a.is_placeholder_email && !b.is_placeholder_email) return 1;
 
-      // 4. Prefer richer role_codes
+      // 4. Prefer fresher explicit updated_at timestamp before role count
+      const aTime = a.updated_at ? Date.parse(a.updated_at) || 0 : 0;
+      const bTime = b.updated_at ? Date.parse(b.updated_at) || 0 : 0;
+      if (aTime !== bTime) return bTime - aTime;
+
+      // 5. Prefer richer role_codes
       const aRoles = a.role_codes?.length || 1;
       const bRoles = b.role_codes?.length || 1;
       if (aRoles !== bRoles) return bRoles - aRoles;
@@ -500,12 +1163,36 @@ export function deduplicateAccounts(
 
     const primary = group[0];
     const allAliases = new Set<string>(primary.email_aliases || []);
-    const mergedRoleSet = new Set<RoleCode>(
-      (primary.role_codes && primary.role_codes.length > 0
-        ? primary.role_codes
-        : [primary.role_code]
-      ).filter(isValidRoleCode)
+    const primaryRolesList = (
+      primary.role_codes && primary.role_codes.length > 0 ? primary.role_codes : [primary.role_code]
+    ).filter(isValidRoleCode);
+    const explicitOverride = getExplicitRoleOverride(
+      {
+        employeeId: primary.employee_id,
+        employeeCode: primary.employee_code,
+        email: primary.email,
+        emailAliases: [
+          ...(primary.email_aliases || []),
+          ...group.slice(1).map((s) => s.email),
+        ],
+        fullName: primary.full_name,
+      },
+      employees
     );
+
+    const useExplicitOverride = Boolean(
+      explicitOverride &&
+        (!primary.synced_with_supabase ||
+          haveSameSortedRoleCodes(explicitOverride.roleCodes, primaryRolesList))
+    );
+
+    const mergedRoleSet = new Set<RoleCode>(
+      useExplicitOverride && explicitOverride ? explicitOverride.roleCodes : primaryRolesList
+    );
+
+    const primaryIsAttibyanSynced =
+      primary.email.toLowerCase().endsWith('@attibyan.sch.id') && Boolean(primary.synced_with_supabase);
+    const primaryHasNonDefault = primaryRolesList.some((r) => r !== 'pegawai');
 
     for (let i = 1; i < group.length; i++) {
       const sibling = group[i];
@@ -519,6 +1206,23 @@ export function deduplicateAccounts(
           }
         });
       }
+
+      if (useExplicitOverride) continue;
+
+      const siblingLowerEmail = (sibling.email || '').trim().toLowerCase();
+      const siblingIsLegacyTibyan = siblingLowerEmail.endsWith('@tibyan.sch.id');
+      const siblingIsUnsyncedDemoOrStub =
+        !sibling.synced_with_supabase && (siblingIsLegacyTibyan || demoEmailSet.has(siblingLowerEmail));
+
+      // Prevent stale unsynced legacy @tibyan.sch.id / demo rows or unlinked @tibyan.sch.id siblings
+      // from re-injecting roles removed from a canonical synced @attibyan.sch.id account.
+      if (siblingIsUnsyncedDemoOrStub && primary.synced_with_supabase) {
+        continue;
+      }
+      if (primaryIsAttibyanSynced && primaryHasNonDefault && siblingIsLegacyTibyan) {
+        continue;
+      }
+
       const siblingRoles =
         sibling.role_codes && sibling.role_codes.length > 0
           ? sibling.role_codes
@@ -548,38 +1252,114 @@ export function deduplicateAccounts(
     result.push(mergedAccount);
   }
 
-  return result;
+  return ensureUniqueAccountIds(result);
+}
+
+/**
+ * Extracts per-email confirmation from `sync_bulk_user_accounts` RPC response.
+ * When `synced_emails` / `protected_emails` arrays are present (Migration 047+),
+ * only explicitly confirmed emails are considered committed; otherwise falls back to
+ * full-chunk count verification for legacy RPC responses and unit-test mocks.
+ */
+function collectBulkRpcCommittedEmails(
+  rpcRes: unknown,
+  chunk: Array<{ email: string }>
+): Set<string> {
+  const committed = new Set<string>();
+  const rpcObj =
+    rpcRes && typeof rpcRes === 'object' ? (rpcRes as Record<string, unknown>) : null;
+  if (!rpcObj) return committed;
+
+  const hasExplicitSynced = Array.isArray(rpcObj.synced_emails);
+  const hasExplicitProtected = Array.isArray(rpcObj.protected_emails);
+
+  if (hasExplicitSynced || hasExplicitProtected) {
+    if (Array.isArray(rpcObj.synced_emails)) {
+      for (const em of rpcObj.synced_emails) {
+        const clean = String(em || '').trim().toLowerCase();
+        if (clean) committed.add(clean);
+      }
+    }
+    if (Array.isArray(rpcObj.protected_emails)) {
+      for (const em of rpcObj.protected_emails) {
+        const clean = String(em || '').trim().toLowerCase();
+        if (clean) committed.add(clean);
+      }
+    }
+    return committed;
+  }
+
+  const processed = Number(rpcObj.processed ?? 0);
+  const skippedProtected = Number(rpcObj.skipped_protected ?? 0);
+  if (processed + skippedProtected >= chunk.length && (processed > 0 || skippedProtected > 0)) {
+    for (const item of chunk) {
+      const clean = item.email.toLowerCase().trim();
+      if (clean) committed.add(clean);
+    }
+  }
+  return committed;
+}
+
+/**
+ * Ensures every account carries a unique non-empty `id` so React list keys
+ * never collide (e.g., when seeded UUIDs share an 8-character prefix like `aaaaaaaa-...`).
+ */
+export function ensureUniqueAccountIds(accounts: UserAccount[]): UserAccount[] {
+  if (!accounts || accounts.length === 0) return [];
+
+  const counts = new Map<string, number>();
+  for (const acc of accounts) {
+    const rawId = (acc.id || '').trim();
+    if (rawId) {
+      counts.set(rawId, (counts.get(rawId) || 0) + 1);
+    }
+  }
+
+  const usedIds = new Set<string>();
+  return accounts.map((acc, idx) => {
+    const rawId = (acc.id || '').trim();
+    const hasCollision = !rawId || (counts.get(rawId) || 0) > 1 || usedIds.has(rawId);
+
+    let resolvedId = rawId;
+    if (hasCollision) {
+      const profileId = (acc.profile_id || '').trim();
+      const employeeId = (acc.employee_id || '').trim();
+      const emailSlug = (acc.email || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+
+      const candidates = [
+        profileId ? `usr-${profileId}` : '',
+        employeeId ? `usr-${employeeId}` : '',
+        emailSlug ? `usr-${emailSlug}` : '',
+        rawId ? `${rawId}-${idx + 1}` : `usr-${idx + 1}`,
+      ].filter(Boolean);
+
+      resolvedId =
+        candidates.find((candidate) => !usedIds.has(candidate)) ||
+        `${rawId || 'usr'}-${idx + 1}`;
+      let suffix = 2;
+      while (usedIds.has(resolvedId)) {
+        resolvedId = `${rawId || 'usr'}-${idx + 1}-${suffix++}`;
+      }
+    }
+
+    usedIds.add(resolvedId);
+    return resolvedId === acc.id ? acc : { ...acc, id: resolvedId };
+  });
 }
 
 export const userManagementService = {
   getBootstrapPassword(): string {
-    if (typeof window === 'undefined') return DEFAULT_BOOTSTRAP_PASSWORD;
-    try {
-      const stored = localStorage.getItem(STORAGE_BOOTSTRAP_PASSWORD_KEY);
-      if (stored && stored.trim()) return stored.trim();
-      const config = this.getEmailDomainConfig();
-      if (config.bootstrapPassword && config.bootstrapPassword.trim()) {
-        return config.bootstrapPassword.trim();
-      }
-      if (config.fixedPassword && config.fixedPassword.trim()) {
-        return config.fixedPassword.trim();
-      }
-    } catch {
-      // fallback
-    }
     return DEFAULT_BOOTSTRAP_PASSWORD;
   },
 
-  saveBootstrapPassword(password: string): void {
+  saveBootstrapPassword(_password: string): void {
     if (typeof window === 'undefined') return;
-    const clean = password.trim() || DEFAULT_BOOTSTRAP_PASSWORD;
-    localStorage.setItem(STORAGE_BOOTSTRAP_PASSWORD_KEY, clean);
-    const config = {
-      ...this.getEmailDomainConfig(),
-      bootstrapPassword: clean,
-      fixedPassword: clean,
-    };
-    this.saveEmailDomainConfig(config);
+    localStorage.setItem(STORAGE_BOOTSTRAP_PASSWORD_KEY, DEFAULT_BOOTSTRAP_PASSWORD);
+    localStorage.setItem(STORAGE_EMAIL_CONFIG_KEY, JSON.stringify(HARDCODED_EMAIL_TEMPLATE_CONFIG));
   },
 
   resetBootstrapPassword(): string {
@@ -588,19 +1368,13 @@ export const userManagementService = {
   },
 
   getEmailDomainConfig(): EmailDomainConfig {
-    if (typeof window === 'undefined') return { ...DEFAULT_EMAIL_CONFIG };
-    try {
-      const stored = localStorage.getItem(STORAGE_EMAIL_CONFIG_KEY);
-      if (stored) return { ...DEFAULT_EMAIL_CONFIG, ...JSON.parse(stored) };
-    } catch {
-      // fallback
-    }
-    return { ...DEFAULT_EMAIL_CONFIG };
+    return { ...HARDCODED_EMAIL_TEMPLATE_CONFIG };
   },
 
-  saveEmailDomainConfig(config: EmailDomainConfig): void {
+  saveEmailDomainConfig(_config: EmailDomainConfig): void {
     if (typeof window === 'undefined') return;
-    localStorage.setItem(STORAGE_EMAIL_CONFIG_KEY, JSON.stringify(config));
+    localStorage.setItem(STORAGE_EMAIL_CONFIG_KEY, JSON.stringify(HARDCODED_EMAIL_TEMPLATE_CONFIG));
+    localStorage.setItem(STORAGE_BOOTSTRAP_PASSWORD_KEY, DEFAULT_BOOTSTRAP_PASSWORD);
   },
 
   /**
@@ -691,7 +1465,10 @@ export const userManagementService = {
   /**
    * Removes tombstone when user manually re-creates an account.
    */
-  removeDeletedAccountTombstone(criteria: { email?: string; employee_id?: string; id?: string }): void {
+  removeDeletedAccountTombstone(
+    criteria: { email?: string; employee_id?: string; id?: string },
+    options?: { skipCloudSync?: boolean }
+  ): void {
     if (typeof window === 'undefined') return;
     try {
       const current = this.getDeletedAccountTombstones();
@@ -733,7 +1510,7 @@ export const userManagementService = {
         }
       }
 
-      if (toRemove.size > 0) {
+      if (!options?.skipCloudSync && toRemove.size > 0) {
         cloudSyncService.removeDeletedAccountTombstones(Array.from(toRemove)).catch(() => {});
       }
     } catch {
@@ -798,6 +1575,7 @@ export const userManagementService = {
    * Initializes initial accounts from canonical DEMO_USERS fixtures
    */
   getInitialAccounts(): UserAccount[] {
+    if (!import.meta.env.DEV) return [];
     const bootstrapPwd = this.getBootstrapPassword();
     return DEMO_USERS.map((demo, idx) => ({
       id: `usr-acc-${idx + 1}`,
@@ -835,21 +1613,33 @@ export const userManagementService = {
       localStorage.removeItem('tibyan_user_accounts_real_v2');
 
       const tombstones = this.getDeletedAccountTombstones();
+      const scrubDummy = shouldScrubDummyUsers();
       const raw = localStorage.getItem(STORAGE_ACCOUNTS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as UserAccount[];
+        if (Array.isArray(parsed) && parsed.length === 0 && (!import.meta.env.DEV || isSupabaseConfigured())) {
+          return [];
+        }
         if (Array.isArray(parsed) && parsed.length > 0) {
-          // Filter out any accounts that match tombstones
-          const nonDeletedParsed = parsed.filter((a) => !this.isAccountDeletedTombstone(a, tombstones));
+          // Filter out any accounts that match tombstones or synthetic dummy seed entries
+          const nonDeletedParsed = parsed.filter(
+            (a) =>
+              !this.isAccountDeletedTombstone(a, tombstones) &&
+              !(scrubDummy && isDummyUserAccount(a))
+          );
 
           const initial = this.getInitialAccounts().filter((a) => !this.isAccountDeletedTombstone(a, tombstones));
 
           // Deduplicate parsed accounts across sibling alias rows first
           const deduplicatedParsed = deduplicateAccounts(nonDeletedParsed);
 
-          // Ensure all canonical demo accounts (that haven't been deleted) are present
+          // Only seed missing structural DEV demo accounts when storage has not yet synced
+          // authoritative Supabase profiles (prevents resurrecting static DEV accounts over cloud state).
+          const hasAuthoritativeSynced = deduplicatedParsed.some((a) => a.synced_with_supabase === true);
           const existingEmails = new Set(deduplicatedParsed.map((a) => a.email.toLowerCase()));
-          const missing = initial.filter((a) => !existingEmails.has(a.email.toLowerCase()));
+          const missing = hasAuthoritativeSynced
+            ? []
+            : initial.filter((a) => !existingEmails.has(a.email.toLowerCase()));
 
           let hasUpdatedRoles = false;
           const mergedList = missing.length > 0 ? [...deduplicatedParsed, ...missing] : deduplicatedParsed;
@@ -873,7 +1663,16 @@ export const userManagementService = {
 
           const finalAccounts = deduplicateAccounts(harmonized);
 
-          if (missing.length > 0 || hasUpdatedRoles || finalAccounts.length !== parsed.length) {
+          const parsedIdSignature = parsed.map((a) => a.id).join('\u0000');
+          const finalIdSignature = finalAccounts.map((a) => a.id).join('\u0000');
+          const hasHealedIds = parsedIdSignature !== finalIdSignature;
+
+          if (
+            missing.length > 0 ||
+            hasUpdatedRoles ||
+            hasHealedIds ||
+            finalAccounts.length !== parsed.length
+          ) {
             this.saveUserAccounts(finalAccounts);
           }
 
@@ -930,7 +1729,15 @@ export const userManagementService = {
 
   saveUserAccounts(accounts: UserAccount[]): void {
     if (typeof window === 'undefined') return;
-    localStorage.setItem(STORAGE_ACCOUNTS_KEY, JSON.stringify(accounts));
+    const scrubDummy = shouldScrubDummyUsers();
+    const cleaned = scrubDummy ? accounts.filter((acc) => !isDummyUserAccount(acc)) : accounts;
+    const sanitized = import.meta.env.DEV
+      ? cleaned
+      : cleaned.map((acc) => ({
+          ...acc,
+          initial_password: '',
+        }));
+    localStorage.setItem(STORAGE_ACCOUNTS_KEY, JSON.stringify(sanitized));
   },
 
   /**
@@ -978,66 +1785,9 @@ export const userManagementService = {
    * if it was previously missing or cleared during a bulk sync operation.
    */
   async ensureCurrentSuperAdminRoleAssigned(): Promise<boolean> {
-    if (!isSupabaseConfigured()) return false;
-    try {
-      const { data: userData } = await supabase.auth.getUser();
-      const authUser = userData?.user;
-      if (!authUser) return false;
-
-      const meta = (authUser.user_metadata || {}) as Record<string, unknown>;
-      const metaRoleCode = typeof meta.role_code === 'string' ? meta.role_code : '';
-      const metaRoleCodes = Array.isArray(meta.role_codes)
-        ? meta.role_codes.filter((r): r is string => typeof r === 'string')
-        : [];
-      const isMetaSuperAdmin =
-        metaRoleCode === 'super_admin' || metaRoleCodes.includes('super_admin');
-      const isCanonical = isCanonicalMultiRoleSuperAdmin({
-        email: authUser.email,
-        full_name: typeof meta.full_name === 'string' ? meta.full_name : null,
-        employee_id: typeof meta.employee_id === 'string' ? meta.employee_id : null,
-      });
-
-      if (!isMetaSuperAdmin && !isCanonical) {
-        return false;
-      }
-
-      const instId =
-        typeof meta.institution_id === 'string' && isValidUuid(meta.institution_id)
-          ? meta.institution_id
-          : '11111111-1111-1111-1111-111111111111';
-      const empId =
-        typeof meta.employee_id === 'string' && isValidUuid(meta.employee_id)
-          ? meta.employee_id
-          : 'bbbbbbbb-0095-0000-0000-000000000095';
-      const fullName =
-        typeof meta.full_name === 'string' && meta.full_name.trim()
-          ? meta.full_name.trim()
-          : 'BAGUS HIDAYATULLAH, S.Pd.';
-      const phone = typeof meta.phone === 'string' ? meta.phone : null;
-
-      const rolesToRestore: RoleCode[] = isCanonical
-        ? ['super_admin', 'pegawai']
-        : ['super_admin'];
-
-      let restored = false;
-      for (const roleCode of rolesToRestore) {
-        const { error } = await authProvisioningClient.rpc('provision_user_account', {
-          p_auth_user_id: authUser.id,
-          p_full_name: fullName,
-          p_email: authUser.email || 'bagus.hidayatullah.040@attibyan.sch.id',
-          p_role_code: roleCode,
-          p_institution_id: instId,
-          p_employee_id: isCanonical ? empId : null,
-          p_phone: phone,
-        });
-        if (!error) {
-          restored = true;
-        }
-      }
-      return restored;
-    } catch {
-      return false;
-    }
+    // Disabled client-side metadata-based privilege self-elevation.
+    // Super admin role recovery must be performed server-side in SQL/Edge Function.
+    return false;
   },
 
   /**
@@ -1071,6 +1821,29 @@ export const userManagementService = {
     let resolvedProfileId = isValidUuid(target.profileId) ? target.profileId.trim() : '';
     let resolvedInstId = isValidUuid(institutionId) ? institutionId.trim() : null;
     const cleanEmail = (target.email || '').trim().toLowerCase();
+
+    const preSyncAccounts = this.getUserAccounts();
+    const employees = this.getEmployees();
+    const targetAccount = preSyncAccounts.find(
+      (a) =>
+        (target.accountId && a.id === target.accountId) ||
+        (resolvedProfileId && a.profile_id === resolvedProfileId) ||
+        (cleanEmail && a.email.toLowerCase() === cleanEmail)
+    );
+    const targetEmp = resolveEmployeeForIdentity(
+      {
+        employee_id: targetAccount?.employee_id,
+        employee_code: targetAccount?.employee_code,
+        email: cleanEmail || targetAccount?.email,
+        full_name: targetAccount?.full_name,
+      },
+      employees
+    );
+    const targetEmpUuid =
+      (targetAccount?.employee_id && isValidUuid(targetAccount.employee_id)
+        ? targetAccount.employee_id
+        : null) ||
+      getDeterministicEmployeeUuid(targetEmp?.id || targetAccount?.employee_id || targetAccount?.employee_code);
 
     if (!resolvedProfileId && cleanEmail) {
       const { data: profRow, error: profErr } = await supabase
@@ -1196,24 +1969,76 @@ export const userManagementService = {
       throw new Error('ID profil atau email pengguna tidak valid untuk sinkronisasi ke Supabase.');
     }
 
-    assignedCodes.sort((a, b) => (ROLE_HIERARCHY[a] ?? 99) - (ROLE_HIERARCHY[b] ?? 99));
+    assignedCodes = Array.from(new Set(assignedCodes)).sort(
+      (a, b) => (ROLE_HIERARCHY[a] ?? 99) - (ROLE_HIERARCHY[b] ?? 99)
+    );
+
+    // Record authoritative Super Admin role decision so legacy alias rows / demo seeds
+    // can never resurrect removed roles during deduplication or Realtime reconciliation.
+    recordExplicitRoleOverride(
+      {
+        employeeId: targetEmp?.id || targetAccount?.employee_id,
+        employeeCode: targetEmp?.employee_code || targetAccount?.employee_code,
+        email: cleanEmail || targetAccount?.email,
+        emailAliases: targetAccount?.email_aliases,
+        fullName: targetEmp?.full_name || targetAccount?.full_name,
+      },
+      assignedCodes,
+      employees
+    );
+
+    // Synchronize ALL sibling profile rows (e.g. legacy @tibyan.sch.id duplicate rows) in Supabase
+    // so Realtime role_assignments reconciliation never re-adds removed roles.
+    const siblingProfiles = await findSiblingRemoteProfiles({
+      primaryProfileId: resolvedProfileId,
+      email: cleanEmail || targetAccount?.email,
+      emailAliases: targetAccount?.email_aliases,
+      employeeUuid: targetEmpUuid,
+      fullName: targetEmp?.full_name || targetAccount?.full_name,
+      matchedEmpId: targetEmp?.id || null,
+      employees,
+    });
+    for (const sibling of siblingProfiles) {
+      if (!sibling.id || sibling.id.toLowerCase() === resolvedProfileId.toLowerCase()) continue;
+      try {
+        await supabase.rpc('set_profile_roles', {
+          p_profile_id: sibling.id,
+          p_role_codes: assignedCodes,
+          p_institution_id:
+            sibling.institution_id && isValidUuid(sibling.institution_id)
+              ? sibling.institution_id
+              : resolvedInstId,
+          p_reason:
+            reason || 'Sinkronisasi konsisten peran ke seluruh profil pegawai terkait',
+        });
+      } catch {
+        // Non-blocking best-effort cleanup for sibling profile rows
+      }
+    }
+
     const primaryRole: RoleCode = assignedCodes[0] || 'pegawai';
     const roleName = assignedCodes.map((r) => ROLE_DISPLAY_NAMES[r] || r).join(', ');
     const nowIso = new Date().toISOString();
 
-    // Update local cache strictly from server-confirmed roles
+    // Update local cache strictly from server-confirmed roles across the canonical account & any local aliases
     const accounts = this.getUserAccounts();
     let updatedAny = false;
     const nextAccounts = accounts.map((acc) => {
       const matchById = Boolean(target.accountId && acc.id === target.accountId);
       const matchByProfile = Boolean(resolvedProfileId && acc.profile_id === resolvedProfileId);
-      const matchByEmail = Boolean(cleanEmail && acc.email.toLowerCase() === cleanEmail);
+      const matchByEmail = Boolean(
+        cleanEmail &&
+          (acc.email.toLowerCase() === cleanEmail ||
+            (acc.email_aliases || []).some((al) => al.toLowerCase() === cleanEmail))
+      );
+      const accEmp = targetEmp ? resolveEmployeeForIdentity(acc, employees) : null;
+      const matchByEmp = Boolean(targetEmp && accEmp && accEmp.id === targetEmp.id);
 
-      if (matchById || matchByProfile || matchByEmail) {
+      if (matchById || matchByProfile || matchByEmail || matchByEmp) {
         updatedAny = true;
         return {
           ...acc,
-          profile_id: resolvedProfileId || acc.profile_id,
+          profile_id: matchById || matchByProfile ? resolvedProfileId || acc.profile_id : acc.profile_id,
           role_code: primaryRole,
           role_codes: assignedCodes,
           role_name: roleName,
@@ -1235,44 +2060,34 @@ export const userManagementService = {
   },
 
   /**
-   * Generates bulk account candidates from entered employees
+   * Generates bulk account candidates from entered employees using comprehensive identity matching
+   * (direct employee_id, sequence key alias emp-XXX <-> bbbbbbbb-XXXX, employee_code, and email/aliases).
    */
   generateBulkCandidates(
     employees: Employee[],
     existingAccounts: UserAccount[],
-    config: EmailDomainConfig
+    _config: EmailDomainConfig = HARDCODED_EMAIL_TEMPLATE_CONFIG
   ): BulkUserCandidate[] {
-    const demoEmailSet = new Set(DEMO_USERS.map((d) => d.profile.email.toLowerCase()));
-    const existingEmployeeIds = new Set<string>();
-    for (const a of existingAccounts) {
-      if (a.employee_id) {
-        existingEmployeeIds.add(a.employee_id);
-      }
-      if (
-        (a.synced_with_supabase || isValidUuid(a.employee_id)) &&
-        !demoEmailSet.has((a.email || '').toLowerCase())
-      ) {
-        const resolved = resolveEmployeeForIdentity(a, employees);
-        if (resolved) {
-          existingEmployeeIds.add(resolved.id);
-        }
-      }
-    }
-    const existingEmails = new Set(existingAccounts.map((a) => a.email.toLowerCase()));
+    const lockedConfig = HARDCODED_EMAIL_TEMPLATE_CONFIG;
+    const scrubDummy = shouldScrubDummyUsers();
+    const cleanEmployees = scrubDummy
+      ? employees.filter((emp) => !isDummyEmployeeRecord(emp))
+      : employees;
+    const matcher = buildExistingAccountMatcher(existingAccounts, cleanEmployees);
 
-    const domain = config.domain.trim().replace(/^@/, '') || 'tibyan.sch.id';
+    const domain = lockedConfig.domain;
     const seenNewEmails = new Map<string, number>();
 
-    return employees.map((emp) => {
-      const hasAccount = existingEmployeeIds.has(emp.id);
+    return cleanEmployees.map((emp) => {
+      const hasAccount = matcher.hasAccountForEmployee(emp);
 
-      // Generate username prefix
-      const username = generateUsername(emp, config.usernamePattern);
+      // Generate username prefix strictly from locked Full Name + Code / Device ID pattern
+      const username = generateUsername(emp, lockedConfig.usernamePattern);
 
       let email = `${username}@${domain}`.toLowerCase();
 
       // Deduplicate email collision
-      if (existingEmails.has(email) || seenNewEmails.has(email)) {
+      if (matcher.existingAllEmails.has(email) || seenNewEmails.has(email)) {
         const count = (seenNewEmails.get(email) || 1) + 1;
         seenNewEmails.set(email, count);
         email = `${username}${count}@${domain}`.toLowerCase();
@@ -1280,17 +2095,15 @@ export const userManagementService = {
         seenNewEmails.set(email, 1);
       }
 
-      // Determine role
-      let role = config.defaultRole;
-      if (config.autoDetectRoleFromPosition) {
-        const pos = emp.primary_assignment?.position?.name;
-        role = detectRoleFromPosition(pos);
-      }
+      // Determine role from position automatically
+      const role = lockedConfig.autoDetectRoleFromPosition
+        ? detectRoleFromPosition(emp.primary_assignment?.position?.name)
+        : lockedConfig.defaultRole;
 
       const password = generateInitialPassword(
-        config.defaultPasswordPattern,
+        lockedConfig.defaultPasswordPattern,
         emp.employee_code,
-        config.fixedPassword
+        lockedConfig.fixedPassword
       );
 
       const branchName =
@@ -1321,6 +2134,24 @@ export const userManagementService = {
   },
 
   /**
+   * Returns employees who genuinely do not yet have any matching account
+   * (checking employee_id, UUID sequence alias, employee_code, and email/aliases).
+   */
+  getUnprovisionedEmployees(
+    employeesList?: Employee[],
+    existingAccountsList?: UserAccount[]
+  ): Employee[] {
+    const scrubDummy = shouldScrubDummyUsers();
+    const rawEmployees = employeesList || this.getEmployees();
+    const employees = scrubDummy
+      ? rawEmployees.filter((emp) => !isDummyEmployeeRecord(emp))
+      : rawEmployees;
+    const accounts = existingAccountsList || this.getUserAccounts();
+    const matcher = buildExistingAccountMatcher(accounts, employees);
+    return employees.filter((emp) => !matcher.hasAccountForEmployee(emp));
+  },
+
+  /**
    * Helper to retrieve candidates directly using current storage state
    */
   getBulkUserCandidates(): BulkUserCandidate[] {
@@ -1337,14 +2168,26 @@ export const userManagementService = {
    */
   getAllCanonicalAccounts(ignoreTombstones = false): UserAccount[] {
     const tombstones = ignoreTombstones ? [] : this.getDeletedAccountTombstones();
-    const current = deduplicateAccounts(this.getUserAccounts()).filter(
+    const employees = this.getEmployees();
+    const current = deduplicateAccounts(this.getUserAccounts(), employees).filter(
       (a) => ignoreTombstones || !this.isAccountDeletedTombstone(a, tombstones)
     );
     const initialDemo = this.getInitialAccounts().filter(
       (d) => ignoreTombstones || !this.isAccountDeletedTombstone(d, tombstones)
     );
+    const hasAuthoritativeSynced = current.some((a) => a.synced_with_supabase === true);
+    const currentMatcher = buildExistingAccountMatcher(current, employees);
     const demoEmailSet = new Set(current.map((a) => a.email.toLowerCase()));
-    const missingDemo = initialDemo.filter((d) => !demoEmailSet.has(d.email.toLowerCase()));
+    const missingDemo = hasAuthoritativeSynced
+      ? []
+      : initialDemo.filter((d) => {
+          if (demoEmailSet.has(d.email.toLowerCase())) return false;
+          const resolvedDemoEmp = resolveEmployeeForIdentity(d, employees);
+          if (resolvedDemoEmp && currentMatcher.hasAccountForEmployee(resolvedDemoEmp)) {
+            return false;
+          }
+          return true;
+        });
     const baseCurrent = missingDemo.length > 0 ? [...current, ...missingDemo] : current;
 
     // Harmonize canonical multi-roles across all accounts in baseCurrent
@@ -1364,13 +2207,13 @@ export const userManagementService = {
           }
         }
         return account;
-      })
+      }),
+      employees
     );
 
-    const existingEmployeeIds = new Set(harmonizedBase.map((a) => a.employee_id).filter(Boolean));
-    const employees = this.getEmployees();
+    const matcher = buildExistingAccountMatcher(harmonizedBase, employees);
     const missingEmployees = employees.filter((e) => {
-      if (existingEmployeeIds.has(e.id)) return false;
+      if (matcher.hasAccountForEmployee(e)) return false;
       if (
         !ignoreTombstones &&
         this.isAccountDeletedTombstone(
@@ -1391,15 +2234,11 @@ export const userManagementService = {
       return deduplicateAccounts(harmonizedBase);
     }
 
-    const config = this.getEmailDomainConfig();
-    const activeConfig: EmailDomainConfig = {
-      ...config,
-      usernamePattern: config.usernamePattern || 'name_and_code_or_device',
-      fixedPassword: this.getBootstrapPassword(),
-      bootstrapPassword: this.getBootstrapPassword(),
-    };
-
-    const candidates = this.generateBulkCandidates(missingEmployees, harmonizedBase, activeConfig);
+    const candidates = this.generateBulkCandidates(
+      missingEmployees,
+      harmonizedBase,
+      HARDCODED_EMAIL_TEMPLATE_CONFIG
+    );
     const existingEmails = new Set(harmonizedBase.map((a) => a.email.toLowerCase()));
 
     const generatedAccounts: UserAccount[] = candidates.map((c, idx) => {
@@ -1455,6 +2294,9 @@ export const userManagementService = {
    * using pgcrypto bcrypt password hashing, and syncs to public.profiles, role_assignments, and employees.
    */
   generateSupabaseAuthSql(targetAccounts?: UserAccount[]): string {
+    if (!import.meta.env.DEV) {
+      return '-- Pembuatan skrip SQL auth dinonaktifkan di build produksi.';
+    }
     const totalPossible = this.getEmployees().length + 10;
     const accounts =
       targetAccounts && targetAccounts.length >= totalPossible
@@ -1477,10 +2319,10 @@ export const userManagementService = {
       '-- ==============================================================================',
       '-- TIBYAN EMPLOYEE HUB — SQL SEED AUTH USERS & PROFILES',
       `-- Total Akun: ${accounts.length}`,
-      `-- Proyek Target: bijibaewmhlbnzgnyuoe (${CANONICAL_SUPABASE_PROJECT_URL})`,
+      `-- Proyek Target: ${CANONICAL_SUPABASE_PROJECT_REF} (${CANONICAL_SUPABASE_PROJECT_URL})`,
       '-- ==============================================================================',
       '-- Cara Penggunaan:',
-      '-- 1. Buka Supabase Dashboard -> SQL Editor (https://supabase.com/dashboard/project/bijibaewmhlbnzgnyuoe/sql)',
+      `-- 1. Buka Supabase Dashboard -> SQL Editor (https://supabase.com/dashboard/project/${CANONICAL_SUPABASE_PROJECT_REF}/sql)`,
       '-- 2. Buat "New Query", tempel (paste) seluruh script ini, lalu klik RUN.',
       '-- 3. Seluruh akun akan langsung terdaftar di menu Authentication > Users dan tabel public.profiles.',
       '-- Default Password: ' + bootstrapPwd,
@@ -1538,11 +2380,28 @@ export const userManagementService = {
       'SECURITY DEFINER',
       'SET search_path = public',
       'AS $$',
+      'DECLARE',
+      '    v_super_admin_role_id UUID;',
+      '    v_other_active_super_admins INTEGER;',
       'BEGIN',
-      '    IF auth.uid() IS NOT NULL AND NOT public.is_super_admin() THEN',
+      "    IF current_setting('role', true) = 'anon' THEN",
+      "        RAISE EXCEPTION 'UNAUTHORIZED: Pengguna anonim tidak diizinkan mengubah role_assignments.';",
+      '    END IF;',
+      '    IF auth.uid() IS NOT NULL AND NOT public.is_service_or_postgres_context() AND NOT public.is_super_admin() THEN',
       "        RAISE EXCEPTION 'FORBIDDEN_SCOPE: Hanya Super Admin yang berhak mengubah penugasan role.';",
       '    END IF;',
       "    IF TG_OP = 'DELETE' THEN",
+      "        SELECT id INTO v_super_admin_role_id FROM public.roles WHERE code = 'super_admin' LIMIT 1;",
+      '        IF v_super_admin_role_id IS NOT NULL AND OLD.role_id = v_super_admin_role_id THEN',
+      '            IF EXISTS (SELECT 1 FROM public.profiles WHERE id = OLD.profile_id AND status = \'active\') THEN',
+      '                SELECT count(DISTINCT p.id) INTO v_other_active_super_admins',
+      '                FROM public.role_assignments ra JOIN public.profiles p ON p.id = ra.profile_id',
+      '                WHERE ra.role_id = v_super_admin_role_id AND p.status = \'active\' AND p.id <> OLD.profile_id;',
+      '                IF COALESCE(v_other_active_super_admins, 0) < 1 THEN',
+      "                    RAISE EXCEPTION 'LAST_SUPER_ADMIN: Tidak dapat mencabut peran Super Admin terakhir di sistem.';",
+      '                END IF;',
+      '            END IF;',
+      '        END IF;',
       '        RETURN OLD;',
       '    END IF;',
       '    RETURN NEW;',
@@ -1580,7 +2439,7 @@ export const userManagementService = {
       '',
       '    IF v_user_id IS NOT NULL THEN',
       '        UPDATE auth.users',
-      '        SET encrypted_password = p_password_hash,',
+      '        SET encrypted_password = COALESCE(NULLIF(encrypted_password, \'\'), p_password_hash),',
       '            email_confirmed_at = COALESCE(email_confirmed_at, now()),',
       '            raw_app_meta_data = \'{"provider":"email","providers":["email"]}\'::jsonb,',
       '            raw_user_meta_data = jsonb_build_object(',
@@ -1780,18 +2639,24 @@ export const userManagementService = {
 
   /**
    * Registers/syncs an account with Supabase Authentication (auth.users)
-   * and public.profiles / public.role_assignments
+   * and public.profiles / public.role_assignments.
+   * Safe & non-destructive by default: preserves existing Supabase profiles, auth users,
+   * and elevated multi-role assignments (e.g. super_admin) during bulk provisioning & cloud sync.
    */
   async syncAccountToSupabase(
     account: UserAccount,
-    rawPassword?: string
+    rawPassword?: string,
+    options?: SyncAccountOptions
   ): Promise<{
     authUserId?: string;
     profileId?: string;
     success: boolean;
     skipped?: boolean;
     error?: string;
+    hadRemoteError?: boolean;
   }> {
+    const preserveExistingRoles = options?.preserveExistingRoles ?? true;
+    const preserveExistingProfile = options?.preserveExistingProfile ?? true;
     const pwd = rawPassword || account.initial_password || this.getBootstrapPassword();
     const instId = account.institution_id || '11111111-1111-1111-1111-111111111111';
 
@@ -1820,11 +2685,6 @@ export const userManagementService = {
       roleSet.add('recruiter');
       roleSet.add('pegawai');
     }
-    const roleCodesToSync: RoleCode[] =
-      roleSet.size > 0
-        ? Array.from(roleSet).sort((a, b) => (ROLE_HIERARCHY[a] ?? 99) - (ROLE_HIERARCHY[b] ?? 99))
-        : ['pegawai'];
-    const primaryRoleToSync: RoleCode = roleCodesToSync[0] || 'pegawai';
 
     try {
       let authUserId =
@@ -1855,110 +2715,262 @@ export const userManagementService = {
         }
       }
 
-      // 1. Resolve existing profile from Supabase by email if profileId is not yet a real UUID
-      if (!profileId) {
-        try {
-          const { data: existingProf } = await supabase
-            .from('profiles')
-            .select('id, auth_user_id, employee_id')
-            .ilike('email', account.email.trim())
-            .maybeSingle();
+      // 1. Resolve existing profile from Supabase FIRST (by id, email/aliases, or employee_id)
+      //    so an existing canonical / Super Admin account is NEVER overwritten or re-signed-up.
+      interface RemoteProfileSnapshot {
+        id: string;
+        auth_user_id: string | null;
+        employee_id: string | null;
+        full_name: string | null;
+        email: string | null;
+        phone: string | null;
+        institution_id: string | null;
+        status: string | null;
+      }
+      let existingRemoteProfile: RemoteProfileSnapshot | null = null;
+      const cleanAccountEmail = account.email.trim().toLowerCase();
 
-          if (existingProf) {
-            profileId = existingProf.id;
-            if (existingProf.auth_user_id && !authUserId) {
-              authUserId = existingProf.auth_user_id;
-            }
-            if (existingProf.employee_id && !resolvedEmployeeUuid && isValidUuid(existingProf.employee_id)) {
-              resolvedEmployeeUuid = existingProf.employee_id;
+      try {
+        const profileSelectCols =
+          'id, auth_user_id, employee_id, full_name, email, phone, institution_id, status';
+
+        if (profileId) {
+          const { data: byId } = await supabase
+            .from('profiles')
+            .select(profileSelectCols)
+            .eq('id', profileId)
+            .maybeSingle();
+          if (byId) existingRemoteProfile = byId as RemoteProfileSnapshot;
+        }
+
+        if (!existingRemoteProfile && cleanAccountEmail) {
+          const { data: byEmail } = await supabase
+            .from('profiles')
+            .select(profileSelectCols)
+            .ilike('email', cleanAccountEmail)
+            .maybeSingle();
+          if (byEmail) existingRemoteProfile = byEmail as RemoteProfileSnapshot;
+        }
+
+        if (!existingRemoteProfile && Array.isArray(account.email_aliases) && account.email_aliases.length > 0) {
+          for (const alias of account.email_aliases) {
+            const cleanAlias = (alias || '').trim().toLowerCase();
+            if (!cleanAlias || cleanAlias === cleanAccountEmail) continue;
+            const { data: byAlias } = await supabase
+              .from('profiles')
+              .select(profileSelectCols)
+              .ilike('email', cleanAlias)
+              .maybeSingle();
+            if (byAlias) {
+              existingRemoteProfile = byAlias as RemoteProfileSnapshot;
+              break;
             }
           }
-        } catch (lookupErr) {
-          console.warn('Supabase profile lookup warning:', lookupErr);
         }
-      }
 
-      // 2. Register or check in Supabase Authentication using isolated client
-      try {
-        const { data: authData, error: authError } = await authProvisioningClient.auth.signUp({
-          email: account.email,
-          password: pwd,
-          options: {
-            data: {
-              full_name: account.full_name,
-              phone: account.phone || '',
-              role_code: primaryRoleToSync,
-              role_codes: roleCodesToSync,
-              institution_id: instId,
-              employee_id: resolvedEmployeeUuid || '',
-            },
-          },
-        });
+        if (!existingRemoteProfile && resolvedEmployeeUuid) {
+          const { data: byEmployee } = await supabase
+            .from('profiles')
+            .select(profileSelectCols)
+            .eq('employee_id', resolvedEmployeeUuid)
+            .order('updated_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (byEmployee) existingRemoteProfile = byEmployee as RemoteProfileSnapshot;
+        }
 
-        if (authData?.user) {
-          authUserId = authData.user.id;
-        } else if (authError) {
-          const errMsg = authError.message || '';
+        if (existingRemoteProfile) {
+          const remoteEmailLower = (existingRemoteProfile.email || '').trim().toLowerCase();
+          // Guard: if a bulk/placeholder account (@tibyan.sch.id) resolved to an existing active canonical
+          // profile with a different email (e.g. bagus...@attibyan.sch.id), skip mutation completely.
           if (
-            authError.status === 401 ||
-            errMsg.toLowerCase().includes('api key') ||
-            errMsg.toLowerCase().includes('jwt')
+            remoteEmailLower &&
+            cleanAccountEmail &&
+            remoteEmailLower !== cleanAccountEmail &&
+            !(account.email_aliases || []).some((al) => al.trim().toLowerCase() === remoteEmailLower)
           ) {
             return {
-              success: false,
-              error: `Autentikasi Supabase gagal: ${errMsg}`,
+              authUserId: existingRemoteProfile.auth_user_id || authUserId,
+              profileId: existingRemoteProfile.id,
+              success: true,
+              skipped: true,
             };
           }
 
-          // If already registered, find auth_user_id and profile
-          if (
-            errMsg.toLowerCase().includes('already registered') ||
-            errMsg.toLowerCase().includes('already exist')
-          ) {
-            const { data: existingProfile } = await supabase
-              .from('profiles')
-              .select('id, auth_user_id, employee_id')
-              .ilike('email', account.email.trim())
-              .maybeSingle();
-
-            if (existingProfile?.auth_user_id) {
-              authUserId = existingProfile.auth_user_id;
-            }
-            if (existingProfile?.id) {
-              profileId = existingProfile.id;
-            }
-            if (
-              existingProfile?.employee_id &&
-              !resolvedEmployeeUuid &&
-              isValidUuid(existingProfile.employee_id)
-            ) {
-              resolvedEmployeeUuid = existingProfile.employee_id;
-            }
+          profileId = existingRemoteProfile.id;
+          if (existingRemoteProfile.auth_user_id && !authUserId) {
+            authUserId = existingRemoteProfile.auth_user_id;
+          }
+          if (existingRemoteProfile.employee_id && !resolvedEmployeeUuid && isValidUuid(existingRemoteProfile.employee_id)) {
+            resolvedEmployeeUuid = existingRemoteProfile.employee_id;
           }
         }
-      } catch (authErr) {
-        console.warn('Supabase Auth signUp network error:', authErr);
+      } catch (lookupErr) {
+        console.warn('Supabase profile lookup warning:', lookupErr);
       }
 
-      // 3. Upsert / update profile into public.profiles
+      // 1b. Read currently assigned remote roles AND current session user before ANY mutation
+      let existingRemoteRoleCodes: RoleCode[] = [];
+      let remoteRolesConfirmed = false;
+      if (profileId && isValidUuid(profileId)) {
+        try {
+          const { data: raRows, error: raReadErr } = await supabase
+            .from('role_assignments')
+            .select('role_id, roles(code)')
+            .eq('profile_id', profileId);
+          if (!raReadErr && Array.isArray(raRows)) {
+            remoteRolesConfirmed = true;
+            existingRemoteRoleCodes = raRows
+              .map((row: { roles?: { code?: string } | Array<{ code?: string }> | null }) =>
+                Array.isArray(row.roles) ? row.roles[0]?.code : row.roles?.code
+              )
+              .filter(isValidRoleCode);
+          }
+        } catch {
+          remoteRolesConfirmed = false;
+        }
+      }
+
+      let isCallerSelfTarget = false;
+      try {
+        if (typeof supabase.auth?.getUser === 'function') {
+          const { data: callerData } = await supabase.auth.getUser();
+          const callerUser = callerData?.user;
+          if (callerUser) {
+            const callerEmail = (callerUser.email || '').trim().toLowerCase();
+            isCallerSelfTarget = Boolean(
+              (authUserId && callerUser.id === authUserId) ||
+                (callerEmail && callerEmail === cleanAccountEmail)
+            );
+          }
+        }
+      } catch {
+        // ignore caller auth lookup failure
+      }
+
+      // Strict additive protection: always preserve remote elevated roles during sync/bulk provisioning,
+      // and never allow sync to strip super_admin or caller's own active roles.
+      if (
+        preserveExistingRoles ||
+        isCallerSelfTarget ||
+        existingRemoteRoleCodes.includes('super_admin')
+      ) {
+        for (const remoteCode of existingRemoteRoleCodes) {
+          roleSet.add(remoteCode);
+        }
+      }
+
+      const roleCodesToSync: RoleCode[] =
+        roleSet.size > 0
+          ? Array.from(roleSet).sort((a, b) => (ROLE_HIERARCHY[a] ?? 99) - (ROLE_HIERARCHY[b] ?? 99))
+          : ['pegawai'];
+      const primaryRoleToSync: RoleCode = roleCodesToSync[0] || 'pegawai';
+
+      // 2. Register in Supabase Authentication ONLY when account does NOT yet have a real auth_user_id
+      //    and a non-empty password was provided for initial provisioning.
+      const hasExistingAuthUser = Boolean(
+        isValidUuid(authUserId) || isValidUuid(existingRemoteProfile?.auth_user_id)
+      );
+      if (!hasExistingAuthUser && pwd && pwd.trim().length > 0) {
+        try {
+          const { data: authData, error: authError } = await authProvisioningClient.auth.signUp({
+            email: account.email,
+            password: pwd,
+            options: {
+              data: {
+                full_name: account.full_name,
+                phone: account.phone || '',
+                role_code: primaryRoleToSync,
+                role_codes: roleCodesToSync,
+                institution_id: instId,
+                employee_id: resolvedEmployeeUuid || '',
+              },
+            },
+          });
+
+          if (authData?.user) {
+            authUserId = authData.user.id;
+          } else if (authError) {
+            const errMsg = authError.message || '';
+            if (
+              authError.status === 401 ||
+              errMsg.toLowerCase().includes('api key') ||
+              errMsg.toLowerCase().includes('jwt')
+            ) {
+              return {
+                success: false,
+                error: `Autentikasi Supabase gagal: ${errMsg}`,
+              };
+            }
+
+            // If already registered, find auth_user_id and profile
+            if (
+              errMsg.toLowerCase().includes('already registered') ||
+              errMsg.toLowerCase().includes('already exist')
+            ) {
+              const { data: existingProfile } = await supabase
+                .from('profiles')
+                .select('id, auth_user_id, employee_id')
+                .ilike('email', account.email.trim())
+                .maybeSingle();
+
+              if (existingProfile?.auth_user_id) {
+                authUserId = existingProfile.auth_user_id;
+              }
+              if (existingProfile?.id) {
+                profileId = existingProfile.id;
+              }
+              if (
+                existingProfile?.employee_id &&
+                !resolvedEmployeeUuid &&
+                isValidUuid(existingProfile.employee_id)
+              ) {
+                resolvedEmployeeUuid = existingProfile.employee_id;
+              }
+            }
+          }
+        } catch (authErr) {
+          console.warn('Supabase Auth signUp network error:', authErr);
+        }
+      }
+
+      // 3. Upsert / patch profile into public.profiles non-destructively
       try {
         if (profileId) {
-          const updatePayload: Record<string, unknown> = {
-            full_name: account.full_name,
-            email: account.email.toLowerCase().trim(),
-            phone: account.phone || null,
-            institution_id: instId,
-            status: account.status || 'active',
-            updated_at: new Date().toISOString(),
-          };
-          if (resolvedEmployeeUuid) updatePayload.employee_id = resolvedEmployeeUuid;
-          if (authUserId) updatePayload.auth_user_id = authUserId;
+          if (preserveExistingProfile && existingRemoteProfile) {
+            // Only fill missing linkage fields (auth_user_id, employee_id, phone) without overwriting custom names/emails/status
+            const patchPayload: Record<string, unknown> = {};
+            if (authUserId && !existingRemoteProfile.auth_user_id) {
+              patchPayload.auth_user_id = authUserId;
+            }
+            if (resolvedEmployeeUuid && !existingRemoteProfile.employee_id) {
+              patchPayload.employee_id = resolvedEmployeeUuid;
+            }
+            if (account.phone && !existingRemoteProfile.phone) {
+              patchPayload.phone = account.phone;
+            }
+            if (Object.keys(patchPayload).length > 0) {
+              patchPayload.updated_at = new Date().toISOString();
+              await supabase.from('profiles').update(patchPayload).eq('id', profileId);
+            }
+          } else {
+            const updatePayload: Record<string, unknown> = {
+              full_name: account.full_name,
+              email: cleanAccountEmail,
+              phone: account.phone || null,
+              institution_id: instId,
+              status: account.status || 'active',
+              updated_at: new Date().toISOString(),
+            };
+            if (resolvedEmployeeUuid) updatePayload.employee_id = resolvedEmployeeUuid;
+            if (authUserId) updatePayload.auth_user_id = authUserId;
 
-          await supabase.from('profiles').update(updatePayload).eq('id', profileId);
+            await supabase.from('profiles').update(updatePayload).eq('id', profileId);
+          }
         } else {
           const insertPayload: Record<string, unknown> = {
             full_name: account.full_name,
-            email: account.email.toLowerCase().trim(),
+            email: cleanAccountEmail,
             phone: account.phone || null,
             institution_id: instId,
             status: account.status || 'active',
@@ -1978,83 +2990,173 @@ export const userManagementService = {
           if (insertedProf) {
             profileId = insertedProf.id;
             if (insertedProf.auth_user_id) authUserId = insertedProf.auth_user_id;
-          } else if (insErr) {
-            console.warn('Supabase profiles insert error:', insErr);
+          } else {
+            let syncFailMsg = insErr?.message;
+            let hadRemoteErr = Boolean(insErr);
+            if (insErr) {
+              console.warn('Supabase profiles insert error:', insErr);
+            }
+            // Fallback ke SECURITY DEFINER RPC agar tetap atomik saat auth.signUp rate-limit atau RLS insert dibatasi
+            if (typeof supabase.rpc === 'function') {
+              try {
+                const { data: rpcRes, error: rpcErr } = await supabase.rpc('sync_bulk_user_accounts', {
+                  p_accounts: [
+                    {
+                      email: account.email.toLowerCase().trim(),
+                      full_name: account.full_name,
+                      phone: account.phone || null,
+                      role_code: account.role_code || 'pegawai',
+                      institution_id: account.institution_id || null,
+                      employee_id: account.employee_id || null,
+                    },
+                  ],
+                });
+                const rpcObj =
+                  rpcRes && typeof rpcRes === 'object'
+                    ? (rpcRes as Record<string, unknown>)
+                    : null;
+                const processed = Number(rpcObj?.processed ?? 0);
+                const skippedProtected = Number(rpcObj?.skipped_protected ?? 0);
+                if (rpcErr) {
+                  hadRemoteErr = true;
+                  syncFailMsg = rpcErr.message || syncFailMsg;
+                } else if (processed > 0 || skippedProtected > 0) {
+                  const { data: fetchedProf } = await supabase
+                    .from('profiles')
+                    .select('id, auth_user_id')
+                    .ilike('email', account.email.trim())
+                    .maybeSingle();
+                  if (fetchedProf) {
+                    profileId = fetchedProf.id;
+                    if (fetchedProf.auth_user_id) authUserId = fetchedProf.auth_user_id;
+                  } else {
+                    return {
+                      authUserId,
+                      profileId:
+                        account.profile_id && !account.profile_id.startsWith('prof-')
+                          ? account.profile_id
+                          : undefined,
+                      success: true,
+                    };
+                  }
+                }
+              } catch (rpcCatchErr) {
+                hadRemoteErr = true;
+                syncFailMsg =
+                  rpcCatchErr instanceof Error ? rpcCatchErr.message : String(rpcCatchErr);
+              }
+            }
+            if (!profileId) {
+              return {
+                authUserId,
+                profileId: undefined,
+                success: false,
+                error:
+                  syncFailMsg ||
+                  'Profil akun tidak berhasil tersimpan di server Supabase (public.profiles).',
+                hadRemoteError: hadRemoteErr,
+              };
+            }
           }
         }
       } catch (profErr) {
         console.warn('Supabase profiles sync skipped:', profErr);
+        if (!profileId) {
+          return {
+            authUserId,
+            profileId: undefined,
+            success: false,
+            error: profErr instanceof Error ? profErr.message : String(profErr),
+            hadRemoteError: true,
+          };
+        }
       }
 
-      // 4. Sync role assignments into public.role_assignments
+      // 4. Sync role assignments into public.role_assignments STRICTLY NON-DESTRUCTIVELY
       try {
-        // 4a. Try atomic RPC via authenticated Supabase session first
-        let rpcSucceeded = false;
-        try {
-          if (profileId && isValidUuid(profileId)) {
-            let { data: setRes, error: setErr } = await supabase.rpc('set_profile_roles', {
-              p_profile_id: profileId,
-              p_role_codes: roleCodesToSync,
-              p_institution_id: instId,
-              p_reason: 'Sinkronisasi akun pengguna ke Supabase',
-            });
-            if (setErr && (setErr.message || '').includes('FORBIDDEN_SCOPE')) {
-              const healed = await this.ensureCurrentSuperAdminRoleAssigned();
-              if (healed) {
-                const retry = await supabase.rpc('set_profile_roles', {
-                  p_profile_id: profileId,
+        const missingRoles = roleCodesToSync.filter((rc) => !existingRemoteRoleCodes.includes(rc));
+        const rolesAlreadySynced =
+          remoteRolesConfirmed &&
+          existingRemoteRoleCodes.length > 0 &&
+          missingRoles.length === 0 &&
+          (preserveExistingRoles ||
+            existingRemoteRoleCodes.every((rc) => roleCodesToSync.includes(rc)));
+
+        // Never overwrite an existing profile via replacing RPC when preserveExistingRoles is true
+        // and we couldn't read existingRemoteRoleCodes first.
+        const canRunReplacingRpc =
+          !preserveExistingProfile && !preserveExistingRoles
+            ? true
+            : !existingRemoteProfile || remoteRolesConfirmed;
+
+        if (!rolesAlreadySynced && profileId && isValidUuid(profileId)) {
+          let rpcSucceeded = false;
+          if (canRunReplacingRpc) {
+            try {
+              let { data: setRes, error: setErr } = await supabase.rpc('set_profile_roles', {
+                p_profile_id: profileId,
+                p_role_codes: roleCodesToSync,
+                p_institution_id: instId,
+                p_reason: 'Sinkronisasi akun pengguna ke Supabase',
+              });
+              if (setErr && (setErr.message || '').includes('FORBIDDEN_SCOPE')) {
+                const healed = await this.ensureCurrentSuperAdminRoleAssigned();
+                if (healed) {
+                  const retry = await supabase.rpc('set_profile_roles', {
+                    p_profile_id: profileId,
+                    p_role_codes: roleCodesToSync,
+                    p_institution_id: instId,
+                    p_reason: 'Sinkronisasi akun pengguna ke Supabase',
+                  });
+                  setRes = retry.data;
+                  setErr = retry.error;
+                }
+              }
+              if (!setErr && setRes?.success) {
+                rpcSucceeded = true;
+              }
+            } catch {
+              // Fall through to additive insert
+            }
+
+            if (!rpcSucceeded) {
+              try {
+                const { data: rpcRes, error: rpcErr } = await supabase.rpc('assign_user_roles', {
+                  p_email: account.email.trim(),
                   p_role_codes: roleCodesToSync,
                   p_institution_id: instId,
-                  p_reason: 'Sinkronisasi akun pengguna ke Supabase',
                 });
-                setRes = retry.data;
-                setErr = retry.error;
+                if (!rpcErr && rpcRes?.success) {
+                  rpcSucceeded = true;
+                  if (rpcRes.profile_id) profileId = rpcRes.profile_id;
+                } else if (rpcErr) {
+                  console.info('assign_user_roles RPC fallback:', rpcErr.message);
+                }
+              } catch {
+                // Fall through to additive insert
               }
             }
-            if (!setErr && setRes?.success) {
-              rpcSucceeded = true;
-            }
           }
 
-          if (!rpcSucceeded) {
-            const { data: rpcRes, error: rpcErr } = await supabase.rpc('assign_user_roles', {
-              p_email: account.email.trim(),
-              p_role_codes: roleCodesToSync,
-              p_institution_id: instId,
-            });
-            if (!rpcErr && rpcRes?.success) {
-              rpcSucceeded = true;
-              if (rpcRes.profile_id) profileId = rpcRes.profile_id;
-            } else if (rpcErr) {
-              console.info('assign_user_roles RPC fallback:', rpcErr.message);
-            }
-          }
-        } catch {
-          // RPC fallback
-        }
+          // 4b. Strictly ADDITIVE fallback: INSERT missing roles ONLY.
+          // NEVER delete from role_assignments during sync so elevated roles (super_admin) can NEVER be stripped.
+          if (!rpcSucceeded && profileId && isValidUuid(profileId)) {
+            const { data: existingRows } = await supabase
+              .from('role_assignments')
+              .select('role_id')
+              .eq('profile_id', profileId);
+            const existingRoleIds = new Set(
+              (existingRows || []).map((r: { role_id: string }) => r.role_id)
+            );
 
-        // 4b. Non-destructive table operations fallback:
-        // ALWAYS insert missing roles FIRST; NEVER blank-delete all role_assignments for profileId.
-        if (!rpcSucceeded && profileId && isValidUuid(profileId)) {
-          const { data: existingRows } = await supabase
-            .from('role_assignments')
-            .select('role_id')
-            .eq('profile_id', profileId);
-          const existingRoleIds = new Set(
-            (existingRows || []).map((r: { role_id: string }) => r.role_id)
-          );
-          const targetRoleIds = new Set<string>();
+            for (const rCode of roleCodesToSync) {
+              const { data: roleRow } = await supabase
+                .from('roles')
+                .select('id')
+                .eq('code', rCode)
+                .maybeSingle();
 
-          for (const rCode of roleCodesToSync) {
-            const { data: roleRow } = await supabase
-              .from('roles')
-              .select('id')
-              .eq('code', rCode)
-              .maybeSingle();
-
-            if (roleRow?.id) {
-              targetRoleIds.add(roleRow.id);
-              if (!existingRoleIds.has(roleRow.id)) {
+              if (roleRow?.id && !existingRoleIds.has(roleRow.id)) {
                 const isGlobalRole = ['super_admin', 'pembina_yayasan'].includes(rCode);
                 await supabase.from('role_assignments').insert({
                   profile_id: profileId,
@@ -2068,19 +3170,30 @@ export const userManagementService = {
             }
           }
 
-          // Only remove stale roles AFTER target roles are confirmed present, and never strip canonical multi-roles
-          if (
-            targetRoleIds.size > 0 &&
-            !isCanonicalMultiRoleSuperAdmin(account) &&
-            !isCanonicalMultiRoleAdminHR(account)
-          ) {
-            for (const oldRoleId of existingRoleIds) {
-              if (!targetRoleIds.has(oldRoleId)) {
-                await supabase
-                  .from('role_assignments')
-                  .delete()
-                  .eq('profile_id', profileId)
-                  .eq('role_id', oldRoleId);
+          if (!preserveExistingRoles && rpcSucceeded && profileId && isValidUuid(profileId)) {
+            const matchedSyncEmp = resolveEmployeeForIdentity(account, this.getEmployees());
+            const siblingProfiles = await findSiblingRemoteProfiles({
+              primaryProfileId: profileId,
+              email: cleanAccountEmail,
+              emailAliases: account.email_aliases,
+              employeeUuid: resolvedEmployeeUuid,
+              fullName: account.full_name,
+              matchedEmpId: matchedSyncEmp?.id || null,
+            });
+            for (const sibling of siblingProfiles) {
+              if (!sibling.id || sibling.id.toLowerCase() === profileId.toLowerCase()) continue;
+              try {
+                await supabase.rpc('set_profile_roles', {
+                  p_profile_id: sibling.id,
+                  p_role_codes: roleCodesToSync,
+                  p_institution_id:
+                    sibling.institution_id && isValidUuid(sibling.institution_id)
+                      ? sibling.institution_id
+                      : instId,
+                  p_reason: 'Sinkronisasi konsisten peran ke profil saudara pegawai',
+                });
+              } catch {
+                // Non-blocking best-effort cleanup for sibling profile rows
               }
             }
           }
@@ -2089,20 +3202,46 @@ export const userManagementService = {
         console.warn('Supabase role_assignments sync warning:', roleErr);
       }
 
-      // 5. Update employee record if valid UUID employee_id is linked
+      // 5. Safely backfill employee linkage without overwriting non-placeholder @attibyan.sch.id emails
       try {
         if (resolvedEmployeeUuid && profileId && isValidUuid(profileId)) {
-          await supabase
+          const { data: empRow } = await supabase
             .from('employees')
-            .update({
-              email: account.email.toLowerCase().trim(),
-              active: account.status === 'active',
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', resolvedEmployeeUuid);
+            .select('id, email, active')
+            .eq('id', resolvedEmployeeUuid)
+            .maybeSingle();
+
+          if (empRow) {
+            const empEmail = (empRow.email || '').trim().toLowerCase();
+            const canUpdateEmail =
+              Boolean(cleanAccountEmail) &&
+              (!empEmail ||
+                empEmail.endsWith('@tibyan.sch.id') ||
+                !account.is_placeholder_email);
+
+            if (canUpdateEmail && empEmail !== cleanAccountEmail) {
+              await supabase
+                .from('employees')
+                .update({
+                  email: cleanAccountEmail,
+                  active: account.status === 'active',
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', resolvedEmployeeUuid);
+            }
+          }
         }
       } catch (empErr) {
         console.warn('Supabase employees link skipped:', empErr);
+      }
+
+      if (!profileId) {
+        return {
+          authUserId,
+          profileId: undefined,
+          success: false,
+          error: 'Profil akun tidak berhasil dibuat atau ditemukan di server Supabase.',
+        };
       }
 
       return { authUserId, profileId, success: true };
@@ -2116,40 +3255,131 @@ export const userManagementService = {
   },
 
   /**
-   * Syncs all local accounts into Supabase Auth & public.profiles.
-   * Pulls remote multi-roles first so a browser with default single-role state
-   * never overwrites or downgrades multi-roles already stored in Supabase Cloud.
+   * Syncs all local accounts into Supabase Auth & public.profiles non-destructively.
+   * Always force-pulls remote Supabase profiles & role_assignments FIRST so local single-role
+   * browser state never overwrites or downgrades Super Admin or multi-role assignments in Cloud.
    */
   async syncAllAccountsToSupabase(
-    onProgress?: (current: number, total: number, account: UserAccount) => void
+    onProgress?: (current: number, total: number, account: UserAccount) => void,
+    options?: { shouldAbort?: () => boolean }
   ): Promise<{
     total: number;
     synced: number;
     failed: number;
     errors: string[];
+    cancelled?: boolean;
   }> {
+    if (options?.shouldAbort?.()) {
+      return { total: 0, synced: 0, failed: 0, errors: [], cancelled: true };
+    }
+
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    const bulkCommittedEmails = new Set<string>();
+    const scrubDummy = shouldScrubDummyUsers();
+
+    // 0. Amankan akun lokal yang belum tersinkron (pending_cloud_sync / synced_with_supabase: false)
+    //    terlebih dahulu ke server via RPC atomik sebelum pull menghapus perbedaan lokal-server.
+    const prePullPending = this.getUserAccounts().filter(
+      (a) =>
+        !this.isAccountDeletedTombstone(a) &&
+        !(scrubDummy && isDummyUserAccount(a)) &&
+        (a.synced_with_supabase === false || a.pending_cloud_sync === true)
+    );
+
+    if (
+      prePullPending.length > 0 &&
+      isSupabaseConfigured() &&
+      isOnline &&
+      typeof supabase.rpc === 'function'
+    ) {
+      const CHUNK_SIZE = 40;
+      for (let i = 0; i < prePullPending.length; i += CHUNK_SIZE) {
+        if (options?.shouldAbort?.()) {
+          return { total: 0, synced: 0, failed: 0, errors: [], cancelled: true };
+        }
+        const chunk = prePullPending.slice(i, i + CHUNK_SIZE);
+        try {
+          const { data: rpcRes, error: rpcErr } = await supabase.rpc('sync_bulk_user_accounts', {
+            p_accounts: chunk.map((acc) => ({
+              email: acc.email.toLowerCase().trim(),
+              full_name: acc.full_name,
+              phone: acc.phone || null,
+              role_code: acc.role_code || 'pegawai',
+              institution_id: acc.institution_id || null,
+              employee_id: acc.employee_id || null,
+            })),
+          });
+          const rpcObj =
+            rpcRes && typeof rpcRes === 'object' ? (rpcRes as Record<string, unknown>) : null;
+          const processed = Number(rpcObj?.processed ?? 0);
+          const skippedProtected = Number(rpcObj?.skipped_protected ?? 0);
+          if (!rpcErr && (processed > 0 || skippedProtected > 0)) {
+            for (const item of chunk) {
+              bulkCommittedEmails.add(item.email.toLowerCase().trim());
+            }
+          }
+        } catch {
+          // Lanjutkan ke per-account sync bila batch RPC tidak tersedia
+        }
+      }
+    }
+
     try {
-      await this.fetchRemoteSupabaseProfiles();
+      await this.fetchRemoteSupabaseProfiles({ force: true });
     } catch {
-      // Proceed with local accounts if initial pull fails
+      // Proceed cautiously with local accounts (syncAccountToSupabase still checks remote roles per account)
+    }
+
+    if (options?.shouldAbort?.()) {
+      return { total: 0, synced: 0, failed: 0, errors: [], cancelled: true };
     }
 
     const accounts = this.getUserAccounts();
     let synced = 0;
     let failed = 0;
+    let cancelled = false;
     const errors: string[] = [];
 
     for (let i = 0; i < accounts.length; i++) {
+      if (options?.shouldAbort?.()) {
+        cancelled = true;
+        break;
+      }
+
       const acc = accounts[i];
       if (onProgress) {
         onProgress(i + 1, accounts.length, acc);
       }
-      const res = await this.syncAccountToSupabase(acc);
+
+      const emailLower = acc.email.toLowerCase().trim();
+      const alreadyCommittedByBatch = bulkCommittedEmails.has(emailLower);
+      const needsIndividualSync =
+        !alreadyCommittedByBatch &&
+        (!isSupabaseConfigured() ||
+          acc.synced_with_supabase !== true ||
+          acc.pending_cloud_sync === true);
+
+      if (!needsIndividualSync) {
+        if (alreadyCommittedByBatch || acc.synced_with_supabase === true) {
+          acc.synced_with_supabase = true;
+          acc.pending_cloud_sync = false;
+          synced++;
+          continue;
+        }
+      }
+
+      const res = await this.syncAccountToSupabase(acc, undefined, {
+        preserveExistingRoles: true,
+        preserveExistingProfile: true,
+      });
       if (res.success) {
         synced++;
-        if (res.authUserId) acc.auth_user_id = res.authUserId;
-        if (res.profileId) acc.profile_id = res.profileId;
-        acc.synced_with_supabase = true;
+        if (res.authUserId && !res.skipped) acc.auth_user_id = res.authUserId;
+        if (res.profileId && !res.skipped) acc.profile_id = res.profileId;
+        if (!res.skipped) {
+          acc.synced_with_supabase = true;
+          acc.pending_cloud_sync = false;
+        }
       } else {
         failed++;
         if (res.error) errors.push(`${acc.email}: ${res.error}`);
@@ -2157,19 +3387,161 @@ export const userManagementService = {
     }
 
     this.saveUserAccounts(accounts);
-    return { total: accounts.length, synced, failed, errors };
+    if (isSupabaseConfigured() && isOnline && synced > 0 && !cancelled) {
+      await this.fetchRemoteSupabaseProfiles({ force: true }).catch(() => null);
+    }
+
+    return cancelled
+      ? { total: accounts.length, synced, failed, errors, cancelled: true }
+      : { total: accounts.length, synced, failed, errors };
+  },
+
+  /**
+   * Mendorong akun lokal yang masih tertunda (pending_cloud_sync === true) ke Supabase Cloud via RPC atomik
+   * lalu menyegarkan daftar akun otoritatif dari server.
+   */
+  async syncPendingLocalAccountsToSupabase(): Promise<{
+    uploaded: number;
+    remainingPending: number;
+  }> {
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (!isSupabaseConfigured() || !isOnline) {
+      const pending = this.getUserAccounts().filter((a) => a.pending_cloud_sync === true).length;
+      return { uploaded: 0, remainingPending: pending };
+    }
+
+    const accounts = this.getUserAccounts();
+    const pendingAccounts = accounts.filter(
+      (a) => a.pending_cloud_sync === true && !this.isAccountDeletedTombstone(a)
+    );
+    if (pendingAccounts.length === 0) {
+      return { uploaded: 0, remainingPending: 0 };
+    }
+
+    let uploaded = 0;
+    if (typeof supabase.rpc === 'function') {
+      const CHUNK_SIZE = 40;
+      const committed = new Set<string>();
+      for (let i = 0; i < pendingAccounts.length; i += CHUNK_SIZE) {
+        const chunk = pendingAccounts.slice(i, i + CHUNK_SIZE);
+        try {
+          const { data: rpcRes, error: rpcErr } = await supabase.rpc('sync_bulk_user_accounts', {
+            p_accounts: chunk.map((acc) => ({
+              email: acc.email.toLowerCase().trim(),
+              full_name: acc.full_name,
+              phone: acc.phone || null,
+              role_code: acc.role_code || 'pegawai',
+              institution_id: acc.institution_id || null,
+              employee_id: acc.employee_id || null,
+            })),
+          });
+          if (!rpcErr) {
+            const chunkCommitted = collectBulkRpcCommittedEmails(rpcRes, chunk);
+            chunkCommitted.forEach((em) => committed.add(em));
+          }
+        } catch {
+          // ignore batch RPC transient failure
+        }
+      }
+
+      if (committed.size > 0) {
+        uploaded = committed.size;
+        const updated = accounts.map((a) =>
+          committed.has(a.email.toLowerCase().trim())
+            ? { ...a, synced_with_supabase: true, pending_cloud_sync: false }
+            : a
+        );
+        this.saveUserAccounts(updated);
+        await this.fetchRemoteSupabaseProfiles({ force: true }).catch(() => null);
+      }
+    }
+
+    const remainingPending = this.getUserAccounts().filter(
+      (a) => a.pending_cloud_sync === true
+    ).length;
+    return { uploaded, remainingPending };
+  },
+
+  /**
+   * Resets internal remote profile sync cooldowns and caches (used for tests or manual force-refresh).
+   */
+  resetRemoteProfilesSyncGuards(): void {
+    inFlightRemoteProfilesPromise = null;
+    lastRemoteProfilesSucceededAt = 0;
+    remoteProfilesCooldownUntil = 0;
+    remoteProfilesConsecutiveFailures = 0;
   },
 
   /**
    * Pulls remote profiles from Supabase and merges with local accounts,
    * unifying multi-role assignments across email aliases and employee records.
    */
-  async fetchRemoteSupabaseProfiles(): Promise<UserAccount[]> {
+  async fetchRemoteSupabaseProfiles(options?: { force?: boolean }): Promise<UserAccount[]> {
+    const force = Boolean(options?.force);
+    const now = Date.now();
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       return this.getUserAccounts();
     }
+
+    if (
+      !force &&
+      (isDevProxyCircuitOpen(now) ||
+        isCloudTransportCircuitOpen('GET:/rest/v1/profiles', now))
+    ) {
+      return this.getUserAccounts();
+    }
+
+    if (!force && now < remoteProfilesCooldownUntil) {
+      return this.getUserAccounts();
+    }
+
+    if (
+      !isTestEnvironment() &&
+      !force &&
+      lastRemoteProfilesSucceededAt > 0 &&
+      now - lastRemoteProfilesSucceededAt < PROFILES_SYNC_TTL_MS
+    ) {
+      return this.getUserAccounts();
+    }
+
+    if (!force && inFlightRemoteProfilesPromise) {
+      return inFlightRemoteProfilesPromise;
+    }
+
+    const tripFailureBackoff = (err: unknown, status?: number | null) => {
+      remoteProfilesConsecutiveFailures += 1;
+      const delay = Math.min(
+        PROFILES_SYNC_MAX_BACKOFF_MS,
+        PROFILES_SYNC_BASE_BACKOFF_MS *
+          Math.pow(2, Math.max(0, remoteProfilesConsecutiveFailures - 1))
+      );
+      remoteProfilesCooldownUntil = Date.now() + delay;
+      if (
+        !isTransientCloudTransportError(err, status) &&
+        shouldLogRateLimitedWarning('fetchRemoteSupabaseProfiles', 30_000)
+      ) {
+        console.warn('Failed to load remote Supabase profiles (using local cache):', err);
+      } else if (
+        isTransientCloudTransportError(err, status) &&
+        shouldLogRateLimitedWarning('fetchRemoteSupabaseProfiles:transient', 30_000)
+      ) {
+        console.warn(
+          `Supabase profiles query delayed (${status ?? 'network'}), pausing retries for ${Math.round(delay / 1000)}s.`
+        );
+      }
+    };
+
+    const runFetch = async (): Promise<UserAccount[]> => {
     try {
-      const { data, error } = await supabase
+      if (!(await hasAuthenticatedSupabaseSession())) {
+        return this.getUserAccounts();
+      }
+
+      // Omit nested `employees(employee_code)` join to avoid per-row PL/pgSQL
+      // `can_access_employee(id)` RLS evaluations across all profiles; employee
+      // linkage is resolved cleanly via `employee_id` and local employee cache.
+      const baseQuery = supabase
         .from('profiles')
         .select(`
           id,
@@ -2184,20 +3556,60 @@ export const userManagementService = {
           created_at,
           updated_at,
           institutions(name),
-          employees(employee_code),
           role_assignments:role_assignments!role_assignments_profile_id_fkey(
             role_id,
             roles(code, name)
           )
         `);
+      const orderedQuery =
+        baseQuery && typeof (baseQuery as unknown as { order?: unknown }).order === 'function'
+          ? (
+              baseQuery as unknown as {
+                order: (col: string, opts: { ascending: boolean }) => unknown;
+              }
+            ).order('created_at', { ascending: true })
+          : baseQuery;
+      const paginatedQuery =
+        orderedQuery && typeof (orderedQuery as unknown as { range?: unknown }).range === 'function'
+          ? (
+              orderedQuery as unknown as {
+                range: (from: number, to: number) => Promise<typeof baseQuery>;
+              }
+            ).range(0, 999)
+          : orderedQuery;
+      const response = await (paginatedQuery as Promise<{
+        data: unknown[] | null;
+        error: { message?: string; status?: number } | null;
+        status?: number;
+      }>);
 
-      if (error || !data || data.length === 0) {
+      const { data, error } = response;
+      const httpStatus = (response as { status?: number } | null)?.status ?? null;
+
+      if (error) {
+        if (
+          isTransientCloudTransportError(error, httpStatus) ||
+          (typeof httpStatus === 'number' && httpStatus >= 500)
+        ) {
+          tripFailureBackoff(error, httpStatus);
+        } else if (isAuthPermissionError(error, httpStatus)) {
+          remoteProfilesCooldownUntil = Math.max(remoteProfilesCooldownUntil, Date.now() + 60_000);
+        }
         return this.getUserAccounts();
       }
 
+      remoteProfilesConsecutiveFailures = 0;
+      remoteProfilesCooldownUntil = 0;
+      lastRemoteProfilesSucceededAt = Date.now();
+
+      if (!data || data.length === 0) {
+        return this.getUserAccounts();
+      }
+
+      const rawStoredBefore =
+        typeof window !== 'undefined' ? localStorage.getItem(STORAGE_ACCOUNTS_KEY) : null;
       const existingLocal = this.getUserAccounts();
       const employees = this.getEmployees();
-      const demoEmailSet = new Set(DEMO_USERS.map((d) => d.profile.email.toLowerCase()));
       const localByEmail = new Map(existingLocal.map((a) => [a.email.toLowerCase(), a]));
       const tombstones = this.getDeletedAccountTombstones();
 
@@ -2218,94 +3630,103 @@ export const userManagementService = {
         status: ProfileStatus;
         created_at: string;
         updated_at: string;
-        institutions: { name: string } | Array<{ name: string }> | null;
-        employees: { employee_code: string } | Array<{ employee_code: string }> | null;
-        role_assignments: Array<{
+        institutions?: { name: string } | Array<{ name: string }> | null;
+        employees?: { employee_code: string } | Array<{ employee_code: string }> | null;
+        role_assignments?: Array<{
           role_id: string;
           roles: JoinedRoleRef | JoinedRoleRef[] | null;
         }>;
       }
 
-      // Record any remote inactive/deleted profile rows as tombstones so they are pruned locally
-      for (const row of (data as unknown as JoinedProfileRow[])) {
-        if (row.status === 'inactive' && row.email) {
-          const empJoin = Array.isArray(row.employees) ? row.employees[0] : row.employees;
-          this.recordDeletedAccountTombstone({
-            id: row.id,
-            profile_id: row.id,
-            email: row.email,
-            employee_id: row.employee_id || undefined,
-            employee_code: empJoin?.employee_code,
-          });
-        }
-      }
-
-      const validRows = (data as unknown as JoinedProfileRow[]).filter(
-        (row) =>
-          Boolean(row.email) &&
-          row.status !== 'inactive' &&
-          !this.isAccountDeletedTombstone(
-            { id: row.id, profile_id: row.id, email: row.email, employee_id: row.employee_id || undefined },
-            tombstones
-          )
-      );
-
-      const remoteEmployeeIds = new Set<string>();
-      const rolesByEmployeeId = new Map<string, Set<RoleCode>>();
-
-      // First pass: collect all role_assignments across sibling profile rows of the same employee
-      for (const row of validRows) {
-        const assignedRoleCodes = (row.role_assignments || [])
-          .map((ra) => (Array.isArray(ra.roles) ? ra.roles[0]?.code : ra.roles?.code))
-          .filter(isValidRoleCode);
-
-        const existing = localByEmail.get(row.email.toLowerCase());
+      // Note: Do NOT turn remote `status === 'inactive'` duplicate stubs into `employee_id`
+      // tombstones — doing so poisons active canonical profiles for the same employee on other devices!
+      // Instead, accept all non-dummy active/suspended rows returned by Supabase and prune any stale
+      // local tombstones that erroneously match currently active canonical remote profiles.
+      const scrubDummy = shouldScrubDummyUsers();
+      const validRows = (data as unknown as JoinedProfileRow[]).filter((row) => {
+        if (!row.email || row.status === 'inactive') return false;
         const empJoin = Array.isArray(row.employees) ? row.employees[0] : row.employees;
-        const isDemoEmail = demoEmailSet.has(row.email.toLowerCase());
-        const matchedEmp = !isDemoEmail
-          ? resolveEmployeeForIdentity(
-              {
-                employee_id: row.employee_id || existing?.employee_id || null,
-                employee_code: empJoin?.employee_code || existing?.employee_code || null,
-                email: row.email,
-                full_name: row.full_name,
-              },
-              employees
-            )
-          : null;
-
-        if (matchedEmp) {
-          remoteEmployeeIds.add(matchedEmp.id);
-          const empSet = rolesByEmployeeId.get(matchedEmp.id) || new Set<RoleCode>();
-          for (const rc of assignedRoleCodes) {
-            empSet.add(rc);
-          }
-          rolesByEmployeeId.set(matchedEmp.id, empSet);
+        if (
+          scrubDummy &&
+          isDummyEmployeeRecord({
+            id: row.employee_id || row.id,
+            employee_code: empJoin?.employee_code || '',
+            email: row.email,
+            full_name: row.full_name,
+          })
+        ) {
+          return false;
         }
-      }
+        return true;
+      });
 
-      // Also include any multi-role assignments already verified in local accounts for that employee
-      // when remote rows only returned default 'pegawai' (e.g. due to RLS hiding global roles on sibling alias)
-      for (const loc of existingLocal) {
-        if (demoEmailSet.has(loc.email.toLowerCase())) continue;
-        const locEmp = resolveEmployeeForIdentity(loc, employees);
-        if (!locEmp) continue;
-        const empSet = rolesByEmployeeId.get(locEmp.id);
-        if (!empSet) continue;
-        const hasRemoteNonDefault = Array.from(empSet).some((r) => r !== 'pegawai');
-        if (!hasRemoteNonDefault) {
-          const locRoles = (loc.role_codes && loc.role_codes.length > 0 ? loc.role_codes : [loc.role_code]).filter(
-            isValidRoleCode
+      if (tombstones.length > 0 && validRows.length > 0 && typeof window !== 'undefined') {
+        const activeIds = new Set<string>();
+        const activeEmails = new Set<string>();
+        const activeEmpIds = new Set<string>();
+        const activeEmpCodes = new Set<string>();
+        for (const r of validRows) {
+          activeIds.add(r.id.toLowerCase());
+          activeEmails.add(r.email.toLowerCase().trim());
+          if (r.employee_id) activeEmpIds.add(r.employee_id.toLowerCase());
+          const empJoin = Array.isArray(r.employees) ? r.employees[0] : r.employees;
+          if (empJoin?.employee_code) activeEmpCodes.add(empJoin.employee_code.toUpperCase());
+          const resolvedEmp = resolveEmployeeForIdentity(
+            {
+              employee_id: r.employee_id,
+              employee_code: empJoin?.employee_code,
+              email: r.email,
+              full_name: r.full_name,
+            },
+            employees
           );
-          if (locRoles.length > 1 || locRoles.some((r) => r !== 'pegawai')) {
-            for (const rc of locRoles) {
-              empSet.add(rc);
+          if (resolvedEmp) {
+            activeEmpIds.add(resolvedEmp.id.toLowerCase());
+            if (resolvedEmp.employee_code) activeEmpCodes.add(resolvedEmp.employee_code.toUpperCase());
+          }
+        }
+
+        const isPoisonedActiveMatch = (keyStr: string): boolean => {
+          const clean = keyStr.trim().toLowerCase();
+          if (!clean) return false;
+          return (
+            activeEmails.has(clean) ||
+            activeIds.has(clean) ||
+            activeEmpIds.has(clean) ||
+            activeEmpCodes.has(clean.toUpperCase())
+          );
+        };
+
+        const healedTombstones = tombstones.filter((t) => {
+          if (t.email && isPoisonedActiveMatch(t.email)) return false;
+          if (t.id && isPoisonedActiveMatch(t.id)) return false;
+          if (t.profile_id && isPoisonedActiveMatch(t.profile_id)) return false;
+          if (t.employee_id && isPoisonedActiveMatch(t.employee_id)) return false;
+          if (t.employee_code && isPoisonedActiveMatch(t.employee_code)) return false;
+          return true;
+        });
+
+        if (healedTombstones.length !== tombstones.length) {
+          try {
+            localStorage.setItem(STORAGE_DELETED_ACCOUNTS_KEY, JSON.stringify(healedTombstones));
+            const rawCloud = localStorage.getItem('tibyan_cloud_config_deleted_account_tombstones');
+            if (rawCloud) {
+              const parsedCloud = JSON.parse(rawCloud);
+              if (Array.isArray(parsedCloud)) {
+                const cleanedCloud = parsedCloud.filter((item) => !isPoisonedActiveMatch(String(item)));
+                localStorage.setItem(
+                  'tibyan_cloud_config_deleted_account_tombstones',
+                  JSON.stringify(cleanedCloud)
+                );
+              }
             }
+          } catch {
+            // ignore local storage write failures
           }
         }
       }
 
-      // Group validRows by employee identity (matchedEmp.id) or standalone demo email
+      // Group validRows by employee identity (matchedEmp.id) or standalone email — identical across DEV & PROD
       interface ProfileRowGroup {
         matchedEmp: Employee | null;
         rows: JoinedProfileRow[];
@@ -2313,20 +3734,17 @@ export const userManagementService = {
       const groupsByIdentity = new Map<string, ProfileRowGroup>();
 
       for (const row of validRows) {
-        const isDemoEmail = demoEmailSet.has(row.email.toLowerCase());
         const empJoin = Array.isArray(row.employees) ? row.employees[0] : row.employees;
         const existing = localByEmail.get(row.email.toLowerCase());
-        const matchedEmp = !isDemoEmail
-          ? resolveEmployeeForIdentity(
-              {
-                employee_id: row.employee_id || existing?.employee_id || null,
-                employee_code: empJoin?.employee_code || existing?.employee_code || null,
-                email: row.email,
-                full_name: row.full_name,
-              },
-              employees
-            )
-          : null;
+        const matchedEmp = resolveEmployeeForIdentity(
+          {
+            employee_id: row.employee_id || existing?.employee_id || null,
+            employee_code: empJoin?.employee_code || existing?.employee_code || null,
+            email: row.email,
+            full_name: row.full_name,
+          },
+          employees
+        );
 
         const groupKey = matchedEmp
           ? `emp:${matchedEmp.id}`
@@ -2355,7 +3773,12 @@ export const userManagementService = {
           if (aHasAuth && !bHasAuth) return -1;
           if (!aHasAuth && bHasAuth) return 1;
 
-          // 3. Prefer richer role_assignments
+          // 3. Prefer fresher updated_at timestamp before role count
+          const aUpdated = a.updated_at ? Date.parse(a.updated_at) || 0 : 0;
+          const bUpdated = b.updated_at ? Date.parse(b.updated_at) || 0 : 0;
+          if (aUpdated !== bUpdated) return bUpdated - aUpdated;
+
+          // 4. Prefer richer role_assignments
           const aRoles = a.role_assignments?.length || 0;
           const bRoles = b.role_assignments?.length || 0;
           if (aRoles !== bRoles) return bRoles - aRoles;
@@ -2366,26 +3789,70 @@ export const userManagementService = {
         const primaryRow = group.rows[0];
         const matchedEmp = group.matchedEmp;
 
-        // Collect all role assignments across ALL rows in the group
-        const allAssignedRoleCodes = new Set<RoleCode>();
-        for (const r of group.rows) {
-          const codes = (r.role_assignments || [])
-            .map((ra) => (Array.isArray(ra.roles) ? ra.roles[0]?.code : ra.roles?.code))
-            .filter(isValidRoleCode);
-          for (const c of codes) allAssignedRoleCodes.add(c);
-        }
-
         const existing =
           localByEmail.get(primaryRow.email.toLowerCase()) ||
           (matchedEmp ? existingLocal.find((l) => l.employee_id === matchedEmp.id) : null);
         const empJoin = Array.isArray(primaryRow.employees) ? primaryRow.employees[0] : primaryRow.employees;
         const instJoin = Array.isArray(primaryRow.institutions) ? primaryRow.institutions[0] : primaryRow.institutions;
 
+        const primaryRowCodes = (primaryRow.role_assignments || [])
+          .map((ra) => (Array.isArray(ra.roles) ? ra.roles[0]?.code : ra.roles?.code))
+          .filter(isValidRoleCode);
+
+        const explicitOverride = getExplicitRoleOverride(
+          {
+            employeeId: primaryRow.employee_id || matchedEmp?.id || existing?.employee_id,
+            employeeCode:
+              empJoin?.employee_code || matchedEmp?.employee_code || existing?.employee_code,
+            email: primaryRow.email,
+            emailAliases: group.rows.slice(1).map((r) => r.email),
+            fullName: primaryRow.full_name,
+          },
+          employees
+        );
+        const useExplicitOverride = Boolean(
+          explicitOverride &&
+            (primaryRowCodes.length === 0 ||
+              haveSameSortedRoleCodes(explicitOverride.roleCodes, primaryRowCodes))
+        );
+
+        // Collect role assignments carefully so stale roles on legacy @tibyan.sch.id duplicate rows
+        // never snap back onto an @attibyan.sch.id profile whose roles were edited by Super Admin.
+        const allAssignedRoleCodes = new Set<RoleCode>();
+        if (useExplicitOverride && explicitOverride) {
+          for (const c of explicitOverride.roleCodes) allAssignedRoleCodes.add(c);
+        } else {
+          const primaryIsAttibyan = primaryRow.email.toLowerCase().endsWith('@attibyan.sch.id');
+          const primaryHasNonDefault = primaryRowCodes.some((c) => c !== 'pegawai');
+
+          for (const r of group.rows) {
+            const rowIsAttibyan = r.email.toLowerCase().endsWith('@attibyan.sch.id');
+            if (
+              r.id !== primaryRow.id &&
+              primaryIsAttibyan &&
+              primaryHasNonDefault &&
+              !rowIsAttibyan
+            ) {
+              continue;
+            }
+            const codes = (r.role_assignments || [])
+              .map((ra) => (Array.isArray(ra.roles) ? ra.roles[0]?.code : ra.roles?.code))
+              .filter(isValidRoleCode);
+            for (const c of codes) allAssignedRoleCodes.add(c);
+          }
+        }
+
         const mergedRoleSet = new Set<RoleCode>(allAssignedRoleCodes);
-        if (matchedEmp) {
-          const empSiblingRoles = rolesByEmployeeId.get(matchedEmp.id);
-          if (empSiblingRoles) {
-            for (const rc of empSiblingRoles) {
+        if (allAssignedRoleCodes.size === 0 && !useExplicitOverride && existing) {
+          // Only fall back to verified local multi-roles when Supabase returned 0 role rows
+          // (e.g. restrictive RLS hiding role_assignments).
+          const existingLocalRoles = (
+            existing.role_codes && existing.role_codes.length > 0
+              ? existing.role_codes
+              : [existing.role_code]
+          ).filter(isValidRoleCode);
+          if (existingLocalRoles.length > 1 || existingLocalRoles.some((r) => r !== 'pegawai')) {
+            for (const rc of existingLocalRoles) {
               mergedRoleSet.add(rc);
             }
           }
@@ -2440,8 +3907,14 @@ export const userManagementService = {
           )
         );
 
+        const truncatedPrefixId = `usr-${primaryRow.id.slice(0, 8)}`;
+        const resolvedAccountId =
+          existing?.id && existing.id !== truncatedPrefixId
+            ? existing.id
+            : `usr-${primaryRow.id}`;
+
         return {
-          id: existing?.id || `usr-${primaryRow.id.slice(0, 8)}`,
+          id: resolvedAccountId,
           profile_id: primaryRow.id,
           auth_user_id: primaryRow.auth_user_id || undefined,
           employee_id: primaryRow.employee_id || existing?.employee_id || matchedEmp?.id || null,
@@ -2453,7 +3926,10 @@ export const userManagementService = {
           phone: primaryRow.phone,
           avatar_url: primaryRow.avatar_url,
           institution_id: primaryRow.institution_id,
-          branch_name: instJoin?.name || existing?.branch_name || 'Ponpes At Tibyan',
+          branch_name:
+            formatInstitutionDisplayName(instJoin?.name) ||
+            formatInstitutionDisplayName(existing?.branch_name) ||
+            'Ponpes At Tibyan',
           role_code: primaryRole,
           role_codes: roleCodes,
           role_name: roleName,
@@ -2470,55 +3946,86 @@ export const userManagementService = {
       if (remoteAccounts.length > 0) {
         const remoteEmails = new Set<string>();
         const remoteEmpIds = new Set<string>();
+        const remoteEmpSeqKeys = new Set<string>();
         for (const rem of remoteAccounts) {
           remoteEmails.add(rem.email.toLowerCase());
           if (rem.email_aliases) {
             for (const al of rem.email_aliases) remoteEmails.add(al.toLowerCase());
           }
-          if (rem.employee_id) remoteEmpIds.add(rem.employee_id);
+          if (rem.employee_id) {
+            remoteEmpIds.add(rem.employee_id);
+            const seq = extractEmployeeSequenceKey(rem.employee_id);
+            if (seq) remoteEmpSeqKeys.add(seq);
+          }
         }
 
         const freshTombstones = this.getDeletedAccountTombstones();
 
+        // Supabase Cloud (public.profiles) adalah sumber kebenaran otoritatif lintas perangkat.
+        // Hanya pertahankan akun lokal yang memang dibuat offline (pending_cloud_sync === true)
+        // dan belum tersimpan di server, agar akun DEV statis maupun akun yang sudah dihapus
+        // di perangkat lain tidak membengkakkan jumlah akun di Desktop dibanding Android APK.
         const localOnly = existingLocal.filter((l) => {
           const emailLower = l.email.toLowerCase();
           if (remoteEmails.has(emailLower)) return false;
           if (this.isAccountDeletedTombstone(l, freshTombstones)) return false;
-          if (!demoEmailSet.has(emailLower)) {
-            if (l.employee_id && remoteEmpIds.has(l.employee_id)) return false;
-            const locEmp = resolveEmployeeForIdentity(l, employees);
-            if (locEmp && remoteEmpIds.has(locEmp.id)) return false;
+          if (l.employee_id) {
+            if (remoteEmpIds.has(l.employee_id)) return false;
+            const seq = extractEmployeeSequenceKey(l.employee_id);
+            if (seq && remoteEmpSeqKeys.has(seq)) return false;
           }
-          return true;
+          const locEmp = resolveEmployeeForIdentity(l, employees);
+          if (locEmp) {
+            if (remoteEmpIds.has(locEmp.id)) return false;
+            const locSeq = extractEmployeeSequenceKey(locEmp.id);
+            if (locSeq && remoteEmpSeqKeys.has(locSeq)) return false;
+          }
+          if (l.synced_with_supabase === true) return false;
+          return l.pending_cloud_sync === true;
         });
 
-        const combined = deduplicateAccounts([...remoteAccounts, ...localOnly], employees);
-        const combinedEmployeeIds = new Set(combined.map((a) => a.employee_id).filter(Boolean));
-        const missingFromCombined = existingLocal.filter(
-          (loc) =>
-            loc.employee_id &&
-            !combinedEmployeeIds.has(loc.employee_id) &&
-            !this.isAccountDeletedTombstone(loc, freshTombstones)
-        );
         const finalMerged = deduplicateAccounts(
-          missingFromCombined.length > 0 ? [...combined, ...missingFromCombined] : combined,
+          [...remoteAccounts, ...localOnly],
           employees
-        ).filter((acc) => !this.isAccountDeletedTombstone(acc, freshTombstones));
+        ).filter(
+          (acc) =>
+            !this.isAccountDeletedTombstone(acc, freshTombstones) &&
+            !(scrubDummy && isDummyUserAccount(acc))
+        );
 
-        this.saveUserAccounts(finalMerged);
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(
-            new CustomEvent('tibyan:user-accounts-updated', {
-              detail: { accounts: finalMerged },
-            })
-          );
+        const serializedToPersist = JSON.stringify(
+          import.meta.env.DEV
+            ? finalMerged
+            : finalMerged.map((acc) => ({
+                ...acc,
+                initial_password: '',
+              }))
+        );
+        if (rawStoredBefore !== serializedToPersist) {
+          this.saveUserAccounts(finalMerged);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('tibyan:user-accounts-updated', {
+                detail: { accounts: finalMerged },
+              })
+            );
+          }
         }
         return finalMerged;
       }
     } catch (err) {
-      console.warn('Failed to load remote Supabase profiles (using local cache):', err);
+      tripFailureBackoff(err);
     }
     return this.getUserAccounts();
+    };
+
+    const currentPromise = runFetch().finally(() => {
+      if (inFlightRemoteProfilesPromise === currentPromise) {
+        inFlightRemoteProfilesPromise = null;
+      }
+    });
+    inFlightRemoteProfilesPromise = currentPromise;
+    return currentPromise;
   },
 
   /**
@@ -2604,43 +4111,105 @@ export const userManagementService = {
       last_sign_in_at: null,
     };
 
-    // Live sync to Supabase Auth & public.profiles
-    const syncRes = await this.syncAccountToSupabase(newAccount, initialPwd);
-    if (syncRes.success) {
-      if (syncRes.authUserId) newAccount.auth_user_id = syncRes.authUserId;
-      if (syncRes.profileId) newAccount.profile_id = syncRes.profileId;
-      newAccount.synced_with_supabase = true;
-    }
-
-    // Clear tombstone if previously deleted
+    // Clear tombstone first (both local and cloud) before provisioning remotely
     this.removeDeletedAccountTombstone({
       email: newAccount.email,
       employee_id: newAccount.employee_id || undefined,
       id: newAccount.id,
     });
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (isSupabaseConfigured() && isOnline) {
+      await cloudSyncService
+        .removeDeletedAccountTombstones([
+          newAccount.email,
+          newAccount.id,
+          newAccount.profile_id,
+          ...(newAccount.employee_id ? [newAccount.employee_id] : []),
+        ])
+        .catch(() => {});
+    }
+
+    // Live sync to Supabase Auth & public.profiles
+    const syncRes = await this.syncAccountToSupabase(newAccount, initialPwd);
+    if (syncRes.success && !syncRes.skipped) {
+      if (syncRes.authUserId) newAccount.auth_user_id = syncRes.authUserId;
+      if (syncRes.profileId) newAccount.profile_id = syncRes.profileId;
+      newAccount.synced_with_supabase = true;
+      newAccount.pending_cloud_sync = false;
+    } else if (syncRes.success && syncRes.skipped && syncRes.profileId) {
+      const canonicalList = await this.fetchRemoteSupabaseProfiles({ force: true }).catch(
+        () => [] as UserAccount[]
+      );
+      const matched = canonicalList.find((a) => a.profile_id === syncRes.profileId);
+      if (matched) return matched;
+      newAccount.profile_id = syncRes.profileId;
+      newAccount.synced_with_supabase = true;
+      newAccount.pending_cloud_sync = false;
+    } else {
+      newAccount.synced_with_supabase = false;
+      if (isSupabaseConfigured() && isOnline && !syncRes.skipped) {
+        let hasLiveSession = false;
+        try {
+          if (typeof supabase.auth?.getSession === 'function') {
+            const { data: sessionData } = await supabase.auth.getSession();
+            hasLiveSession = Boolean(sessionData?.session?.user?.id);
+          }
+        } catch {
+          hasLiveSession = false;
+        }
+        if (hasLiveSession || syncRes.hadRemoteError) {
+          throw new Error(
+            syncRes.error ||
+              'Gagal menyimpan akun baru ke server Supabase pusat. Periksa koneksi atau hak akses lalu coba lagi.'
+          );
+        }
+      }
+      newAccount.pending_cloud_sync = true;
+    }
 
     const updatedList = [newAccount, ...accounts];
     this.saveUserAccounts(updatedList);
+
+    if (newAccount.synced_with_supabase && isSupabaseConfigured() && isOnline) {
+      await this.fetchRemoteSupabaseProfiles({ force: true }).catch(() => null);
+    }
 
     return newAccount;
   },
 
   /**
-   * Executes bulk creation of user accounts and syncs with Supabase
+   * Executes bulk creation of user accounts and syncs with Supabase non-destructively.
+   * Re-checks canonical employee/email identity so existing synced / Super Admin accounts
+   * can NEVER be recreated or overwritten as placeholder 'pegawai' accounts.
    */
   async bulkCreateUserAccounts(
     candidates: BulkUserCandidate[],
     _actorName = 'Admin'
-  ): Promise<{ createdCount: number; newAccounts: UserAccount[] }> {
+  ): Promise<{
+    createdCount: number;
+    newAccounts: UserAccount[];
+    syncedCount?: number;
+    failedSyncCount?: number;
+    syncErrors?: string[];
+  }> {
     const existingAccounts = this.getUserAccounts();
-    const existingEmails = new Set(existingAccounts.map((a) => a.email.toLowerCase()));
     const storedEmployees = getStoredEmployees();
+    const matcher = buildExistingAccountMatcher(existingAccounts, storedEmployees);
+    const existingEmails = new Set(existingAccounts.map((a) => a.email.toLowerCase()));
     let hasEmployeeUpdates = false;
 
     const newlyCreated: UserAccount[] = [];
 
     for (const c of candidates) {
       if (!c.selected || c.has_existing_account) continue;
+
+      const empMatch = c.employee_id
+        ? storedEmployees.find((e) => e.id === c.employee_id)
+        : undefined;
+      if (empMatch && matcher.hasAccountForEmployee(empMatch)) continue;
+      if (c.employee_code && matcher.existingCodesUpper.has(c.employee_code.trim().toUpperCase())) {
+        continue;
+      }
 
       let email = c.suggested_email.trim().toLowerCase();
       // Guard duplicate
@@ -2706,28 +4275,171 @@ export const userManagementService = {
       saveStoredEmployees(storedEmployees);
     }
 
-    // Sync newly created accounts to Supabase Auth & public.profiles
-    for (const acc of newlyCreated) {
-      this.removeDeletedAccountTombstone({
-        email: acc.email,
-        employee_id: acc.employee_id || undefined,
-        id: acc.id,
-      });
+    // Clear tombstones first (local + single batched cloud update) before server provisioning
+    if (newlyCreated.length > 0) {
+      const tombstoneIdentifiers: string[] = [];
+      for (const acc of newlyCreated) {
+        this.removeDeletedAccountTombstone(
+          {
+            email: acc.email,
+            employee_id: acc.employee_id || undefined,
+            id: acc.id,
+          },
+          { skipCloudSync: true }
+        );
+        tombstoneIdentifiers.push(acc.email, acc.id, acc.profile_id);
+        if (acc.employee_id) tombstoneIdentifiers.push(acc.employee_id);
+      }
 
-      const syncRes = await this.syncAccountToSupabase(acc, acc.initial_password);
-      if (syncRes.success) {
-        if (syncRes.authUserId) acc.auth_user_id = syncRes.authUserId;
-        if (syncRes.profileId) acc.profile_id = syncRes.profileId;
-        acc.synced_with_supabase = true;
+      const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (isSupabaseConfigured() && isOnline && tombstoneIdentifiers.length > 0) {
+        await cloudSyncService
+          .removeDeletedAccountTombstones(Array.from(new Set(tombstoneIdentifiers)))
+          .catch(() => {});
+      }
+    }
+
+    let syncedCount = 0;
+    let failedSyncCount = 0;
+    const syncErrors: string[] = [];
+    let bulkSyncedViaRpc = false;
+    let hadExplicitRemoteErr = false;
+    const rpcSyncedEmails = new Set<string>();
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+
+    if (newlyCreated.length > 0 && isSupabaseConfigured() && isOnline) {
+      // 1. Prioritaskan SECURITY DEFINER RPC batch agar public.profiles & role_assignments tersimpan
+      //    atomik di server walaupun auth.signUp terkena rate limit Supabase.
+      if (typeof supabase.rpc === 'function') {
+        const CHUNK_SIZE = 40;
+        for (let i = 0; i < newlyCreated.length; i += CHUNK_SIZE) {
+          const chunk = newlyCreated.slice(i, i + CHUNK_SIZE);
+          try {
+            const { data: rpcRes, error: rpcErr } = await supabase.rpc('sync_bulk_user_accounts', {
+              p_accounts: chunk.map((acc) => ({
+                email: acc.email.toLowerCase().trim(),
+                full_name: acc.full_name,
+                phone: acc.phone || null,
+                role_code: acc.role_code || 'pegawai',
+                institution_id: acc.institution_id || null,
+                employee_id: acc.employee_id || null,
+              })),
+            });
+            if (rpcErr) {
+              hadExplicitRemoteErr = true;
+              syncErrors.push(rpcErr.message);
+            } else {
+              const chunkCommitted = collectBulkRpcCommittedEmails(rpcRes, chunk);
+              if (chunkCommitted.size > 0) {
+                bulkSyncedViaRpc = true;
+                chunkCommitted.forEach((em) => rpcSyncedEmails.add(em));
+              }
+            }
+          } catch (chunkErr) {
+            hadExplicitRemoteErr = true;
+            syncErrors.push(chunkErr instanceof Error ? chunkErr.message : String(chunkErr));
+          }
+        }
+      }
+
+      // 2. Lengkapi provisioning Auth & multi-role (berhenti membuat auth user baru jika kena rate limit)
+      let authRateLimited = false;
+      for (const acc of newlyCreated) {
+        const emailLower = acc.email.toLowerCase().trim();
+        const isRpcCommitted = rpcSyncedEmails.has(emailLower);
+        const hasMultiRole = (acc.role_codes?.length || 1) > 1;
+        const shouldInvokePerAccountSync =
+          !isRpcCommitted || hasMultiRole || (newlyCreated.length <= 15 && !authRateLimited);
+
+        if (!shouldInvokePerAccountSync) {
+          acc.synced_with_supabase = true;
+          acc.pending_cloud_sync = false;
+          syncedCount++;
+          continue;
+        }
+
+        const syncRes = await this.syncAccountToSupabase(acc, acc.initial_password, {
+          preserveExistingRoles: true,
+          preserveExistingProfile: true,
+        });
+        if (syncRes.error && /rate\s*limit|429|too many requests|over_email/i.test(syncRes.error)) {
+          authRateLimited = true;
+        }
+        if (syncRes.hadRemoteError) hadExplicitRemoteErr = true;
+
+        if (syncRes.success && !syncRes.skipped) {
+          if (syncRes.authUserId) acc.auth_user_id = syncRes.authUserId;
+          if (syncRes.profileId) acc.profile_id = syncRes.profileId;
+          acc.synced_with_supabase = true;
+          acc.pending_cloud_sync = false;
+          syncedCount++;
+        } else if (isRpcCommitted) {
+          // Profil sudah tersimpan atomik via sync_bulk_user_accounts di server pusat
+          acc.synced_with_supabase = true;
+          acc.pending_cloud_sync = false;
+          syncedCount++;
+        } else if (syncRes.success && syncRes.skipped) {
+          if (syncRes.profileId) acc.profile_id = syncRes.profileId;
+          acc.synced_with_supabase = true;
+          acc.pending_cloud_sync = false;
+          syncedCount++;
+        } else {
+          acc.synced_with_supabase = false;
+          acc.pending_cloud_sync = true;
+          failedSyncCount++;
+          if (syncRes.error) syncErrors.push(`${acc.email}: ${syncRes.error}`);
+        }
+      }
+
+      if (syncedCount === 0 && failedSyncCount > 0) {
+        let hasLiveSession = false;
+        try {
+          if (typeof supabase.auth?.getSession === 'function') {
+            const { data: sessionData } = await supabase.auth.getSession();
+            hasLiveSession = Boolean(sessionData?.session?.user?.id);
+          }
+        } catch {
+          hasLiveSession = false;
+        }
+        if (hasLiveSession || hadExplicitRemoteErr) {
+          throw new Error(
+            syncErrors[0] ||
+              'Gagal menyimpan akun massal ke server Supabase pusat. Periksa koneksi/hak akses lalu coba lagi.'
+          );
+        }
+      }
+    } else if (newlyCreated.length > 0) {
+      for (const acc of newlyCreated) {
+        acc.synced_with_supabase = false;
+        acc.pending_cloud_sync = isSupabaseConfigured();
       }
     }
 
     const combined = [...newlyCreated, ...existingAccounts];
     this.saveUserAccounts(combined);
 
+    if ((bulkSyncedViaRpc || syncedCount > 0) && isSupabaseConfigured() && isOnline) {
+      const freshRemote = await this.fetchRemoteSupabaseProfiles({ force: true }).catch(() => null);
+      if (freshRemote && freshRemote.length > 0) {
+        const byEmail = new Map(freshRemote.map((r) => [r.email.toLowerCase(), r]));
+        for (const acc of newlyCreated) {
+          const remoteMatch = byEmail.get(acc.email.toLowerCase());
+          if (remoteMatch) {
+            acc.profile_id = remoteMatch.profile_id;
+            if (remoteMatch.auth_user_id) acc.auth_user_id = remoteMatch.auth_user_id;
+            acc.synced_with_supabase = true;
+            acc.pending_cloud_sync = false;
+          }
+        }
+      }
+    }
+
     return {
       createdCount: newlyCreated.length,
       newAccounts: newlyCreated,
+      syncedCount,
+      failedSyncCount,
+      syncErrors,
     };
   },
 
@@ -2855,9 +4567,9 @@ export const userManagementService = {
 
     // Also keep any alias accounts belonging to the exact same employee synchronized
     const demoEmailSet = new Set(DEMO_USERS.map((d) => d.profile.email.toLowerCase()));
+    const employees = this.getEmployees();
+    const targetEmp = resolveEmployeeForIdentity(targetAccount, employees);
     if (!demoEmailSet.has(targetAccount.email.toLowerCase())) {
-      const employees = this.getEmployees();
-      const targetEmp = resolveEmployeeForIdentity(targetAccount, employees);
       if (targetEmp) {
         for (let i = 0; i < accounts.length; i++) {
           if (i === idx) continue;
@@ -2876,18 +4588,34 @@ export const userManagementService = {
       }
     }
 
+    recordExplicitRoleOverride(
+      {
+        employeeId: targetEmp?.id || updated.employee_id,
+        employeeCode: targetEmp?.employee_code || updated.employee_code,
+        email: updated.email,
+        emailAliases: updated.email_aliases,
+        fullName: targetEmp?.full_name || updated.full_name,
+      },
+      newRoleCodes,
+      employees
+    );
+
     this.saveUserAccounts(accounts);
 
     // Sync to Supabase role_assignments and persist resolved IDs
-    this.syncAccountToSupabase(updated)
+    this.syncAccountToSupabase(updated, undefined, {
+      preserveExistingRoles: false,
+      preserveExistingProfile: true,
+    })
       .then((syncResult) => {
-        if (syncResult?.success) {
+        if (syncResult?.success && !syncResult.skipped) {
           const curAccs = this.getUserAccounts();
           const cIdx = curAccs.findIndex((a) => a.id === updated.id);
           if (cIdx !== -1) {
             if (syncResult.authUserId) curAccs[cIdx].auth_user_id = syncResult.authUserId;
             if (syncResult.profileId) curAccs[cIdx].profile_id = syncResult.profileId;
             curAccs[cIdx].synced_with_supabase = true;
+            curAccs[cIdx].pending_cloud_sync = false;
             this.saveUserAccounts(curAccs);
           }
         }
@@ -3090,9 +4818,11 @@ export const userManagementService = {
       ) || null;
     if (direct) return direct;
 
-    const demoEmailSet = new Set(DEMO_USERS.map((d) => d.profile.email.toLowerCase()));
-    if (demoEmailSet.has((account.email || '').toLowerCase())) {
-      return null;
+    if (!account.synced_with_supabase) {
+      const demoEmailSet = new Set(DEMO_USERS.map((d) => d.profile.email.toLowerCase()));
+      if (demoEmailSet.has((account.email || '').toLowerCase())) {
+        return null;
+      }
     }
     return resolveEmployeeForIdentity(account, employees);
   },
@@ -3108,6 +4838,7 @@ export const userManagementService = {
     account: UserAccount;
     employee: Employee | null;
   } | null {
+    if (!import.meta.env.DEV) return null;
     const rawQuery = (emailOrCode || '').trim();
     if (!rawQuery) return null;
 
@@ -3258,11 +4989,9 @@ export const userManagementService = {
           const config = this.getEmailDomainConfig();
           const candidatePasswords = [
             bootstrapPassword,
-            'Attibyan2026',
+            DEFAULT_BOOTSTRAP_PASSWORD,
             config.bootstrapPassword,
             config.fixedPassword,
-            'Tibyan2026!',
-            'password123',
           ].filter(Boolean);
 
           const isValidPassword = candidatePasswords.some((p) => p === password);
@@ -3326,25 +5055,19 @@ export const userManagementService = {
       throw new Error('Akun Anda sedang dinonaktifkan. Hubungi Admin HR.');
     }
 
-    // Check password
+    // Check password (dev/local simulation only — blocked in production builds)
     const bootstrapPassword = this.getBootstrapPassword();
     const config = this.getEmailDomainConfig();
     const empCode = employee?.employee_code || account.employee_code || '';
-    const empDeviceId = employee?.device_user_id || '';
-    const empNik = employee?.nik || '';
 
     const validPasswords = [
       account.initial_password,
       bootstrapPassword,
-      'Attibyan2026',
+      DEFAULT_BOOTSTRAP_PASSWORD,
       config.bootstrapPassword,
       config.fixedPassword,
-      'Tibyan2026!',
-      'password123',
       empCode,
       empCode.toLowerCase(),
-      empDeviceId,
-      empNik,
     ].filter(Boolean);
 
     const isMatch = validPasswords.some((p) => p === password);

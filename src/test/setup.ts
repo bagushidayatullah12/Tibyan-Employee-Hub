@@ -1,4 +1,10 @@
-import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/vitest';
+import { beforeEach } from 'vitest';
+import { resetDevProxyCircuitBreaker } from '../utils/devLocalNetworkGuard';
+
+beforeEach(() => {
+  resetDevProxyCircuitBreaker();
+});
 
 // MemoryStorage implementation to ensure robust localStorage & sessionStorage in Node 22+ environments
 class MemoryStorage implements Storage {

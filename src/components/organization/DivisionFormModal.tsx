@@ -14,6 +14,8 @@ import type { Employee } from '../../types/employee';
 import { organizationService } from '../../modules/organization/organizationService';
 import { getStoredEmployees } from '../../modules/employees/initialEmployees';
 import { ModalPortal } from '@/components/common';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
+import { useOverlayBackHandler } from '../../hooks/useOverlayBackHandler';
 
 export interface DivisionFormModalProps {
   isOpen: boolean;
@@ -55,6 +57,23 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+
+  useDialogAccessibility({
+    isOpen,
+    onClose,
+    containerRef: dialogCardRef,
+  });
+
+  useOverlayBackHandler({
+    isOpen: isOpen && isDropdownOpen,
+    id: 'division-leader-autofill',
+    priority: 95,
+    onClose: () => {
+      setIsDropdownOpen(false);
+      setHighlightedIndex(-1);
+    },
+  });
 
   // Employees master list
   const masterEmployees = useMemo(() => {
@@ -140,36 +159,43 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!isDropdownOpen) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || (e.key === 'Enter' && !matchedEmployee)) {
         e.preventDefault();
         setIsDropdownOpen(true);
-        setHighlightedIndex(0);
+        setHighlightedIndex(filteredEmployees.length > 0 ? 0 : -1);
       }
       return;
     }
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      if (filteredEmployees.length === 0) return;
       setHighlightedIndex((prev) =>
         prev < filteredEmployees.length - 1 ? prev + 1 : 0
       );
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      if (filteredEmployees.length === 0) return;
       setHighlightedIndex((prev) =>
         prev > 0 ? prev - 1 : filteredEmployees.length - 1
       );
     } else if (e.key === 'Enter') {
-      if (highlightedIndex >= 0 && highlightedIndex < filteredEmployees.length) {
+      if (filteredEmployees.length > 0) {
+        const targetIdx = highlightedIndex >= 0 && highlightedIndex < filteredEmployees.length ? highlightedIndex : 0;
         e.preventDefault();
-        const selected = filteredEmployees[highlightedIndex];
+        e.stopPropagation();
+        const selected = filteredEmployees[targetIdx];
         setHeadName(selected.full_name);
         setIsDropdownOpen(false);
         setHighlightedIndex(-1);
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       setIsDropdownOpen(false);
       setHighlightedIndex(-1);
+    } else if (e.key === 'Tab') {
+      setIsDropdownOpen(false);
     }
   };
 
@@ -240,24 +266,24 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
         onClick={onClose}
       >
         <div
-          className="w-full max-w-lg bg-[var(--nx-surface)] text-[var(--nx-text)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92vh] flex flex-col animate-scaleIn"
+          ref={dialogCardRef}
+          tabIndex={-1}
+          className="w-full max-w-lg bg-[var(--nx-surface)] text-[var(--nx-ink)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col animate-scaleIn focus:outline-none"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="md:hidden w-9 h-1 rounded-full bg-[var(--nx-hairline-strong)] mx-auto mt-2.5 shrink-0" />
           {/* Header */}
           <div className="px-5 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between shrink-0 bg-[var(--nx-surface)]">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-[12px] bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-                <Building2 className="w-5 h-5" />
-              </div>
+              <Building2 className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
               <div>
                 <h2
                   id="division-modal-title"
-                  className="text-sm sm:text-base font-semibold text-[var(--nx-text)]"
+                  className="text-sm sm:text-base font-semibold text-[var(--nx-ink)]"
                 >
                   {isEdit ? 'Edit Divisi Utama' : 'Tambah Divisi Utama Baru'}
                 </h2>
-                <p className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+                <p className="text-[11px] text-[var(--nx-ink)] mt-0.5">
                   {isEdit
                     ? 'Perbarui nama divisi, deskripsi tugas, atau kepala divisi penanggung jawab'
                     : 'Bentuk direktorat atau divisi struktural baru di hierarki yayasan'}
@@ -268,7 +294,7 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Tutup"
-              className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -278,7 +304,7 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
             <div className="p-5 space-y-4 overflow-y-auto flex-1">
               {errorMsg && (
-                <div className="p-3 rounded-[12px] bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline)] text-[var(--nx-danger)] text-xs font-medium animate-fadeIn">
+                <div className="p-3 rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs font-medium animate-fadeIn">
                   {errorMsg}
                 </div>
               )}
@@ -287,9 +313,9 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="division-name-input"
-                  className="text-xs font-semibold text-[var(--nx-text)]"
+                  className="text-xs font-semibold text-[var(--nx-ink)]"
                 >
-                  Nama Divisi <span className="text-[var(--nx-danger)]">*</span>
+                  Nama Divisi <span className="text-[var(--nx-ink)]">*</span>
                 </label>
                 <input
                   id="division-name-input"
@@ -297,7 +323,7 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Contoh: 6. Divisi Pengembangan Wakaf & Aset"
-                  className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] font-medium focus:outline-none focus:border-[var(--nx-brand)] transition-colors"
+                  className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 font-medium focus:outline-none focus:border-[var(--nx-ink)] transition-colors"
                   required
                 />
               </div>
@@ -307,15 +333,15 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
                 <div className="flex items-center justify-between">
                   <label
                     htmlFor="division-head-input"
-                    className="text-xs font-semibold text-[var(--nx-text)] flex items-center gap-1.5"
+                    className="text-xs font-semibold text-[var(--nx-ink)] flex items-center gap-1.5"
                   >
-                    <User className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                    <User className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                     <span>
-                      Kepala Divisi <span className="text-[var(--nx-danger)]">*</span>
+                      Kepala Divisi <span className="text-[var(--nx-ink)]">*</span>
                     </span>
                   </label>
-                  <div className="flex items-center gap-1 text-[11px] text-[var(--nx-text-2)]">
-                    <Users className="w-3 h-3 text-[var(--nx-brand)]" />
+                  <div className="flex items-center gap-1 text-[11px] text-[var(--nx-ink)]">
+                    <Users className="w-3 h-3 text-[var(--nx-ink)]" />
                     <span>Autofill Pegawai</span>
                   </div>
                 </div>
@@ -343,12 +369,12 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
                       }}
                       onKeyDown={handleKeyDown}
                       placeholder="Ketik nama atau NIP pegawai..."
-                      className="w-full ps-3 pe-16 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] font-medium focus:outline-none focus:border-[var(--nx-brand)] transition-colors"
+                      className="w-full ps-3 pe-16 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 font-medium focus:outline-none focus:border-[var(--nx-ink)] transition-colors"
                       required
                       autoComplete="off"
                     />
 
-                    <div className="absolute end-2 flex items-center gap-1 text-[var(--nx-text-3)]">
+                    <div className="absolute end-2 flex items-center gap-1 text-[var(--nx-ink)]">
                       {headName && (
                         <button
                           type="button"
@@ -360,7 +386,7 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
                             inputRef.current?.focus();
                           }}
                           aria-label="Hapus nama"
-                          className="p-1 hover:text-[var(--nx-text)] rounded-md transition-colors cursor-pointer"
+                          className="p-1 text-[var(--nx-ink)] rounded-md transition-colors cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -374,11 +400,11 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
                           inputRef.current?.focus();
                         }}
                         aria-label="Tampilkan daftar pegawai"
-                        className="p-1 hover:text-[var(--nx-brand)] rounded-md transition-colors cursor-pointer"
+                        className="p-1 text-[var(--nx-ink)] rounded-md transition-colors cursor-pointer"
                       >
                         <ChevronDown
-                          className={`w-4 h-4 transition-transform duration-200 ${
-                            isDropdownOpen ? 'rotate-180 text-[var(--nx-brand)]' : ''
+                          className={`w-4 h-4 transition-transform duration-200 text-[var(--nx-ink)] ${
+                            isDropdownOpen ? 'rotate-180' : ''
                           }`}
                         />
                       </button>
@@ -390,26 +416,27 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
                     <div
                       ref={dropdownRef}
                       id="leader-autofill-dropdown"
+                      data-nx-dropdown-open="true"
                       data-testid="leader-autofill-dropdown"
                       className="absolute z-50 inset-x-0 mt-1 bg-[var(--nx-surface)] rounded-[16px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-menu)] overflow-hidden animate-fadeIn"
                     >
-                      <div className="px-3 py-2 bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] flex items-center justify-between text-[11px] text-[var(--nx-text-2)]">
-                        <span className="font-semibold flex items-center gap-1.5 text-[var(--nx-text)]">
-                          <Users className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                      <div className="px-3 py-2 bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] flex items-center justify-between text-[11px] text-[var(--nx-ink)]">
+                        <span className="font-semibold flex items-center gap-1.5 text-[var(--nx-ink)]">
+                          <Users className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                           <span>Master Pegawai ({filteredEmployees.length})</span>
                         </span>
-                        <span className="text-[10px] text-[var(--nx-text-3)]">
+                        <span className="text-[10px] text-[var(--nx-ink)]">
                           Klik / Tekan Enter untuk memilih
                         </span>
                       </div>
 
                       <div className="max-h-56 overflow-y-auto divide-y divide-[var(--nx-hairline)]">
                         {filteredEmployees.length === 0 ? (
-                          <div className="p-4 text-center text-xs text-[var(--nx-text-2)]">
+                          <div className="p-4 text-center text-xs text-[var(--nx-ink)]">
                             <p className="font-medium">
                               Tidak ditemukan pegawai dengan kata kunci &quot;{headName}&quot;
                             </p>
-                            <p className="text-[11px] text-[var(--nx-text-3)] mt-1">
+                            <p className="text-[11px] text-[var(--nx-ink)] mt-1">
                               Anda tetap dapat menggunakan nama ini sebagai penanggung jawab kustom.
                             </p>
                           </div>
@@ -433,21 +460,21 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
                                 onMouseEnter={() => setHighlightedIndex(index)}
                                 className={`w-full text-start px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
                                   isHighlighted
-                                    ? 'bg-[var(--nx-brand-soft)] text-[var(--nx-brand)]'
+                                    ? 'bg-[var(--nx-field)] text-[var(--nx-ink)]'
                                     : isSelected
-                                    ? 'bg-[var(--nx-field)] text-[var(--nx-text)]'
-                                    : 'hover:bg-[var(--nx-field)] text-[var(--nx-text)]'
+                                    ? 'bg-[var(--nx-field)] text-[var(--nx-ink)] font-semibold'
+                                    : 'hover:bg-[var(--nx-field)] text-[var(--nx-ink)]'
                                 }`}
                               >
                                 <div className="flex items-center gap-2.5 min-w-0">
-                                  <div className="w-7 h-7 rounded-full bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center font-semibold text-xs shrink-0">
+                                  <div className="w-7 h-7 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] flex items-center justify-center font-semibold text-xs shrink-0">
                                     {getEmployeeInitials(emp.full_name)}
                                   </div>
                                   <div className="min-w-0">
-                                    <p className="font-semibold text-xs text-[var(--nx-text)] truncate">
+                                    <p className="font-semibold text-xs text-[var(--nx-ink)] truncate">
                                       {emp.full_name}
                                     </p>
-                                    <p className="text-[11px] text-[var(--nx-text-2)] truncate">
+                                    <p className="text-[11px] text-[var(--nx-ink)] truncate">
                                       <span className="font-mono nx-tabular">
                                         {emp.employee_code || emp.nip}
                                       </span>
@@ -460,17 +487,17 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
 
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {emp.employee_code?.includes('IKH') && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] font-medium">
+                                    <span className="text-[10px] text-[var(--nx-ink)] font-medium">
                                       Ikhwan
                                     </span>
                                   )}
                                   {emp.employee_code?.includes('AKH') && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] font-medium">
+                                    <span className="text-[10px] text-[var(--nx-ink)] font-medium">
                                       Akhwat
                                     </span>
                                   )}
                                   {isSelected && (
-                                    <CheckCircle2 className="w-4 h-4 text-[var(--nx-brand)] shrink-0" />
+                                    <CheckCircle2 className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
                                   )}
                                 </div>
                               </button>
@@ -489,17 +516,15 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
                     className="flex items-center justify-between p-2.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-xs animate-fadeIn"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-6 h-6 rounded-full bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center font-semibold text-[10px] shrink-0">
-                        <UserCheck className="w-3.5 h-3.5" />
-                      </div>
+                      <UserCheck className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
                       <div className="truncate">
-                        <div className="font-semibold text-[var(--nx-text)] truncate flex items-center gap-1.5">
+                        <div className="font-semibold text-[var(--nx-ink)] truncate flex items-center gap-1.5">
                           <span>Terhubung ke Data Pegawai</span>
-                          <span className="text-[10px] px-1.5 py-0.5 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] font-mono rounded nx-tabular">
-                            {matchedEmployee.employee_code || matchedEmployee.nip}
+                          <span className="text-[11px] text-[var(--nx-ink)] font-mono nx-tabular">
+                            • {matchedEmployee.employee_code || matchedEmployee.nip}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[var(--nx-text-2)] truncate">
+                        <p className="text-[11px] text-[var(--nx-ink)] truncate">
                           {matchedEmployee.primary_assignment?.unit?.name ||
                             matchedEmployee.primary_assignment?.position?.name ||
                             'Pegawai Terdaftar'}
@@ -512,13 +537,13 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
                         setIsDropdownOpen(true);
                         inputRef.current?.focus();
                       }}
-                      className="text-[11px] font-semibold text-[var(--nx-brand)] hover:underline shrink-0 ms-2 cursor-pointer"
+                      className="text-[11px] font-semibold text-[var(--nx-ink)] hover:underline shrink-0 ms-2 cursor-pointer"
                     >
                       Ganti
                     </button>
                   </div>
                 ) : headName.trim().length > 0 ? (
-                  <p className="text-[11px] text-[var(--nx-text-2)] italic">
+                  <p className="text-[11px] text-[var(--nx-ink)] italic">
                     * Nama dimasukkan secara manual (tidak terhubung ke master data pegawai)
                   </p>
                 ) : null}
@@ -528,11 +553,11 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="division-desc-input"
-                  className="text-xs font-semibold text-[var(--nx-text)] flex items-center gap-1.5"
+                  className="text-xs font-semibold text-[var(--nx-ink)] flex items-center gap-1.5"
                 >
-                  <FileText className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                  <FileText className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                   <span>
-                    Deskripsi & Tanggung Jawab Divisi <span className="text-[var(--nx-danger)]">*</span>
+                    Deskripsi & Tanggung Jawab Divisi <span className="text-[var(--nx-ink)]">*</span>
                   </span>
                 </label>
                 <textarea
@@ -541,28 +566,28 @@ export const DivisionFormModal: React.FC<DivisionFormModalProps> = ({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Jelaskan mandat utama, lingkup operasional, dan arah divisi..."
-                  className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:border-[var(--nx-brand)] transition-colors resize-none leading-relaxed"
+                  className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 focus:outline-none focus:border-[var(--nx-ink)] transition-colors resize-none leading-relaxed"
                   required
                 />
               </div>
             </div>
 
             {/* Footer Action Buttons */}
-            <div className="px-5 py-3.5 border-t border-[var(--nx-hairline)] flex items-center justify-end gap-2.5 bg-[var(--nx-surface)] shrink-0">
+            <div className="px-4 sm:px-5 py-3.5 border-t border-[var(--nx-hairline)] flex items-center justify-end gap-2 bg-[var(--nx-surface)] shrink-0">
               <button
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="px-4 py-2 rounded-full text-xs font-semibold text-[var(--nx-text)] bg-[var(--nx-surface-pressed)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline)] transition-colors cursor-pointer"
+                className="h-9 px-4 rounded-full text-xs font-semibold text-[var(--nx-ink)] bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] whitespace-nowrap transition-colors cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-5 py-2 rounded-full text-xs font-semibold text-[var(--nx-on-ink)] bg-[var(--nx-ink)] hover:opacity-90 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="h-9 px-4 sm:px-5 rounded-full text-xs font-semibold text-[var(--nx-on-ink)] bg-[var(--nx-ink)] hover:opacity-90 transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
               >
-                <CheckCircle2 className="w-4 h-4" />
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{isEdit ? 'Simpan Perubahan Divisi' : 'Tambahkan Divisi'}</span>
               </button>
             </div>

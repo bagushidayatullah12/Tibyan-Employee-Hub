@@ -75,12 +75,24 @@ supabase/.branches/
 # Android Keystore & Signing Certificates (NEVER commit signing keys!)
 *.keystore
 *.jks
+keystore.properties
+android/keystore.properties
 
-# Sensitive employee data & local references
+# Sensitive employee data & local references (NEVER commit real PII or bulk seed SQL!)
 employee data reference/
 reference neumorphism style/
+screen recording as a reference/
+Data Gaji *.xlsx
+supabase/seed_auth_users.sql
+supabase/migrations/018_seed_all_145_user_accounts.sql
+supabase/migrations/020_seed_all_135_master_employees.sql
+supabase/migrations/*seed_all_*
 
 # Agent local cache & tool skills
 .gemini/
 .agents/
 .github/prompts/
+
+# Temporary browser profiles & Windows reserved scratch artifact
+edge-profile*/
+/NUL

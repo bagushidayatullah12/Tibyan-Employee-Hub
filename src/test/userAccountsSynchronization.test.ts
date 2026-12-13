@@ -95,10 +95,10 @@ describe('User Accounts Synchronization Suite (Localhost vs Production)', () => 
       expect(userManagementService.getUserAccounts().length).toBe(145);
     });
 
-    it('merges remote Supabase profiles without dropping unprovisioned canonical employees', async () => {
+    it('authoritatively reconciles remote Supabase profiles without resurrecting static un-pushed DEV seeds', async () => {
       userManagementService.ensureCompleteCanonicalAccounts();
 
-      // Mock Supabase returning only 1 remote profile
+      // Mock Supabase returning only 1 remote authoritative profile
       const mockRemoteProfile = {
         id: 'prof-remote-001',
         auth_user_id: 'auth-remote-001',
@@ -127,11 +127,14 @@ describe('User Accounts Synchronization Suite (Localhost vs Production)', () => 
 
       const merged = await userManagementService.fetchRemoteSupabaseProfiles();
 
-      // Even though remote only returned 1 profile, the final result must retain all 145 canonical accounts
-      expect(merged.length).toBe(145);
+      // Supabase Cloud profiles are authoritative (non-pending static DEV accounts are pruned),
+      // while remaining unprovisioned employees are still surfaced for bulk creation.
+      expect(merged.length).toBe(1);
       const suhendri = merged.find((a) => a.employee_id === 'emp-001');
       expect(suhendri).toBeDefined();
       expect(suhendri?.synced_with_supabase).toBe(true);
+      const unprovisioned = userManagementService.getUnprovisionedEmployees();
+      expect(unprovisioned.length).toBe(134);
     });
   });
 });

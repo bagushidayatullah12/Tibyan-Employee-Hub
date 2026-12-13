@@ -36,10 +36,11 @@ describe('Strict Employee Master Access Control Policy', () => {
       expect(canAccessModule(superAdminRoles, 'employees', AKHWAT_ID)).toBe(true);
     });
 
-    it('Admin HR has access to employee data in their assigned institution', () => {
+    it('Admin HR has cross-branch Yayasan access to employee data across Ikhwan and Akhwat', () => {
       const hrIkhwanRoles = [makeRole('admin_hr', IKHWAN_ID)];
       expect(canAccessModule(hrIkhwanRoles, 'employees', IKHWAN_ID)).toBe(true);
-      expect(canAccessModule(hrIkhwanRoles, 'employees', AKHWAT_ID)).toBe(false);
+      expect(canAccessModule(hrIkhwanRoles, 'employees', AKHWAT_ID)).toBe(true);
+      expect(canAccessModule(hrIkhwanRoles, 'tenant_config')).toBe(false);
     });
 
     it('Kepala Unit is strictly DENIED from viewing employee data overall', () => {

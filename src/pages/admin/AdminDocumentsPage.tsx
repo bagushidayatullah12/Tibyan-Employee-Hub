@@ -4,7 +4,7 @@ import {
   Clock,
   AlertTriangle,
   Search,
-  CheckCircle,
+  CheckCircle2,
   RefreshCw,
   Eye,
 } from 'lucide-react';
@@ -13,7 +13,9 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { documentService } from '../../modules/documents/documentService';
 import type { EmployeeDocument } from '../../types/document';
 import { DocumentVerificationModal } from '../../components/documents/DocumentVerificationModal';
+import { OfficialLetterSection } from '../../components/documents/OfficialLetterSection';
 import { PageHeader, StatusBadge } from '../../components/common';
+import { SectionLoadingState } from '../../components/feedback/LoadingSkeleton';
 import { NativeSelect } from '../../components/ui/NativeSelect';
 import { showNativeAlert } from '../../stores/useNativeModalStore';
 
@@ -119,7 +121,7 @@ export function AdminDocumentsPage() {
 
             <button
               onClick={() => loadDocuments()}
-              className="h-9 w-9 inline-flex items-center justify-center rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] hover:opacity-80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
               title="Muat Ulang"
               aria-label="Muat Ulang"
             >
@@ -130,24 +132,24 @@ export function AdminDocumentsPage() {
       />
 
       {/* Tabs */}
-      <div className="flex items-center gap-1.5 p-1.5 rounded-full bg-[var(--nx-surface-soft)] border border-[var(--nx-hairline)] overflow-x-auto no-scrollbar w-fit max-w-full">
+      <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] overflow-x-auto no-scrollbar w-fit max-w-full">
         <button
           type="button"
           onClick={() => setActiveTab('pending')}
-          className={`px-3.5 py-2 rounded-full text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)] ${
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)] ${
             activeTab === 'pending'
               ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-              : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface)]'
+              : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
           }`}
         >
           <Clock className="w-4 h-4 shrink-0" />
           <span>{isAr ? 'في انتظار المراجعة' : 'Antrean Verifikasi'}</span>
           {pendingCount > 0 && (
             <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold nx-tabular ${
+              className={`text-[11px] font-semibold nx-tabular ${
                 activeTab === 'pending'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[var(--nx-surface)] text-[var(--nx-text-2)]'
+                  ? 'text-white'
+                  : 'text-[var(--nx-ink)]'
               }`}
             >
               {pendingCount}
@@ -161,16 +163,16 @@ export function AdminDocumentsPage() {
           className={`px-3.5 py-2 rounded-full text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)] ${
             activeTab === 'all'
               ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-              : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface)]'
+              : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
           }`}
         >
           <FileText className="w-4 h-4 shrink-0" />
           <span>{isAr ? 'جميع الوثائق' : 'Semua Dokumen'}</span>
           <span
-            className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold nx-tabular ${
+            className={`text-[11px] font-semibold nx-tabular ${
               activeTab === 'all'
-                ? 'bg-white/20 text-white'
-                : 'bg-[var(--nx-surface)] text-[var(--nx-text-2)]'
+                ? 'text-white'
+                : 'text-[var(--nx-ink)]'
             }`}
           >
             {documents.length}
@@ -183,17 +185,17 @@ export function AdminDocumentsPage() {
           className={`px-3.5 py-2 rounded-full text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)] ${
             activeTab === 'expiring'
               ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-              : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface)]'
+              : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
           }`}
         >
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{isAr ? 'تنبيهات الانتهاء' : 'Peringatan Kedaluwarsa'}</span>
           {expiringCount > 0 && (
             <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold nx-tabular ${
+              className={`text-[11px] font-semibold nx-tabular ${
                 activeTab === 'expiring'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[var(--nx-surface)] text-[var(--nx-text-2)]'
+                  ? 'text-white'
+                  : 'text-[var(--nx-ink)]'
               }`}
             >
               {expiringCount}
@@ -204,7 +206,7 @@ export function AdminDocumentsPage() {
 
       {/* Search Bar */}
       <div className="relative">
-        <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+        <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
         <input
           type="text"
           value={searchQuery}
@@ -219,14 +221,11 @@ export function AdminDocumentsPage() {
 
       {/* Document Table / Cards */}
       {isLoading ? (
-        <div className="py-16 text-center space-y-2">
-          <span className="w-7 h-7 border-2 border-[var(--nx-brand)] border-t-transparent rounded-full animate-spin inline-block" />
-          <p className="text-xs text-[var(--nx-text-2)]">Memuat data dokumen...</p>
-        </div>
+        <SectionLoadingState label="Memuat data dokumen..." />
       ) : filteredDocuments.length === 0 ? (
-        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-12 text-center space-y-3">
-          <CheckCircle className="w-12 h-12 text-[var(--nx-success)] mx-auto stroke-1" />
-          <h3 className="text-sm font-bold text-[var(--nx-text)]">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-12 text-center space-y-3 text-[var(--nx-ink)]">
+          <CheckCircle2 className="w-8 h-8 text-[var(--nx-ink)] mx-auto" />
+          <h3 className="text-sm font-bold text-[var(--nx-ink)]">
             {documents.length === 0
               ? activeTab === 'pending'
                 ? (isAr ? 'لا توجد طلبات في الانتظار' : 'Tidak Ada Antrean Verifikasi')
@@ -235,7 +234,7 @@ export function AdminDocumentsPage() {
                 : (isAr ? 'لا توجد تنبيهات' : 'Tidak Ada Dokumen Kedaluwarsa')
               : (isAr ? 'لا توجد وثائق مطابقة' : 'Tidak Ada Dokumen yang Ditemukan')}
           </h3>
-          <p className="text-xs text-[var(--nx-text-2)] max-w-sm mx-auto">
+          <p className="text-xs text-[var(--nx-ink)] max-w-sm mx-auto">
             {documents.length === 0
               ? activeTab === 'pending'
                 ? (isAr ? 'لا توجد وثائق في قائمة الانتظار للمراجعة.' : 'Saat ini tidak ada berkas yang menunggu verifikasi dari pegawai.')
@@ -246,10 +245,10 @@ export function AdminDocumentsPage() {
           </p>
         </div>
       ) : (
-        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] overflow-hidden">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] overflow-hidden text-[var(--nx-ink)]">
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs">
-              <thead className="bg-[var(--nx-field)] text-[var(--nx-text-2)] uppercase tracking-wider text-[10px] border-b border-[var(--nx-hairline)]">
+              <thead className="bg-[var(--nx-field)] text-[var(--nx-ink)] uppercase tracking-wider text-[11px] border-b border-[var(--nx-hairline)]">
                 <tr>
                   <th className="px-4 py-3">Pegawai</th>
                   <th className="px-4 py-3">Kategori & Judul</th>
@@ -268,51 +267,51 @@ export function AdminDocumentsPage() {
                       className="hover:bg-[var(--nx-field)] transition-colors"
                     >
                       <td className="px-4 py-3">
-                        <div className="font-bold text-[var(--nx-text)]">
+                        <div className="font-bold text-[var(--nx-ink)]">
                           {doc.employee?.full_name || 'Pegawai Terkait'}
                         </div>
-                        <div className="text-[10px] text-[var(--nx-text-2)] nx-tabular font-medium">
+                        <div className="text-[11px] text-[var(--nx-ink)] nx-tabular font-medium">
                           {doc.employee?.employee_code || '-'}
                         </div>
                       </td>
 
                       <td className="px-4 py-3">
-                        <span className="text-[9px] font-bold text-[var(--nx-brand)] uppercase">
+                        <span className="text-[11px] font-bold text-[var(--nx-ink)] uppercase">
                           {doc.category_code}
                         </span>
-                        <div className="font-semibold text-[var(--nx-text)]">
+                        <div className="font-semibold text-[var(--nx-ink)]">
                           {doc.title}
                         </div>
                       </td>
 
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5 text-[var(--nx-text-2)]">
-                          <FileText className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />
+                        <div className="flex items-center gap-1.5 text-[var(--nx-ink)]">
+                          <FileText className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
                           <span className="truncate max-w-[140px]">{doc.file_name}</span>
                         </div>
-                        <span className="text-[10px] text-[var(--nx-text-3)] nx-tabular font-medium">
+                        <span className="text-[11px] text-[var(--nx-ink)] nx-tabular font-medium">
                           {(doc.size_bytes / (1024 * 1024)).toFixed(2)} MB
                         </span>
                       </td>
 
-                      <td className="px-4 py-3 text-[var(--nx-text-2)] nx-tabular font-medium">
+                      <td className="px-4 py-3 text-[var(--nx-ink)] nx-tabular font-medium">
                         {new Date(doc.created_at).toLocaleDateString('id-ID')}
                       </td>
 
                       <td className="px-4 py-3">
                         {doc.expires_at ? (
                           <div className="nx-tabular font-medium">
-                            <span className="text-[var(--nx-text)]">
+                            <span className="text-[var(--nx-ink)]">
                               {new Date(doc.expires_at).toLocaleDateString('id-ID')}
                             </span>
                             {doc.is_expiring_soon && (
-                              <span className="block text-[10px] text-[var(--nx-danger)] font-semibold">
+                              <span className="block text-[11px] text-[var(--nx-ink)] font-semibold">
                                 Sisa {doc.days_until_expiry} hari
                               </span>
                             )}
                           </div>
                         ) : (
-                          <span className="text-[var(--nx-text-3)] text-[11px]">Tanpa Kedaluwarsa</span>
+                          <span className="text-[var(--nx-ink)] text-[11px]">Tanpa Kedaluwarsa</span>
                         )}
                       </td>
 
@@ -335,7 +334,7 @@ export function AdminDocumentsPage() {
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             onClick={() => handleOpenSignedPreview(doc)}
-                            className="p-1.5 rounded-full text-[var(--nx-text-2)] hover:text-[var(--nx-brand)] hover:bg-[var(--nx-surface-soft)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
+                            className="w-8 h-8 rounded-full text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)] inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
                             title="Buka Pratinjau Dokumen"
                             aria-label="Buka Pratinjau Dokumen"
                           >
@@ -345,7 +344,7 @@ export function AdminDocumentsPage() {
                           {doc.verification_status === 'pending' && (
                             <button
                               onClick={() => handleOpenVerifyModal(doc)}
-                              className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
+                              className="h-8 px-3 rounded-full text-xs font-semibold bg-[var(--nx-ink)] text-[var(--nx-on-ink)] inline-flex items-center justify-center hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
                             >
                               Verifikasi
                             </button>
@@ -360,6 +359,9 @@ export function AdminDocumentsPage() {
           </div>
         </div>
       )}
+
+      {/* Official Letters & Verification Registry */}
+      <OfficialLetterSection mode="admin" institutionFilter={selectedBranch} />
 
       {/* Verification Modal */}
       <DocumentVerificationModal

@@ -1,5 +1,19 @@
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { resolveLiveEmployeeUuid, isTestEnv } from '../../utils/uuid';
+import * as supabaseModule from '../../lib/supabase';
+import { resolveLiveEmployeeUuid, isTestEnv, isValidUuid } from '../../utils/uuid';
+
+async function canUseAuthenticatedCloud(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  try {
+    const checker = supabaseModule.hasAuthenticatedSupabaseSession;
+    if (typeof checker === 'function') {
+      return await checker();
+    }
+  } catch {
+    // Partial test mocks of lib/supabase may omit hasAuthenticatedSupabaseSession
+  }
+  return true;
+}
 import type {
   EmployeeDocument,
   DocumentCategory,
@@ -53,7 +67,7 @@ export const documentService = {
    * Get all active document categories (remote or local fallback)
    */
   async getCategories(): Promise<DocumentCategory[]> {
-    if (isSupabaseConfigured()) {
+    if (await canUseAuthenticatedCloud()) {
       try {
         const { data, error } = await supabase
           .from('document_categories')
@@ -81,7 +95,7 @@ export const documentService = {
   } = {}): Promise<EmployeeDocument[]> {
     const localDocs = localDocumentStorage.getDocuments(filter);
 
-    if (!isSupabaseConfigured()) {
+    if (!(await canUseAuthenticatedCloud())) {
       return localDocs;
     }
 
@@ -109,7 +123,7 @@ export const documentService = {
         }
         query = query.eq('employee_id', targetUuid || filter.employeeId);
       }
-      if (filter.institutionId) {
+      if (filter.institutionId && isValidUuid(filter.institutionId)) {
         query = query.eq('institution_id', filter.institutionId);
       }
       if (filter.status) {
@@ -162,9 +176,9 @@ export const documentService = {
       throw new Error(validation.error || 'File tidak valid.');
     }
 
-    // 2. If Supabase is not configured (e.g. mock key in local development or offline),
+    // 2. If Supabase is not configured or has no live auth session (e.g. demo mode / offline),
     // save directly to IndexedDB & local storage without network error
-    if (!isSupabaseConfigured()) {
+    if (!(await canUseAuthenticatedCloud())) {
       return await localDocumentStorage.saveDocument(payload, actorProfileId);
     }
 
@@ -259,8 +273,8 @@ export const documentService = {
       return await localDocumentStorage.createSignedUrl(filePath);
     }
 
-    // 2. If Supabase is configured, request short-lived signed URL from Supabase Storage
-    if (isSupabaseConfigured()) {
+    // 2. If Supabase is configured with a live auth session, request short-lived signed URL
+    if (await canUseAuthenticatedCloud()) {
       try {
         const { data, error } = await supabase.storage
           .from('employee-documents')
@@ -307,7 +321,7 @@ export const documentService = {
       rejection_reason: null,
     });
 
-    if (isSupabaseConfigured()) {
+    if (await canUseAuthenticatedCloud()) {
       try {
         const { data, error } = await supabase
           .from('employee_documents')
@@ -355,7 +369,7 @@ export const documentService = {
       rejection_reason: reason.trim(),
     });
 
-    if (isSupabaseConfigured()) {
+    if (await canUseAuthenticatedCloud()) {
       try {
         const { data, error } = await supabase
           .from('employee_documents')
@@ -418,7 +432,7 @@ export const documentService = {
       updated_at: new Date().toISOString(),
     });
 
-    if (isSupabaseConfigured()) {
+    if (await canUseAuthenticatedCloud()) {
       try {
         await supabase.storage
           .from('employee-documents')
@@ -462,7 +476,7 @@ export const documentService = {
   async deleteDocument(documentId: string, filePath: string): Promise<void> {
     await localDocumentStorage.deleteDocument(documentId, filePath);
 
-    if (isSupabaseConfigured()) {
+    if (await canUseAuthenticatedCloud()) {
       try {
         await supabase.storage.from('employee-documents').remove([filePath]);
         await supabase

@@ -2,6 +2,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Search, X } from 'lucide-react';
 import { cn } from '../../utils/cn';
+import { useOverlayBackHandler } from '../../hooks/useOverlayBackHandler';
 
 export interface NativeSelectOption {
   value: string;
@@ -37,6 +38,7 @@ export interface NativeSelectProps {
   placeholder?: string;
   className?: string;
   triggerClassName?: string;
+  labelClassName?: string;
   menuClassName?: string;
   itemClassName?: string;
   icon?: React.ReactNode;
@@ -45,7 +47,7 @@ export interface NativeSelectProps {
   required?: boolean;
   disabled?: boolean;
   children?: React.ReactNode;
-  variant?: 'default' | 'well' | 'minimal' | 'flat';
+  variant?: 'default' | 'well' | 'minimal' | 'flat' | 'ghost';
   size?: 'sm' | 'md' | 'lg';
   fullWidth?: boolean;
   align?: 'start' | 'end';
@@ -67,6 +69,7 @@ export function NativeSelect({
   placeholder,
   className,
   triggerClassName,
+  labelClassName,
   menuClassName,
   itemClassName,
   icon,
@@ -99,6 +102,17 @@ export function NativeSelect({
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
+  const overlayToken = React.useId();
+
+  useOverlayBackHandler({
+    isOpen,
+    id: `native-select-${overlayToken}`,
+    priority: 95,
+    onClose: () => {
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    },
+  });
 
   const isTestEnv =
     typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
@@ -113,18 +127,30 @@ export function NativeSelect({
     bottom?: number;
     left: number | 'auto';
     right?: number;
-    width: number;
+    width?: number;
+    minWidth: number;
+    maxWidth: number;
     maxHeight: number;
   } | null>(null);
+
+  const isFullWidth = fullWidth || Boolean(className && /\bw-full\b/.test(className));
 
   const calculatePosition = React.useCallback(() => {
     if (!triggerRef.current) return null;
     const rect = triggerRef.current.getBoundingClientRect();
-    const viewportHeight = window.innerHeight;
+    const vvHeight = window.visualViewport?.height;
+    const viewportHeight =
+      typeof vvHeight === 'number' && vvHeight > 0
+        ? Math.min(window.innerHeight, vvHeight)
+        : window.innerHeight;
     const viewportWidth = window.innerWidth;
+    const edgeMargin = 12;
+    const maxViewportWidth = Math.max(200, viewportWidth - edgeMargin * 2);
+    const minPopupWidth = Math.min(maxViewportWidth, Math.max(196, rect.width));
+    const fixedWidth = isFullWidth && rect.width >= 220 ? rect.width : undefined;
 
-    const spaceBelow = viewportHeight - rect.bottom;
-    const spaceAbove = rect.top;
+    const spaceBelow = Math.max(0, viewportHeight - rect.bottom);
+    const spaceAbove = Math.max(0, rect.top);
 
     let shouldOpenUpward: boolean;
     if (placement === 'top') {
@@ -142,16 +168,27 @@ export function NativeSelect({
       ? Math.max(140, Math.min(360, spaceAbove - 16))
       : Math.max(140, Math.min(360, spaceBelow - 16));
 
-    let calculatedLeft: number | 'auto' = rect.left;
+    let calculatedLeft: number | 'auto';
     let calculatedRight: number | undefined = undefined;
+    let calculatedMaxWidth: number;
 
-    if (align === 'end') {
+    const shouldAnchorRightOnMobile =
+      viewportWidth < 640 &&
+      !fixedWidth &&
+      rect.left > viewportWidth * 0.42 &&
+      rect.right <= viewportWidth;
+
+    if (align === 'end' || shouldAnchorRightOnMobile) {
       calculatedLeft = 'auto';
-      calculatedRight = viewportWidth - rect.right;
+      calculatedRight = Math.max(edgeMargin, viewportWidth - rect.right);
+      calculatedMaxWidth = Math.min(maxViewportWidth, Math.max(minPopupWidth, viewportWidth - calculatedRight - edgeMargin));
     } else {
-      if (rect.left + rect.width > viewportWidth - 12) {
-        calculatedLeft = Math.max(12, viewportWidth - rect.width - 12);
-      }
+      const anchorWidth = fixedWidth ?? minPopupWidth;
+      calculatedLeft = Math.max(
+        edgeMargin,
+        Math.min(rect.left, viewportWidth - anchorWidth - edgeMargin)
+      );
+      calculatedMaxWidth = Math.min(maxViewportWidth, Math.max(minPopupWidth, viewportWidth - calculatedLeft - edgeMargin));
     }
 
     return {
@@ -159,20 +196,38 @@ export function NativeSelect({
       bottom: shouldOpenUpward ? viewportHeight - rect.top + 6 : undefined,
       left: calculatedLeft,
       right: calculatedRight,
-      width: rect.width,
+      width: fixedWidth,
+      minWidth: minPopupWidth,
+      maxWidth: calculatedMaxWidth,
       maxHeight: availableHeight,
     };
-  }, [placement, align]);
+  }, [placement, align, isFullWidth]);
 
   // Synchronize floating position on open, scroll, and resize
   React.useEffect(() => {
     if (!isOpen) return;
 
     if (shouldPortal) {
-      const update = () => {
+      const update = (event?: Event) => {
         if (!triggerRef.current) return;
         const rect = triggerRef.current.getBoundingClientRect();
-        if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        const isResizeEvent =
+          event?.type === 'resize' ||
+          event?.target === window.visualViewport;
+        const isSearchFocused =
+          searchable && document.activeElement === searchInputRef.current;
+
+        if (isResizeEvent && (isSearchFocused || searchable)) {
+          const vvH = window.visualViewport?.height ?? window.innerHeight;
+          if (rect.bottom > vvH - 12 || rect.top < 0) {
+            triggerRef.current.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+          }
+          const coords = calculatePosition();
+          if (coords) setFloatingCoords(coords);
+          return;
+        }
+
+        if (!isSearchFocused && (rect.bottom < -24 || rect.top > window.innerHeight + 24)) {
           setIsOpen(false);
           return;
         }
@@ -184,9 +239,13 @@ export function NativeSelect({
 
       window.addEventListener('scroll', update, true);
       window.addEventListener('resize', update);
+      window.visualViewport?.addEventListener('resize', update);
+      window.visualViewport?.addEventListener('scroll', update);
       return () => {
         window.removeEventListener('scroll', update, true);
         window.removeEventListener('resize', update);
+        window.visualViewport?.removeEventListener('resize', update);
+        window.visualViewport?.removeEventListener('scroll', update);
       };
     } else {
       // Non-portal (fallback/test) placement calculation
@@ -389,7 +448,10 @@ export function NativeSelect({
           while (next < visibleOptions.length && visibleOptions[next]?.disabled) {
             next++;
           }
-          return next < visibleOptions.length ? next : prev;
+          const resolved = next < visibleOptions.length ? next : prev;
+          const optionEls = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
+          optionEls?.[resolved]?.scrollIntoView?.({ block: 'nearest' });
+          return resolved;
         });
         break;
       }
@@ -400,7 +462,10 @@ export function NativeSelect({
           while (prevIdx >= 0 && visibleOptions[prevIdx]?.disabled) {
             prevIdx--;
           }
-          return prevIdx >= 0 ? prevIdx : prev;
+          const resolved = prevIdx >= 0 ? prevIdx : prev;
+          const optionEls = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
+          optionEls?.[resolved]?.scrollIntoView?.({ block: 'nearest' });
+          return resolved;
         });
         break;
       }
@@ -411,6 +476,7 @@ export function NativeSelect({
           return;
         }
         e.preventDefault();
+        e.stopPropagation();
         if (focusedIndex >= 0 && focusedIndex < visibleOptions.length) {
           const opt = visibleOptions[focusedIndex];
           if (opt && !opt.disabled) {
@@ -425,13 +491,15 @@ export function NativeSelect({
   // Variant classes (keeps legacy class names whose styles now map to --nx-field flat surfaces)
   const variantStyles = {
     default:
-      'neuo-select text-[var(--nx-text)] hover:border-[var(--nx-hairline-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]',
+      'neuo-select text-[var(--nx-ink)] hover:border-[var(--nx-hairline-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]',
     well:
-      'neuo-well text-[var(--nx-text)] border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]',
+      'neuo-well text-[var(--nx-ink)] border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]',
     minimal:
-      'neuo-inset text-[var(--nx-text)] border border-transparent hover:border-[var(--nx-hairline-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]',
+      'neuo-inset text-[var(--nx-ink)] border border-transparent hover:border-[var(--nx-hairline-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]',
     flat:
-      'neuo-btn text-[var(--nx-text)] hover:border-[var(--nx-hairline-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]',
+      'neuo-btn text-[var(--nx-ink)] hover:border-[var(--nx-hairline-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]',
+    ghost:
+      'bg-transparent border border-transparent text-[var(--nx-ink)] shadow-none hover:bg-black/[0.04] dark:hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]',
   }[variant];
 
   // Size classes: compact, proportional, perfectly aligning with search boxes (h-9 / 36px)
@@ -440,8 +508,6 @@ export function NativeSelect({
     md: 'text-xs h-9 py-1.5 px-3 rounded-xl gap-2',
     lg: 'text-xs sm:text-sm h-10 py-2 px-3.5 rounded-xl gap-2.5',
   }[size];
-
-  const isFullWidth = fullWidth || Boolean(className && /\bw-full\b/.test(className));
 
   // Strip layout-distorting padding classes from the outer wrapper container
   const containerClasses = React.useMemo(() => {
@@ -518,17 +584,22 @@ export function NativeSelect({
           {icon && <span className="shrink-0">{icon}</span>}
           {selectedOption ? (
             <>
-              <span className="text-start truncate whitespace-nowrap font-medium text-xs leading-none">
+              <span
+                className={cn(
+                  'text-start truncate whitespace-nowrap font-medium text-xs leading-snug',
+                  labelClassName
+                )}
+              >
                 {selectedOption.label}
               </span>
               {selectedOption.description && (
-                <span className="shrink-0 text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-[var(--nx-surface-pressed)] text-[var(--nx-text-2)] self-center">
-                  {selectedOption.description}
+                <span className="shrink-0 text-[10px] font-mono font-semibold text-[var(--nx-ink)] self-center">
+                  · {selectedOption.description}
                 </span>
               )}
             </>
           ) : (
-            <span className="truncate whitespace-nowrap text-[var(--nx-text-3)] font-normal text-xs leading-none">
+            <span className="truncate whitespace-nowrap text-[var(--nx-ink)] font-normal text-xs leading-none">
               {placeholder || 'Pilih...'}
             </span>
           )}
@@ -536,8 +607,8 @@ export function NativeSelect({
 
         <ChevronDown
           className={cn(
-            'w-3.5 h-3.5 shrink-0 opacity-70 transition-transform duration-200 ms-1.5 text-[var(--nx-text-2)]',
-            isOpen && 'rotate-180 opacity-100 text-[var(--nx-brand)]'
+            'w-3.5 h-3.5 shrink-0 transition-transform duration-200 ms-1.5 text-[var(--nx-ink)]',
+            isOpen && 'rotate-180 text-[var(--nx-ink)]'
           )}
         />
       </button>
@@ -550,7 +621,7 @@ export function NativeSelect({
               {searchable && (
                 <div className="p-2.5 border-b border-[var(--nx-hairline)] bg-[var(--nx-surface)] shrink-0">
                   <div className="relative flex items-center">
-                    <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+                    <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
                     <input
                       ref={searchInputRef}
                       type="text"
@@ -564,13 +635,15 @@ export function NativeSelect({
                       onClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') {
+                          e.preventDefault();
                           e.stopPropagation();
                           setIsOpen(false);
+                          triggerRef.current?.focus();
                         }
                       }}
                     />
                     <div className="absolute end-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] tabular-nums select-none">
+                      <span className="text-[10px] font-semibold text-[var(--nx-ink)] tabular-nums select-none px-1">
                         {searchQuery.trim()
                           ? `${matchingSelectableCount}/${totalSelectableCount}`
                           : totalSelectableCount}
@@ -584,7 +657,7 @@ export function NativeSelect({
                             setFocusedIndex(0);
                             searchInputRef.current?.focus();
                           }}
-                          className="text-[var(--nx-text-3)] hover:text-[var(--nx-text)] p-1 rounded-full hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer"
+                          className="text-[var(--nx-ink)] p-1 rounded-full hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer"
                           title="Hapus pencarian"
                           aria-label="Hapus pencarian"
                         >
@@ -598,8 +671,8 @@ export function NativeSelect({
 
               <div className="overflow-y-auto overscroll-contain py-1.5 px-1.5 flex-1">
                 {visibleOptions.length === 0 ? (
-                  <div className="px-3 py-5 text-xs text-[var(--nx-text-3)] text-center space-y-1.5">
-                    <p className="font-medium text-[var(--nx-text-2)]">Tidak ada hasil yang sesuai</p>
+                  <div className="px-3 py-5 text-xs text-[var(--nx-ink)] text-center space-y-1.5">
+                    <p className="font-medium text-[var(--nx-ink)]">Tidak ada hasil yang sesuai</p>
                     {searchQuery && (
                       <button
                         type="button"
@@ -608,7 +681,7 @@ export function NativeSelect({
                           setSearchQuery('');
                           searchInputRef.current?.focus();
                         }}
-                        className="text-[11px] font-semibold text-[var(--nx-brand)] underline underline-offset-2 cursor-pointer"
+                        className="text-[11px] font-semibold text-[var(--nx-ink)] underline underline-offset-2 cursor-pointer"
                       >
                         Reset pencarian
                       </button>
@@ -632,8 +705,8 @@ export function NativeSelect({
                           'relative flex items-center justify-between gap-2 px-3 py-2 sm:py-2.5 my-0.5 rounded-[14px] text-xs sm:text-sm cursor-pointer transition-colors',
                           'min-h-[38px] sm:min-h-[40px]',
                           isSelected
-                            ? 'bg-[var(--nx-field)] text-[var(--nx-text)] font-semibold border border-[var(--nx-hairline-strong)]'
-                            : 'text-[var(--nx-text)] hover:bg-[var(--nx-field)] font-medium',
+                            ? 'bg-[var(--nx-field)] text-[var(--nx-ink)] font-semibold border border-[var(--nx-hairline-strong)]'
+                            : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)] font-medium',
                           isFocused && !isSelected && 'bg-[var(--nx-field)]',
                           opt.disabled && 'opacity-40 cursor-not-allowed hover:bg-transparent',
                           itemClassName
@@ -652,15 +725,15 @@ export function NativeSelect({
                               className={cn(
                                 'text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md tabular-nums',
                                 isSelected
-                                  ? 'bg-[var(--nx-surface)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]'
-                                  : 'bg-[var(--nx-field)] text-[var(--nx-text-3)]'
+                                  ? 'bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)]'
+                                  : 'bg-[var(--nx-field)] text-[var(--nx-ink)]'
                               )}
                             >
                               {opt.description}
                             </span>
                           )}
                           {isSelected && (
-                            <Check className="w-4 h-4 shrink-0 text-[var(--nx-brand)] animate-in zoom-in-50 duration-150" />
+                            <Check className="w-4 h-4 shrink-0 text-[var(--nx-ink)] animate-in zoom-in-50 duration-150" />
                           )}
                         </span>
                       </div>
@@ -676,6 +749,7 @@ export function NativeSelect({
               <div
                 ref={listRef}
                 role="listbox"
+                data-nx-dropdown-open="true"
                 tabIndex={-1}
                 aria-label={ariaLabel || 'Pilihan'}
                 style={{
@@ -689,18 +763,18 @@ export function NativeSelect({
                         : floatingCoords.left
                       : undefined,
                   right: floatingCoords && floatingCoords.right !== undefined ? `${floatingCoords.right}px` : undefined,
-                  width: isFullWidth && floatingCoords ? `${floatingCoords.width}px` : undefined,
-                  minWidth: floatingCoords ? `${Math.max(176, floatingCoords.width)}px` : '11rem',
+                  width: floatingCoords?.width !== undefined ? `${floatingCoords.width}px` : undefined,
+                  minWidth: floatingCoords ? `${floatingCoords.minWidth}px` : '11rem',
+                  maxWidth: floatingCoords ? `${floatingCoords.maxWidth}px` : 'calc(100vw - 24px)',
                   maxHeight: floatingCoords ? `${floatingCoords.maxHeight}px` : '320px',
                   zIndex: 9999,
                 }}
                 className={cn(
                   'rounded-[20px] overflow-hidden flex flex-col max-w-[calc(100vw-24px)]',
-                  'bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-menu)]',
+                  'bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-menu)]',
                   openUpward
                     ? 'animate-in fade-in-0 slide-in-from-bottom-2 duration-150 ease-out'
                     : 'animate-in fade-in-0 zoom-in-95 duration-150 ease-out',
-                  isFullWidth ? 'w-full' : '',
                   menuClassName
                 )}
               >
@@ -714,11 +788,12 @@ export function NativeSelect({
             <div
               ref={listRef}
               role="listbox"
+              data-nx-dropdown-open="true"
               tabIndex={-1}
               aria-label={ariaLabel || 'Pilihan'}
               className={cn(
                 'absolute z-50 min-w-[11rem] max-w-[calc(100vw-2rem)] rounded-[20px] overflow-hidden flex flex-col',
-                'bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-menu)]',
+                'bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-menu)]',
                 openUpward
                   ? 'bottom-full mb-1.5 animate-in fade-in-0 slide-in-from-bottom-2 duration-150 ease-out'
                   : 'top-full mt-1.5 animate-in fade-in-0 zoom-in-95 duration-150 ease-out',

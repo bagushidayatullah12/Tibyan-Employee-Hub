@@ -122,6 +122,15 @@ export const CANONICAL_POSITIONS: MasterPositionItem[] = [
     isStandard: true,
   },
   {
+    id: 'pos-staf',
+    name: 'Staf Pelaksana',
+    code: 'STAF',
+    category: 'Kependidikan',
+    description: 'Staf pelaksana operasional pada unit kerja yayasan',
+    active: true,
+    isStandard: true,
+  },
+  {
     id: 'pos-10',
     name: 'Bendahara / Kasir Keuangan',
     code: 'BND_KEU',
@@ -399,7 +408,24 @@ class StaffMasterConfigService {
       const raw = localStorage.getItem(STORAGE_POSITIONS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const list = [...(parsed as MasterPositionItem[])];
+          const hasStafPelaksana = list.some(
+            (p) =>
+              p.id === 'pos-staf' ||
+              p.code?.trim().toUpperCase() === 'STAF' ||
+              p.name?.trim().toLowerCase() === 'staf pelaksana'
+          );
+          const hasStandardTu = list.some((p) => p.id === 'pos-9');
+          if (hasStandardTu && !hasStafPelaksana) {
+            const stafCanonical = CANONICAL_POSITIONS.find((p) => p.id === 'pos-staf');
+            if (stafCanonical) {
+              const tuIdx = list.findIndex((p) => p.id === 'pos-9');
+              list.splice(tuIdx >= 0 ? tuIdx + 1 : list.length, 0, stafCanonical);
+            }
+          }
+          return list;
+        }
       }
       localStorage.setItem(STORAGE_POSITIONS_KEY, JSON.stringify(CANONICAL_POSITIONS));
     } catch {
@@ -815,13 +841,146 @@ class StaffMasterConfigService {
     return options;
   }
 
+  /**
+   * Canonical branch resolver shared across Admin & Employee portals so
+   * institution UUID, slug, name, or branch_type always resolves consistently.
+   */
+  resolveBranchKey(
+    institutionOrBranch?:
+      | string
+      | { id?: string; branch_type?: string; slug?: string; name?: string }
+      | null
+  ): 'ikhwan' | 'akhwat' {
+    if (!institutionOrBranch) return 'ikhwan';
+    if (typeof institutionOrBranch === 'string') {
+      const lower = institutionOrBranch.toLowerCase();
+      return lower.includes('akhwat') || lower.includes('2222') ? 'akhwat' : 'ikhwan';
+    }
+    if (institutionOrBranch.branch_type === 'akhwat') return 'akhwat';
+    if (institutionOrBranch.branch_type === 'ikhwan') return 'ikhwan';
+    const joined = `${institutionOrBranch.id || ''} ${institutionOrBranch.slug || ''} ${
+      institutionOrBranch.name || ''
+    }`.toLowerCase();
+    return joined.includes('akhwat') || joined.includes('2222') ? 'akhwat' : 'ikhwan';
+  }
+
+  resolveDivisionNode(
+    divisions: OrgDivisionNode[],
+    value?: string | null
+  ): OrgDivisionNode | undefined {
+    const query = (value || '').trim();
+    if (!query) return undefined;
+    const lower = query.toLowerCase();
+    return (
+      divisions.find((d) => d.id === query) ||
+      divisions.find((d) => d.name.trim().toLowerCase() === lower) ||
+      divisions.find(
+        (d) =>
+          d.name.trim().toLowerCase().includes(lower) ||
+          lower.includes(d.name.trim().toLowerCase())
+      )
+    );
+  }
+
+  resolveUnitNode(
+    divisions: OrgDivisionNode[],
+    unitValue?: string | null,
+    divisionFilter?: OrgDivisionNode
+  ): { division: OrgDivisionNode; unit: OrgUnitNode } | undefined {
+    const query = (unitValue || '').trim();
+    if (!query) return undefined;
+    const lower = query.toLowerCase();
+    const searchDivs = divisionFilter ? [divisionFilter] : divisions;
+
+    const findExact = (divs: OrgDivisionNode[]) => {
+      for (const d of divs) {
+        const match = d.units?.find(
+          (u) =>
+            u.id === query ||
+            (u.code && u.code.trim().toLowerCase() === lower) ||
+            u.name.trim().toLowerCase() === lower
+        );
+        if (match) return { division: d, unit: match };
+      }
+      return undefined;
+    };
+
+    const findFuzzy = (divs: OrgDivisionNode[]) => {
+      for (const d of divs) {
+        const match = d.units?.find(
+          (u) =>
+            u.name.trim().toLowerCase().includes(lower) ||
+            lower.includes(u.name.trim().toLowerCase())
+        );
+        if (match) return { division: d, unit: match };
+      }
+      return undefined;
+    };
+
+    return (
+      findExact(searchDivs) ||
+      (divisionFilter ? findExact(divisions) : undefined) ||
+      findFuzzy(searchDivs) ||
+      (divisionFilter ? findFuzzy(divisions) : undefined)
+    );
+  }
+
+  resolvePositionItem(
+    positions: MasterPositionItem[],
+    value?: string | null
+  ): MasterPositionItem | undefined {
+    const query = (value || '').trim();
+    if (!query) return undefined;
+    const lower = query.toLowerCase();
+    return (
+      positions.find((p) => p.id === query) ||
+      positions.find((p) => p.name.trim().toLowerCase() === lower) ||
+      positions.find((p) => p.code.trim().toLowerCase() === lower)
+    );
+  }
+
+  resolvePersonnelStatusCode(
+    statuses: MasterPersonnelStatusItem[],
+    value?: string | null
+  ): string {
+    const query = (value || '').trim();
+    if (!query) return '';
+    const lower = query.toLowerCase();
+    const match = statuses.find(
+      (s) => s.code.trim().toLowerCase() === lower || s.name.trim().toLowerCase() === lower
+    );
+    return match ? match.code : query;
+  }
+
+  resolveEmploymentStatusCode(
+    statuses: MasterEmploymentStatusItem[],
+    value?: string | null
+  ): string {
+    const query = (value || '').trim();
+    if (!query) return '';
+    const lower = query.toLowerCase();
+    const match = statuses.find(
+      (s) =>
+        s.code.trim().toLowerCase() === lower ||
+        s.labelId.trim().toLowerCase() === lower ||
+        s.labelAr.trim().toLowerCase() === lower
+    );
+    return match ? String(match.code) : query;
+  }
+
   subscribe(listener: () => void): () => void {
     if (typeof window === 'undefined') return () => {};
     const handler = () => listener();
     window.addEventListener(STAFF_CONFIG_UPDATED_EVENT, handler);
+    window.addEventListener('tibyan:org-divisions-updated', handler);
+    window.addEventListener('tibyan:cloud-sync', handler);
+    window.addEventListener('tibyan:cloud-config-updated', handler);
     window.addEventListener('storage', handler);
     return () => {
       window.removeEventListener(STAFF_CONFIG_UPDATED_EVENT, handler);
+      window.removeEventListener('tibyan:org-divisions-updated', handler);
+      window.removeEventListener('tibyan:cloud-sync', handler);
+      window.removeEventListener('tibyan:cloud-config-updated', handler);
       window.removeEventListener('storage', handler);
     };
   }

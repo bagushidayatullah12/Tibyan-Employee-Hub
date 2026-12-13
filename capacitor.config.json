@@ -1,13 +1,13 @@
 {
   "appId": "id.sch.attibyan.employeehub",
-  "appName": "Tibyan Hub",
+  "appName": "Tibyan Employee Hub",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"
   },
   "plugins": {
     "LocalNotifications": {
-      "smallIcon": "ic_stat_icon_config_sample",
+      "smallIcon": "ic_stat_tibyan",
       "iconColor": "#059669",
       "sound": "default"
     },

@@ -14,6 +14,7 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { documentService } from '../../modules/documents/documentService';
 import type { EmployeeDocument, DocumentCategory } from '../../types/document';
 import { DocumentUploadModal } from '../../components/documents/DocumentUploadModal';
+import { OfficialLetterSection } from '../../components/documents/OfficialLetterSection';
 import { Button, NativeSelect } from '../../components/ui';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EmptyState } from '../../components/feedback/EmptyState';
@@ -129,32 +130,32 @@ export function EmployeeDocumentsPage() {
       <div className="nx-wash-gold -mx-5 px-5 pt-4 pb-6 rounded-b-[28px] md:mx-0 md:rounded-[24px] md:p-6 space-y-5">
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
-            <span className="nx-eyebrow block">
+          <div className="space-y-1 min-w-0">
+            <span className="nx-eyebrow block text-[var(--nx-ink)] opacity-75">
               {isAr ? 'أرشيف الوثائق الرسمية' : 'Arsip Pribadi & Kepatuhan HR'}
             </span>
-            <h1 className="nx-display-title">
+            <h1 className="nx-display-title text-[var(--nx-ink)]">
               {isAr ? 'مركز وثائق الموظف' : 'Pusat Dokumen Pegawai'}
             </h1>
-            <p className="text-sm text-[var(--nx-text-2)] leading-relaxed">
+            <p className="nx-page-subtitle">
               {isAr
                 ? 'تخزين آمن وخاص للمستندات والشهادات الرسمية'
                 : 'Penyimpanan berkas private, terenkripsi, dan sesuai kepatuhan HR'}
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => loadData()}
-              className="w-11 h-11 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] hover:bg-[var(--nx-field)] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] hover:bg-[var(--nx-field)] flex items-center justify-center transition-colors cursor-pointer"
               title="Muat Ulang"
               aria-label="Muat Ulang"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className="w-4 h-4 text-[var(--nx-ink)]" />
             </button>
-            <Button type="button" onClick={() => setIsUploadOpen(true)}>
-              <Upload className="w-4 h-4" />
+            <Button type="button" size="sm" onClick={() => setIsUploadOpen(true)}>
+              <Upload />
               <span>{isAr ? 'رفع وثيقة جديدة' : 'Unggah Dokumen'}</span>
             </Button>
           </div>
@@ -163,41 +164,41 @@ export function EmployeeDocumentsPage() {
         {/* Metrics Row (Responsive 2-col to 4-col) */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)] font-medium">
+            <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-medium">
               <span>{isAr ? 'إجمالي الملفات' : 'Total Berkas'}</span>
-              <FileText className="w-4 h-4 text-[var(--nx-brand)]" />
+              <FileText className="w-4 h-4 text-[var(--nx-ink)]" />
             </div>
-            <p className="text-2xl font-medium tracking-tight text-[var(--nx-text)] nx-tabular">
+            <p className="text-2xl font-medium tracking-tight text-[var(--nx-ink)] nx-tabular">
               {totalCount}
             </p>
           </div>
 
           <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-[var(--nx-success)] font-medium">
+            <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-medium">
               <span>{isAr ? 'تم التحقق' : 'Terverifikasi'}</span>
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4 text-[var(--nx-ink)]" />
             </div>
-            <p className="text-2xl font-medium tracking-tight text-[var(--nx-text)] nx-tabular">
+            <p className="text-2xl font-medium tracking-tight text-[var(--nx-ink)] nx-tabular">
               {verifiedCount}
             </p>
           </div>
 
           <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-[var(--nx-warning)] font-medium">
+            <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-medium">
               <span>{isAr ? 'قيد المراجعة' : 'Menunggu'}</span>
-              <Clock className="w-4 h-4" />
+              <Clock className="w-4 h-4 text-[var(--nx-ink)]" />
             </div>
-            <p className="text-2xl font-medium tracking-tight text-[var(--nx-text)] nx-tabular">
+            <p className="text-2xl font-medium tracking-tight text-[var(--nx-ink)] nx-tabular">
               {pendingCount}
             </p>
           </div>
 
           <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-[var(--nx-danger)] font-medium">
+            <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-medium">
               <span>{isAr ? 'مرفوض' : 'Ditolak'}</span>
-              <XCircle className="w-4 h-4" />
+              <XCircle className="w-4 h-4 text-[var(--nx-ink)]" />
             </div>
-            <p className="text-2xl font-medium tracking-tight text-[var(--nx-text)] nx-tabular">
+            <p className="text-2xl font-medium tracking-tight text-[var(--nx-ink)] nx-tabular">
               {rejectedCount}
             </p>
           </div>
@@ -207,7 +208,7 @@ export function EmployeeDocumentsPage() {
       {/* Search and Filter Controls */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+          <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -216,7 +217,7 @@ export function EmployeeDocumentsPage() {
               startTransition(() => setSearchQuery(val));
             }}
             placeholder={isAr ? 'بحث عن وثيقة...' : 'Cari judul dokumen atau nama berkas...'}
-            className="w-full ps-10 pe-4 py-2.5 text-sm neuo-search-input"
+            className="w-full ps-10 pe-4 py-2.5 text-sm neuo-search-input text-[var(--nx-ink)]"
           />
         </div>
 
@@ -258,7 +259,7 @@ export function EmployeeDocumentsPage() {
         </div>
       ) : filteredDocuments.length === 0 ? (
         <EmptyState
-          icon={<FileText className="w-6 h-6 text-[var(--nx-text-3)]" />}
+          icon={<FileText className="w-6 h-6 text-[var(--nx-ink)]" />}
           title={isAr ? 'لا توجد وثائق مطابقة' : 'Belum Ada Dokumen'}
           description={
             isAr
@@ -286,17 +287,15 @@ export function EmployeeDocumentsPage() {
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-full bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-                        <FileText className="w-4 h-4" />
-                      </div>
+                      <FileText className="w-5 h-5 text-[var(--nx-ink)] shrink-0 mt-0.5" />
                       <div className="min-w-0">
-                        <span className="text-[11px] font-medium text-[var(--nx-text-2)] uppercase tracking-[0.04em] block">
+                        <span className="text-[11px] font-medium text-[var(--nx-ink)] uppercase tracking-[0.04em] block">
                           {doc.category_code}
                         </span>
-                        <h3 className="text-sm font-semibold text-[var(--nx-text)] leading-snug truncate">
+                        <h3 className="text-sm font-semibold text-[var(--nx-ink)] leading-snug truncate">
                           {doc.title}
                         </h3>
-                        <p className="text-xs text-[var(--nx-text-2)] truncate max-w-[220px] mt-0.5 nx-tabular">
+                        <p className="text-xs text-[var(--nx-ink)] truncate max-w-[220px] mt-0.5 nx-tabular">
                           {doc.file_name} • {(doc.size_bytes / (1024 * 1024)).toFixed(2)} MB
                         </p>
                       </div>
@@ -337,19 +336,19 @@ export function EmployeeDocumentsPage() {
 
                   {/* Rejection notice box */}
                   {isRejected && doc.rejection_reason && (
-                    <div className="p-3 rounded-[16px] bg-[var(--nx-danger-bg)] border border-[var(--nx-danger)]/20 text-xs space-y-1">
-                      <div className="font-semibold flex items-center gap-1.5 text-[var(--nx-danger)]">
-                        <XCircle className="w-4 h-4 shrink-0" />
+                    <div className="p-3 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-xs space-y-1">
+                      <div className="font-semibold flex items-center gap-1.5 text-[var(--nx-ink)]">
+                        <XCircle className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
                         <span>Alasan Penolakan:</span>
                       </div>
-                      <p className="text-[var(--nx-text)] leading-relaxed">{doc.rejection_reason}</p>
+                      <p className="text-[var(--nx-ink)] leading-relaxed">{doc.rejection_reason}</p>
                     </div>
                   )}
                 </div>
 
                 {/* Footer and Actions */}
                 <div className="flex items-center justify-between pt-3 border-t border-[var(--nx-hairline)] text-xs">
-                  <span className="text-xs text-[var(--nx-text-2)] nx-tabular">
+                  <span className="text-xs text-[var(--nx-ink)] nx-tabular">
                     {new Date(doc.created_at).toLocaleDateString('id-ID')}
                   </span>
 
@@ -358,9 +357,9 @@ export function EmployeeDocumentsPage() {
                       <Button
                         type="button"
                         variant="ghost"
-                        size="sm"
+                        size="xs"
                         onClick={() => setIsUploadOpen(true)}
-                        className="text-[var(--nx-danger)] hover:bg-[var(--nx-danger-bg)]"
+                        className="text-[var(--nx-ink)] hover:bg-[var(--nx-field)]"
                       >
                         Unggah Ulang
                       </Button>
@@ -368,16 +367,17 @@ export function EmployeeDocumentsPage() {
                     <Button
                       type="button"
                       variant="secondary"
-                      size="sm"
+                      size="xs"
                       onClick={() => handleDownload(doc)}
                       disabled={activeDownloadId === doc.id}
+                      className="text-[var(--nx-ink)]"
                       title="Unduh Dokumen Resmi"
                       aria-label="Unduh Dokumen Resmi"
                     >
                       {activeDownloadId === doc.id ? (
-                        <span className="w-3.5 h-3.5 border-2 border-[var(--nx-brand)] border-t-transparent rounded-full animate-spin" />
+                        <span className="w-3.5 h-3.5 border-2 border-[var(--nx-ink)] border-t-transparent rounded-full animate-spin" />
                       ) : (
-                        <Download className="w-3.5 h-3.5" />
+                        <Download />
                       )}
                       <span>{isAr ? 'تحميل' : 'Lihat'}</span>
                     </Button>
@@ -388,6 +388,9 @@ export function EmployeeDocumentsPage() {
           })}
         </div>
       )}
+
+      {/* Official Letters Request & QR Download */}
+      <OfficialLetterSection mode="employee" />
 
       {/* Upload Modal */}
       <DocumentUploadModal

@@ -1,15 +1,28 @@
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Menu,
   Award,
   Megaphone,
   Building2,
+  CalendarDays,
+  ClipboardCheck,
+  SlidersHorizontal,
   Clock,
   ClockAlert,
   FileText,
+  ChevronDown,
   ChevronRight,
   LogOut,
   Monitor,
+  Smartphone,
+  Compass,
+  AlertTriangle,
+  Target,
+  BookOpen,
+  Globe,
+  SunMoon,
+  ArrowRightLeft,
+  Search,
   Briefcase,
   UserPlus,
   UserCog,
@@ -18,61 +31,58 @@ import {
   BarChart3,
   ShieldCheck,
   Database,
-  Smartphone,
+  Settings,
   Users,
-  Compass,
-  AlertTriangle,
-  Target,
-  BookOpen,
-  Globe,
-  SunMoon,
-  ArrowRightLeft,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import {
   isSuperAdmin,
   getShellForRoles,
-  getRolePortalInfo,
-  getPrimaryRole,
   canAccessModule,
   canSwitchRole,
+  getDashboardsForRoles,
+  shouldUseLeaveApprovalMenuLabel,
+  isAdminHrLeaveAccordionRole,
 } from '../../modules/auth/scopeResolver';
 import type { AppModule } from '../../types/auth';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
 import { LocaleToggle } from '../../components/layout/LocaleToggle';
 import { RoleSwitcher } from '../../components/layout/RoleSwitcher';
 import { Avatar } from '../../components/common/Avatar';
-import { Badge } from '../../components/ui';
-import { getStoredEmployees } from '../../modules/employees/initialEmployees';
+import { UxPreferencesPanel, openCommandPalette } from '../../components/ux';
+import { getStoredEmployeesReadonly } from '../../modules/employees/initialEmployees';
 import { mockCurrentUser } from '../../data/mockData';
+import { resetViewportScrollToTop } from '../../utils/scrollReset';
+import { preloadRouteByPath } from '../../utils/routePreloader';
 
 export function EmployeeMenuPage() {
   const navigate = useNavigate();
-  const { profile, activeInstitution, roles, assignedRoles, shellKind, logout } = useAuthStore();
+  const { profile, activeInstitution, roles, assignedRoles, activeRoleCode, shellKind, logout } = useAuthStore();
   const { locale, activeViewMode, setActiveViewMode } = useUIStore();
   const isAr = locale === 'ar';
+  const [isLeaveAccordionOpen, setIsLeaveAccordionOpen] = useState(true);
 
-  const verifiedShell = shellKind || getShellForRoles(roles);
+  const verifiedShell = roles.length > 0 ? getShellForRoles(roles) : shellKind || 'employee';
   const canPreview = Boolean(
     (import.meta.env.DEV || import.meta.env.MODE === 'test') && isSuperAdmin(roles)
   );
   const effectiveShell = canPreview ? activeViewMode : verifiedShell;
   const isAdminView =
     effectiveShell === 'admin' &&
-    (import.meta.env.MODE !== 'test' || roles.some((r) => r.role_code === 'admin_hr'));
+    (import.meta.env.MODE !== 'test' || !isSuperAdmin(roles) || roles.some((r) => r.role_code === 'admin_hr'));
+  const isAdminHrLeaveAccordion = isAdminView && isAdminHrLeaveAccordionRole(roles, activeRoleCode);
 
-  const primaryRoleCode = getPrimaryRole(roles);
-  const portalInfo = getRolePortalInfo(primaryRoleCode);
-
-  // Resolve matching employee from stored master database
-  const storedEmployees = getStoredEmployees();
-  const employee = storedEmployees.find(
-    (e) =>
-      (profile?.employee_id && e.id === profile.employee_id) ||
-      (profile?.email && e.email?.toLowerCase() === profile.email.toLowerCase()) ||
-      (profile?.full_name && e.full_name.toLowerCase() === profile.full_name.toLowerCase())
-  );
+  // Resolve matching employee from stored master database (zero-clone memoized lookup)
+  const employee = useMemo(() => {
+    const storedEmployees = getStoredEmployeesReadonly();
+    return storedEmployees.find(
+      (e) =>
+        (profile?.employee_id && e.id === profile.employee_id) ||
+        (profile?.email && e.email?.toLowerCase() === profile.email.toLowerCase()) ||
+        (profile?.full_name && e.full_name.toLowerCase() === profile.full_name.toLowerCase())
+    );
+  }, [profile?.employee_id, profile?.email, profile?.full_name]);
 
   const fullName = employee?.full_name || profile?.full_name || mockCurrentUser.fullName;
   const branchName =
@@ -96,14 +106,22 @@ export function EmployeeMenuPage() {
     navigate('/login', { replace: true });
   };
 
-  // Menu-menu pegawai yang belum tertampilkan pada bottom navbar
-  const employeeAdditionalMenus = [
+  // Menu-menu layanan mandiri pegawai (disinkronkan dengan Desktop EmployeeShell & hak akses modul)
+  const employeeMenuCandidates: {
+    to: string;
+    title: string;
+    subtitle: string;
+    icon: typeof Users;
+    badge: string;
+    colorClass: string;
+    requiredModule?: AppModule;
+  }[] = [
     {
       to: '/permissions',
       title: isAr ? 'طلب الاستئذان' : 'Izin Pegawai',
       subtitle: isAr
-        ? 'طلب إذن مغادرة المكتب والمعهد والتأخر أو عدم تسجيل البصمة'
-        : 'Izin meninggalkan kantor, komplek pesantren, atau dispensasi fingerprint Solution P208',
+        ? 'طلب إذن مغادرة المكتب أو البصمة'
+        : 'Izin keluar kantor & dispensasi absensi',
       icon: ClockAlert,
       badge: isAr ? 'إذن' : 'Approval Kadiv',
       colorClass: '',
@@ -112,38 +130,39 @@ export function EmployeeMenuPage() {
       to: '/documents',
       title: isAr ? 'الوثائق الرسمية' : 'Dokumen Pegawai',
       subtitle: isAr
-        ? 'رفع وإدارة وثائق الهوية والشهادات والملفات الشخصية'
-        : 'Unggah dan arsip berkas KTP, KK, Ijazah, dan dokumen penting',
+        ? 'رفع وإدارة وثائق الهوية والشهادات'
+        : 'Arsip berkas KTP, KK & ijazah',
       icon: FileText,
       badge: isAr ? 'الوثائق' : 'Pribadi',
       colorClass: '',
+      requiredModule: effectiveShell === 'admin' ? 'documents' : undefined,
     },
     {
-      to: '/employees',
+      to: effectiveShell === 'employee' ? '/employees' : '/profile',
       title: isAr ? 'ملف الموظف' : 'Profil Pegawai',
       subtitle: isAr
-        ? 'البيانات الشخصية والمهنية الرسمية وإمكانية تعديل البيانات'
-        : 'Kelola & edit data diri, identitas, kepegawaian & kontak',
+        ? 'البيانات الشخصية والمهنية وتعديلها'
+        : 'Data diri, identitas & kontak',
       icon: Users,
-      badge: isAr ? 'الملف' : 'Data Pegawai & Edit',
+      badge: isAr ? 'الملف' : 'Profil Diri',
       colorClass: '',
     },
     {
       to: '/performance',
       title: isAr ? 'تقييم الأداء' : 'Penilaian Kinerja',
       subtitle: isAr
-        ? 'مؤشرات الأداء الرئيسية والتقييمات الدورية للفصل'
-        : 'Review target KPI, evaluasi berkala, dan umpan balik pimpinan',
+        ? 'مؤشرات الأداء والتقييمات الدورية'
+        : 'Evaluasi berkala & umpan balik',
       icon: Award,
-      badge: isAr ? 'التقييم' : 'KPI & Evaluasi',
+      badge: isAr ? 'التقييم' : 'Evaluasi',
       colorClass: '',
     },
     {
       to: '/announcements',
       title: isAr ? 'الإعلانات والتعميمات' : 'Pengumuman & Siaran',
       subtitle: isAr
-        ? 'التعميمات الرسمية للمؤسسة وإعلانات المعهد'
-        : 'Papan pengumuman resmi yayasan & agenda internal',
+        ? 'التعميمات الرسمية وإعلانات المعهد'
+        : 'Informasi resmi yayasan & agenda internal',
       icon: Megaphone,
       badge: isAr ? 'تنبيهات' : 'Informasi',
       colorClass: '',
@@ -152,28 +171,30 @@ export function EmployeeMenuPage() {
       to: '/attendance',
       title: isAr ? 'سجل الحضور الذاتي' : 'Presensi Mandiri',
       subtitle: isAr
-        ? 'سجل بصمة الحضور والانصراف لماكينة Solution P208'
-        : 'Riwayat log mesin Solution P208 dan jam kerja',
+        ? 'سجل بصمة الحضور والانصراف'
+        : 'Log presensi mesin & jam kerja',
       icon: Clock,
       badge: isAr ? 'البصمة' : 'Solution P208',
       colorClass: '',
+      requiredModule: 'attendance',
     },
     {
       to: '/organization',
       title: isAr ? 'الهيكل التنظيمي' : 'Struktur Organisasi',
       subtitle: isAr
         ? 'مخطط الهيكل الإداري ووحدات المعهد'
-        : 'Hierarki unit kerja dan tata kelola yayasan',
+        : 'Hierarki unit kerja yayasan',
       icon: Building2,
       badge: isAr ? 'الهيكل' : 'Bagan Yayasan',
       colorClass: '',
+      requiredModule: 'organization',
     },
     {
       to: '/kpi',
       title: isAr ? 'مؤشرات الأداء (KPI)' : 'KPI Pegawai',
       subtitle: isAr
-        ? 'متابعة مؤشرات الأداء الفردية ورصد الدرجات والتقييم'
-        : 'Indikator kinerja utama mandiri, bobot nilai, dan evaluasi berkala',
+        ? 'متابعة مؤشرات الأداء الفردية والدرجات'
+        : 'Indikator kinerja mandiri & bobot nilai',
       icon: Target,
       badge: isAr ? 'مؤشرات' : 'Target & Skor',
       colorClass: '',
@@ -182,7 +203,7 @@ export function EmployeeMenuPage() {
       to: '/sop',
       title: isAr ? 'إجراءات العمل (SOP)' : 'SOP Kerja',
       subtitle: isAr
-        ? 'دليل الإجراءات القياسية والخطوات الإلزامية لمهام العمل'
+        ? 'دليل الإجراءات القياسية لمهام العمل'
         : 'Direktori standar prosedur kerja resmi seluruh pegawai pesantren',
       icon: BookOpen,
       badge: isAr ? 'دليل' : 'Semua Pegawai',
@@ -198,14 +219,31 @@ export function EmployeeMenuPage() {
       badge: isAr ? 'فترة التبييض' : 'Disiplin & Pemutihan',
       colorClass: '',
     },
+    {
+      to: '/settings',
+      title: isAr ? 'الإعدادات' : 'Pengaturan',
+      subtitle: isAr
+        ? 'المظهر واللغة ومواقيت الصلاة والإشعارات'
+        : 'Tema, bahasa, waktu sholat & notifikasi',
+      icon: Settings,
+      badge: isAr ? 'التخصيص' : 'Preferensi',
+      colorClass: '',
+      requiredModule: 'settings',
+    },
   ];
+
+  const employeeAdditionalMenus = employeeMenuCandidates.filter(
+    (item) =>
+      !item.requiredModule ||
+      canAccessModule(roles, item.requiredModule, activeInstitution?.id)
+  );
 
   // Seluruh kandidat menu admin yang difilter strictly berdasarkan hak akses peran
   const allAdminCandidateMenus: {
     to: string;
     title: string;
     subtitle: string;
-    icon: typeof Menu;
+    icon: typeof Users;
     badge: string;
     colorClass: string;
     module: AppModule;
@@ -264,6 +302,51 @@ export function EmployeeMenuPage() {
       badge: isAr ? 'العقود' : 'PKWT/PKWTT',
       colorClass: '',
       module: 'contracts',
+    },
+    {
+      to: '/documents',
+      title: isAr ? 'مركز الوثائق' : 'Pusat Dokumen',
+      subtitle: isAr
+        ? 'إدارة ومراجعة وثائق الموظفين الرسمية'
+        : 'Verifikasi dan arsip dokumen kepegawaian resmi',
+      icon: FileText,
+      badge: isAr ? 'الوثائق' : 'Arsip & Verifikasi',
+      colorClass: '',
+      module: 'documents',
+    },
+    {
+      to: '/leave',
+      title: shouldUseLeaveApprovalMenuLabel(roles)
+        ? isAr
+          ? 'اعتماد الإجازات'
+          : 'Persetujuan Cuti'
+        : isAr
+          ? 'الإجازات'
+          : 'Cuti',
+      subtitle: isAr
+        ? 'مراجعة واعتماد طلبات الإجازات وموازنة الحصص'
+        : 'Kelola pengajuan cuti pegawai & kuota cuti unit',
+      icon: CalendarDays,
+      badge: shouldUseLeaveApprovalMenuLabel(roles)
+        ? isAr
+          ? 'اعتماد الإجازات'
+          : 'Persetujuan Cuti'
+        : isAr
+          ? 'الإجازات'
+          : 'Cuti',
+      colorClass: '',
+      module: 'leave_approval',
+    },
+    {
+      to: '/permissions',
+      title: isAr ? 'اعتماد الأذونات' : 'Persetujuan Izin',
+      subtitle: isAr
+        ? 'مراجعة واعتماد طلبات الاستئذان والتأخير'
+        : 'Tinjau dan setujui pengajuan izin keluar/dispensasi pegawai',
+      icon: ClockAlert,
+      badge: isAr ? 'الأذونات' : 'Approval Izin',
+      colorClass: '',
+      module: 'permission_approval',
     },
     {
       to: '/performance',
@@ -386,6 +469,17 @@ export function EmployeeMenuPage() {
       colorClass: '',
       module: 'migration',
     },
+    {
+      to: '/settings',
+      title: isAr ? 'الإعدادات' : 'Pengaturan',
+      subtitle: isAr
+        ? 'المظهر واللغة ومواقيت الصلاة والقبلة والإشعارات وحساب التطبيق'
+        : 'Tema, bahasa, lokasi waktu sholat & kiblat, push notifikasi, dan aplikasi',
+      icon: Settings,
+      badge: isAr ? 'التخصيص' : 'Semua Portal',
+      colorClass: '',
+      module: 'settings',
+    },
   ];
 
   // Filter menu admin strictly berdasarkan modul yang diizinkan untuk peran pengguna
@@ -398,102 +492,86 @@ export function EmployeeMenuPage() {
   const secondaryMenus = additionalMenus.slice(4);
 
   return (
-    <div className="space-y-6 max-w-2xl mx-auto pb-8 animate-fadeIn">
+    <div className="space-y-5 max-w-2xl mx-auto pb-8 animate-fadeIn">
       {/* Header Halaman Menu */}
-      <div className="space-y-1.5">
-        <div className="flex items-center gap-2">
-          <Menu className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
-          <span className="nx-eyebrow">
-            {isAdminView
-              ? isAr ? 'بوابة الإدارة' : 'Administrasi Yayasan'
-              : isAr ? 'بوابة الموظف' : 'Portal Pegawai'}
-          </span>
-        </div>
+      <div className="space-y-1">
         <h1 className="nx-display-title">
           {isAr ? 'قائمة المزيد' : 'Menu Lainnya'}
         </h1>
-        <p className="text-sm text-[var(--nx-text-2)] leading-relaxed">
+        <p className="nx-page-subtitle leading-snug">
           {isAdminView
-            ? isAr ? 'الوصول السريع إلى كافة وحدات الإدارة' : 'Pusat akses modul & tata kelola administrasi yayasan'
-            : isAr ? 'الوصول السريع إلى باقي خدمات وبوابة الموظف' : 'Pusat akses layanan lengkap & menu mandiri pegawai'}
+            ? isAr ? 'وحدات الإدارة وتفضيلات الحساب' : 'Modul administrasi & preferensi akun'
+            : isAr ? 'الخدمات الإضافية وتفضيلات الحساب' : 'Layanan tambahan & preferensi akun'}
         </p>
       </div>
 
-      {/* Ringkasan Profil / Status Card */}
-      <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-medium text-[var(--nx-text-2)]">
-              {isAr ? 'حالة التوظيف' : 'Status Kepegawaian'}
-            </span>
-            <span className="text-xs text-[var(--nx-text-3)]" aria-hidden="true">•</span>
-            <span className="text-xs font-semibold text-[var(--nx-brand)]">
-              {isAr ? portalInfo.portalNameAr : portalInfo.portalNameId}
-            </span>
-          </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--nx-success-bg)] text-[var(--nx-success)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-success)]" />
+      {/* Ringkasan Profil / Status Card (Compact) */}
+      <div className="rounded-[22px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 space-y-3 text-[var(--nx-ink)]">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-[var(--nx-ink)] opacity-65">
+            {isAr ? 'حالة التوظيف' : 'Status Kepegawaian'}
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--nx-ink)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-ink)]" />
             <span>{isAr ? 'موظف نشط' : 'Pegawai Aktif'}</span>
           </span>
         </div>
 
-        <div className="flex items-center gap-3.5">
-          <Avatar name={fullName} src={profile?.avatar_url} size="md" />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-medium text-[var(--nx-text)] truncate">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Avatar name={fullName} src={profile?.avatar_url} size="sm" />
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-[var(--nx-ink)] truncate">
                 {fullName}
               </h3>
-              <span className="shrink-0 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] nx-tabular">
-                {employeeCode}
-              </span>
+              <p className="text-xs text-[var(--nx-ink)] opacity-70 truncate mt-0.5">
+                <span className="nx-tabular">{employeeCode}</span> • {primaryRole} • {branchName}
+              </p>
             </div>
-            <p className="text-[13px] text-[var(--nx-text-2)] truncate mt-0.5">
-              {primaryRole} • {branchName}
-            </p>
           </div>
-        </div>
 
-        <Link
-          to="/employees"
-          className="w-full h-11 px-4 rounded-full text-[13px] font-medium bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-[var(--nx-text)] flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]"
-        >
-          <Users className="w-4 h-4 text-[var(--nx-brand)]" />
-          <span>{isAr ? 'عرض وتعديل بيانات الموظف كاملة' : 'Lihat & Kelola Profil Lengkap'}</span>
-          <ChevronRight className="w-4 h-4 text-[var(--nx-text-3)] rtl:rotate-180" />
-        </Link>
+          <Link
+            to={effectiveShell === 'employee' ? '/employees' : '/profile'}
+            onPointerEnter={() => preloadRouteByPath(effectiveShell === 'employee' ? '/employees' : '/profile', effectiveShell)}
+            onTouchStart={() => preloadRouteByPath(effectiveShell === 'employee' ? '/employees' : '/profile', effectiveShell)}
+            onFocus={() => preloadRouteByPath(effectiveShell === 'employee' ? '/employees' : '/profile', effectiveShell)}
+            className="h-9 px-3.5 rounded-full text-xs font-medium bg-[var(--nx-field)] border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-pressed)] text-[var(--nx-ink)] inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]"
+          >
+            <span>{isAr ? 'عرض وتعديل بيانات الموظف كاملة' : 'Lihat & Kelola Profil Lengkap'}</span>
+            <ChevronRight className="w-3.5 h-3.5 text-[var(--nx-ink)] rtl:rotate-180 shrink-0" />
+          </Link>
+        </div>
       </div>
 
       {/* Section: Menu Layanan Tambahan */}
-      <div className="space-y-3">
-        <h2 className="nx-section-title">
+      <div className="space-y-2.5">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--nx-ink)] opacity-65">
           {isAr ? 'الخدمات الإضافية' : 'Menu Layanan Tambahan'}
         </h2>
 
-        {/* Featured 2-Column Tile Cards (.nx-tile-card) */}
+        {/* Featured 2-Column Minimalist Tiles (.nx-tile-card) */}
         {featuredMenus.length > 0 && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
             {featuredMenus.map((menu) => {
               const Icon = menu.icon;
               return (
                 <Link
                   key={menu.to}
                   to={menu.to}
-                  className="nx-tile-card group focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]"
+                  onPointerEnter={() => preloadRouteByPath(menu.to, effectiveShell)}
+                  onPointerDown={() => preloadRouteByPath(menu.to, effectiveShell)}
+                  onTouchStart={() => preloadRouteByPath(menu.to, effectiveShell)}
+                  onFocus={() => preloadRouteByPath(menu.to, effectiveShell)}
+                  className="nx-tile-card !min-h-0 !p-4 !rounded-[20px] justify-start gap-3 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="nx-tile-icon-pill shrink-0">
-                      <Icon className="w-5 h-5 stroke-[1.75]" />
-                    </span>
-                    <Badge variant="outline" className="text-[10px] font-medium truncate max-w-[110px]">
-                      {menu.badge}
-                    </Badge>
-                  </div>
-                  <div className="mt-3 space-y-1">
-                    <h4 className="text-[15px] font-medium text-[var(--nx-text)] group-hover:text-[var(--nx-brand)] transition-colors leading-snug">
+                  <span className="nx-tile-icon-pill shrink-0">
+                    <Icon className="w-4 h-4 stroke-[1.6] text-[var(--nx-ink)]" />
+                  </span>
+                  <div className="min-w-0">
+                    <h4 className="text-[14px] font-semibold text-[var(--nx-ink)] leading-snug truncate">
                       {menu.title}
                     </h4>
-                    <p className="text-xs text-[var(--nx-text-2)] line-clamp-2 leading-relaxed">
+                    <p className="text-xs text-[var(--nx-ink)] opacity-65 truncate mt-0.5">
                       {menu.subtitle}
                     </p>
                   </div>
@@ -503,37 +581,110 @@ export function EmployeeMenuPage() {
           </div>
         )}
 
-        {/* Secondary Horizontal Row Cards (.nx-row-card) */}
+        {/* Unified Grouped List Container (.nx-row-card) */}
         {secondaryMenus.length > 0 && (
-          <div className="space-y-2.5 pt-1">
+          <div
+            data-testid="menu-secondary-list"
+            className="rounded-[22px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] overflow-hidden divide-y divide-[var(--nx-hairline)]"
+          >
             {secondaryMenus.map((menu) => {
               const Icon = menu.icon;
+              if (menu.to === '/leave' && isAdminHrLeaveAccordion) {
+                return (
+                  <div key={menu.to} className="bg-transparent">
+                    <button
+                      type="button"
+                      data-testid="menu-accordion-leave"
+                      aria-expanded={isLeaveAccordionOpen}
+                      aria-controls="mobile-menu-accordion-leave"
+                      onClick={() => setIsLeaveAccordionOpen((prev) => !prev)}
+                      className="nx-row-card w-full !border-0 !rounded-none !min-h-[54px] !px-4 sm:!px-5 !py-3.5 justify-between gap-3 bg-transparent hover:bg-[var(--nx-field)] active:!scale-100 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)] cursor-pointer text-start"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <Icon className="w-4 h-4 stroke-[1.6] text-[var(--nx-ink)] opacity-80 shrink-0" />
+                        <h4 className="text-[14px] font-medium text-[var(--nx-ink)] truncate">
+                          {isAr ? 'الإجازات' : 'Cuti'}
+                        </h4>
+                      </div>
+                      <ChevronDown
+                        aria-hidden="true"
+                        className={`w-4 h-4 text-[var(--nx-ink)] opacity-55 transition-transform duration-200 shrink-0 ${
+                          isLeaveAccordionOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {isLeaveAccordionOpen && (
+                      <div
+                        id="mobile-menu-accordion-leave"
+                        data-testid="menu-accordion-panel-leave"
+                        className="bg-[var(--nx-field)] border-t border-[var(--nx-hairline)] divide-y divide-[var(--nx-hairline)]"
+                      >
+                        <Link
+                          to="/leave"
+                          data-testid="menu-subitem-leave-approvals"
+                          onPointerEnter={() => preloadRouteByPath('/leave', effectiveShell)}
+                          onPointerDown={() => preloadRouteByPath('/leave', effectiveShell)}
+                          onTouchStart={() => preloadRouteByPath('/leave', effectiveShell)}
+                          onFocus={() => preloadRouteByPath('/leave', effectiveShell)}
+                          className="nx-row-card !border-0 !rounded-none !min-h-[48px] !ps-10 !pe-4 sm:!pe-5 !py-3 justify-between gap-3 bg-transparent hover:bg-[var(--nx-surface-pressed)] active:!scale-100 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <ClipboardCheck className="w-4 h-4 stroke-[1.6] text-[var(--nx-ink)] opacity-75 shrink-0" />
+                            <span className="text-[13px] font-medium text-[var(--nx-ink)] truncate">
+                              {isAr ? 'اعتماد الإجازات' : 'Persetujuan Cuti'}
+                            </span>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-[var(--nx-ink)] opacity-50 rtl:rotate-180 shrink-0" />
+                        </Link>
+                        <Link
+                          to="/leave/config"
+                          data-testid="menu-subitem-leave-config"
+                          onPointerEnter={() => preloadRouteByPath('/leave/config', effectiveShell)}
+                          onPointerDown={() => preloadRouteByPath('/leave/config', effectiveShell)}
+                          onTouchStart={() => preloadRouteByPath('/leave/config', effectiveShell)}
+                          onFocus={() => preloadRouteByPath('/leave/config', effectiveShell)}
+                          className="nx-row-card !border-0 !rounded-none !min-h-[48px] !ps-10 !pe-4 sm:!pe-5 !py-3 justify-between gap-3 bg-transparent hover:bg-[var(--nx-surface-pressed)] active:!scale-100 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <SlidersHorizontal className="w-4 h-4 stroke-[1.6] text-[var(--nx-ink)] opacity-75 shrink-0" />
+                            <span className="text-[13px] font-medium text-[var(--nx-ink)] truncate">
+                              {isAr ? 'إعدادات إجازات الموظفين' : 'Konfigurasi Cuti Pegawai'}
+                            </span>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-[var(--nx-ink)] opacity-50 rtl:rotate-180 shrink-0" />
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
               return (
                 <Link
                   key={menu.to}
                   to={menu.to}
-                  className="nx-row-card group focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]"
+                  onPointerEnter={() => preloadRouteByPath(menu.to, effectiveShell)}
+                  onPointerDown={() => preloadRouteByPath(menu.to, effectiveShell)}
+                  onTouchStart={() => preloadRouteByPath(menu.to, effectiveShell)}
+                  onFocus={() => preloadRouteByPath(menu.to, effectiveShell)}
+                  className="nx-row-card !border-0 !rounded-none !min-h-[54px] !px-4 sm:!px-5 !py-3.5 justify-between gap-3 bg-transparent hover:bg-[var(--nx-field)] active:!scale-100 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-focus)]"
                 >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <span className="w-11 h-11 rounded-[16px] bg-[var(--nx-field)] text-[var(--nx-text)] flex items-center justify-center shrink-0">
-                      <Icon className="w-5 h-5 stroke-[1.75] text-[var(--nx-text-2)] group-hover:text-[var(--nx-brand)] transition-colors" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h4 className="text-[15px] font-medium text-[var(--nx-text)] group-hover:text-[var(--nx-brand)] transition-colors truncate">
-                          {menu.title}
-                        </h4>
-                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)]">
-                          {menu.badge}
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <Icon className="w-4 h-4 stroke-[1.6] text-[var(--nx-ink)] opacity-80 shrink-0" />
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <h4 className="text-[14px] font-medium text-[var(--nx-ink)] truncate">
+                        {menu.title}
+                      </h4>
+                      {menu.to === '/disciplinary' && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--nx-ink)] opacity-60 shrink-0">
+                          <span aria-hidden="true">•</span>
+                          <span>{menu.badge}</span>
                         </span>
-                      </div>
-                      <p className="text-xs text-[var(--nx-text-2)] truncate mt-0.5">
-                        {menu.subtitle}
-                      </p>
+                      )}
                     </div>
                   </div>
 
-                  <ChevronRight className="w-4 h-4 text-[var(--nx-text-3)] group-hover:text-[var(--nx-brand)] rtl:rotate-180 shrink-0" />
+                  <ChevronRight className="w-4 h-4 text-[var(--nx-ink)] opacity-50 group-hover:opacity-85 group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5 transition-all shrink-0" />
                 </Link>
               );
             })}
@@ -542,40 +693,77 @@ export function EmployeeMenuPage() {
       </div>
 
       {/* Pengaturan & Preferensi */}
-      <div className="space-y-3 pt-1">
-        <h2 className="nx-section-title">
+      <div className="space-y-2.5 pt-1">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--nx-ink)] opacity-65">
           {isAr ? 'التفضيلات والحساب' : 'Pengaturan & Preferensi'}
         </h2>
 
-        <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] overflow-hidden divide-y divide-[var(--nx-hairline)] text-sm">
+        <div
+          data-testid="menu-preferences-card"
+          className="rounded-[22px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] divide-y divide-[var(--nx-hairline)] text-[13px] text-[var(--nx-ink)] [&>*:first-child]:rounded-t-[21px] [&>*:last-child]:rounded-b-[21px]"
+        >
           {/* Beralih Peran (Multi-Role) */}
-          {canSwitchRole(assignedRoles?.length ? assignedRoles : roles) && (
-            <div className="px-5 py-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 text-[var(--nx-text)] font-medium">
-                <ArrowRightLeft className="w-4 h-4 text-[var(--nx-text-2)] shrink-0" />
-                <span>{isAr ? 'الدور النشط' : 'Peran Aktif'}</span>
+          {(() => {
+            const effectiveAssigned = assignedRoles?.length ? assignedRoles : roles;
+            if (!canSwitchRole(effectiveAssigned)) return null;
+            const roleCount = getDashboardsForRoles(effectiveAssigned).length;
+            return (
+              <div
+                data-testid="menu-active-role-row"
+                className="px-4 py-2.5 min-h-[52px] flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 text-[var(--nx-ink)] font-medium min-w-0">
+                  <ArrowRightLeft className="w-4 h-4 text-[var(--nx-ink)] opacity-75 shrink-0" />
+                  <div className="min-w-0 flex flex-col leading-tight">
+                    <span>{isAr ? 'الدور النشط' : 'Peran Aktif'}</span>
+                    <span className="text-[11px] font-normal opacity-65 mt-0.5 nx-tabular">
+                      {isAr
+                        ? `${roleCount} أدوار متاحة في هذا الحساب`
+                        : `${roleCount} peran tersedia di akun ini`}
+                    </span>
+                  </div>
+                </div>
+                <RoleSwitcher variant="topbar" />
               </div>
-              <RoleSwitcher variant="topbar" />
-            </div>
-          )}
+            );
+          })()}
 
           {/* Bahasa Tampilan */}
-          <div className="px-5 py-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 text-[var(--nx-text)] font-medium">
-              <Globe className="w-4 h-4 text-[var(--nx-text-2)] shrink-0" />
+          <div className="px-4 py-2.5 min-h-[48px] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 text-[var(--nx-ink)] font-medium">
+              <Globe className="w-4 h-4 text-[var(--nx-ink)] opacity-75 shrink-0" />
               <span>{isAr ? 'اللغة' : 'Bahasa Tampilan'}</span>
             </div>
             <LocaleToggle />
           </div>
 
           {/* Tema Gelap / Terang */}
-          <div className="px-5 py-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 text-[var(--nx-text)] font-medium">
-              <SunMoon className="w-4 h-4 text-[var(--nx-text-2)] shrink-0" />
+          <div className="px-4 py-2.5 min-h-[48px] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 text-[var(--nx-ink)] font-medium">
+              <SunMoon className="w-4 h-4 text-[var(--nx-ink)] opacity-75 shrink-0" />
               <span>{isAr ? 'المظهر' : 'Tema Tampilan'}</span>
             </div>
             <ThemeToggle />
           </div>
+
+          {/* Pencarian Cepat Ctrl+K — [Prinsip: 26. HMW & 36. Findability] */}
+          <button
+            type="button"
+            onClick={() => openCommandPalette()}
+            data-testid="menu-open-command-palette"
+            className="w-full min-h-[48px] px-4 py-2.5 flex items-center justify-between text-[var(--nx-ink)] hover:bg-[var(--nx-field)] transition-colors cursor-pointer text-start font-medium"
+          >
+            <div className="flex items-center gap-3">
+              <Search className="w-4 h-4 text-[var(--nx-ink)] opacity-75 shrink-0" aria-hidden="true" />
+              <span>{isAr ? 'البحث السريع عن جميع الخدمات' : 'Cari Cepat Layanan'}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[11px] font-medium opacity-70">
+                Ctrl+K
+              </kbd>
+              <ChevronRight className="w-4 h-4 text-[var(--nx-ink)] opacity-55 rtl:rotate-180 shrink-0" aria-hidden="true" />
+            </div>
+          </button>
 
           {/* Perspective Switcher (Super Admin Dev Preview) */}
           {canPreview && (
@@ -584,35 +772,40 @@ export function EmployeeMenuPage() {
               onClick={() => {
                 const nextMode = activeViewMode === 'employee' ? 'admin' : 'employee';
                 setActiveViewMode(nextMode);
+                resetViewportScrollToTop();
                 navigate('/');
               }}
-              className="w-full px-5 py-4 flex items-center justify-between text-[var(--nx-text)] hover:bg-[var(--nx-field)] transition-colors cursor-pointer text-start font-medium"
+              className="w-full min-h-[48px] px-4 py-2.5 flex items-center justify-between text-[var(--nx-ink)] hover:bg-[var(--nx-field)] transition-colors cursor-pointer text-start font-medium"
             >
               <div className="flex items-center gap-3">
                 {activeViewMode === 'employee' ? (
                   <>
-                    <Monitor className="w-4 h-4 text-[var(--nx-brand)] shrink-0" />
+                    <Monitor className="w-4 h-4 text-[var(--nx-ink)] opacity-75 shrink-0" />
                     <span>{isAr ? 'التبديل إلى لوحة الإدارة' : 'Beralih ke Tampilan Admin'}</span>
                   </>
                 ) : (
                   <>
-                    <Smartphone className="w-4 h-4 text-[var(--nx-brand)] shrink-0" />
+                    <Smartphone className="w-4 h-4 text-[var(--nx-ink)] opacity-75 shrink-0" />
                     <span>{isAr ? 'معاينة شاشة الموظف' : 'Pratinjau Mobile Pegawai'}</span>
                   </>
                 )}
               </div>
-              <ChevronRight className="w-4 h-4 text-[var(--nx-text-3)] rtl:rotate-180 shrink-0" />
+              <ChevronRight className="w-4 h-4 text-[var(--nx-ink)] opacity-55 rtl:rotate-180 shrink-0" />
             </button>
           )}
         </div>
 
-        {/* Logout Secondary Pill CTA */}
+        {/* [Prinsip: 05. User-Centered Design] & [Prinsip: 10. Persona] - Preferensi Aksesibilitas & Mode Kerja */}
+        <UxPreferencesPanel />
+
+        {/* Logout Danger Pill CTA */}
         <button
           type="button"
+          data-testid="menu-logout-btn"
           onClick={handleLogout}
-          className="w-full h-12 px-6 rounded-full bg-[var(--nx-surface-pressed)] hover:bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] text-[15px] font-medium flex items-center justify-center gap-2 transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-danger)]"
+          className="w-full h-10 px-4 rounded-full bg-[var(--nx-danger)] dark:bg-red-700 hover:opacity-90 text-white text-[13px] sm:text-sm font-semibold flex items-center justify-center gap-2 transition-[transform,opacity] active:scale-[0.98] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-danger)]"
         >
-          <LogOut className="w-4 h-4 shrink-0" />
+          <LogOut className="w-4 h-4 shrink-0 rtl:rotate-180" />
           <span>{isAr ? 'تسجيل الخروج من الحساب' : 'Keluar dari Akun'}</span>
         </button>
       </div>

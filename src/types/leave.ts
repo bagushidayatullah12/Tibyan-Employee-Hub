@@ -20,7 +20,8 @@ export type LeaveRequestStatus =
   | 'in_review'
   | 'approved'
   | 'rejected'
-  | 'cancelled';
+  | 'cancelled'
+  | 'returned';
 
 export type ApprovalStepStatus = 'pending' | 'approved' | 'rejected' | 'skipped';
 
@@ -62,6 +63,12 @@ export interface ApprovalInstanceStep {
   step_number: number;
   step_label: string;
   approver_role: string;
+  target_unit_id?: string;
+  target_unit_name?: string;
+  target_division_id?: string;
+  target_division_name?: string;
+  approver_name?: string;
+  approver_employee_id?: string;
   assigned_profile_id?: string | null;
   effective_approver_id?: string | null;
   status: ApprovalStepStatus;
@@ -110,6 +117,11 @@ export interface LeaveRequest {
   is_retroactive: boolean;
   cancelled_at?: string | null;
   cancelled_reason?: string | null;
+  returned_at?: string | null;
+  returned_reason?: string | null;
+  returned_days?: number | null;
+  returned_by?: string | null;
+  returned_by_name?: string | null;
   created_at: string;
   updated_at: string;
 
@@ -118,6 +130,8 @@ export interface LeaveRequest {
     id: string;
     full_name: string;
     employee_code: string;
+    unit_name?: string;
+    division_name?: string;
   };
   leave_type?: LeaveType;
   approval_instance?: ApprovalInstance;
@@ -174,6 +188,8 @@ export interface ApprovalActionPayload {
   action: 'approve' | 'reject';
   actor_profile_id: string;
   notes?: string;
+  actor_role?: string;
+  actor_roles?: string[];
 }
 
 export interface UnitLeaveQuota {
@@ -198,6 +214,14 @@ export interface AnnualLeavePeriodConfig {
   updatedBy?: string;
 }
 
+export interface LeaveQuotaReturnItem {
+  request_id: string;
+  returned_days: number;
+  mode: 'full' | 'half';
+  reason?: string;
+  request_snapshot?: LeaveRequest;
+}
+
 export interface EmployeeLeaveOverride {
   id: string;
   employee_id: string;
@@ -210,6 +234,7 @@ export interface EmployeeLeaveOverride {
   annual_leave_quota: number; // Jatah cuti tahunan hasil override (hari)
   used_leave_adjustment?: number; // Penyesuaian cuti terpakai (opsional)
   standard_unit_quota?: number; // Kuota standar unit sebelum override (hari)
+  returned_request_ids?: string[]; // Daftar ID pengajuan cuti yang jatahnya telah dikembalikan HR
   reason: string; // Alasan override (wajib)
   created_at?: string;
   updated_at?: string;
@@ -227,6 +252,8 @@ export interface SetEmployeeLeaveOverridePayload {
   year?: number;
   annual_leave_quota: number;
   used_leave_adjustment?: number;
+  returned_request_ids?: string[];
+  returned_requests?: LeaveQuotaReturnItem[];
   reason: string;
   updated_by?: string;
   updated_by_profile_id?: string;

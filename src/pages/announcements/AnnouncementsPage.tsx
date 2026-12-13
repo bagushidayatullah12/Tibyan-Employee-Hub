@@ -17,9 +17,10 @@ import { getScopeLabel } from '@/utils/notificationEngine';
 import { PageHeader, ModalPortal } from '@/components/common';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
-import { CardSkeleton } from '@/components/feedback/LoadingSkeleton';
+import { CardSkeleton, SectionLoadingState } from '@/components/feedback/LoadingSkeleton';
 import { Button, NativeSelect } from '@/components/ui';
 import { showNativeAlert, showNativeConfirm } from '@/stores/useNativeModalStore';
+import { useDialogAccessibility } from '@/hooks/useDialogAccessibility';
 import {
   Megaphone,
   Plus,
@@ -40,7 +41,7 @@ import {
 } from 'lucide-react';
 
 const MODAL_INPUT_CLASS =
-  'w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]';
+  'w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)] placeholder:opacity-55 focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]';
 
 export const AnnouncementsPage: React.FC = () => {
   const { profile, roles, assignedRoles, activeRoleCode, activeInstitution } = useAuthStore();
@@ -87,6 +88,24 @@ export const AnnouncementsPage: React.FC = () => {
   // Read & Unread Audience Monitoring State
   const [selectedAnnouncementForAudience, setSelectedAnnouncementForAudience] =
     useState<Announcement | null>(null);
+
+  const createDialogCardRef = useRef<HTMLDivElement>(null);
+  const audienceDialogCardRef = useRef<HTMLDivElement>(null);
+
+  useDialogAccessibility({
+    isOpen: createModalOpen,
+    onClose: () => setCreateModalOpen(false),
+    containerRef: createDialogCardRef,
+  });
+
+  useDialogAccessibility({
+    isOpen: Boolean(selectedAnnouncementForAudience || selectedAnnouncementForReceipts),
+    onClose: () => {
+      setSelectedAnnouncementForAudience(null);
+      setSelectedAnnouncementForReceipts(null);
+    },
+    containerRef: audienceDialogCardRef,
+  });
   const [audienceStatus, setAudienceStatus] =
     useState<AnnouncementAudienceStatus | null>(null);
   const [loadingAudience, setLoadingAudience] = useState(false);
@@ -523,13 +542,13 @@ export const AnnouncementsPage: React.FC = () => {
       <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 flex-wrap">
           <div className="relative">
-            <Search className="w-4 h-4 text-[var(--nx-text-3)] pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[var(--nx-ink)] pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cari isi pengumuman..."
-              className="neuo-search-input ps-10 pe-4 py-2 text-xs w-52 sm:w-72"
+              className="neuo-search-input ps-10 pe-4 py-2 text-xs w-52 sm:w-72 text-[var(--nx-ink)]"
             />
           </div>
 
@@ -549,29 +568,24 @@ export const AnnouncementsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => loadAnnouncements({ silent: true, force: true })}
-            className="w-9 h-9 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors cursor-pointer"
+            className="w-9 h-9 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] flex items-center justify-center transition-colors cursor-pointer"
             title="Segarkan data pengumuman"
             aria-label="Segarkan data pengumuman"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[var(--nx-brand)]' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[var(--nx-ink)]' : ''}`} />
           </button>
-          <span className="text-xs text-[var(--nx-text-2)] font-medium">
-            Menampilkan <strong className="nx-tabular text-[var(--nx-text)]">{filteredAnnouncements.length}</strong> pengumuman
+          <span className="text-xs text-[var(--nx-ink)] font-medium">
+            Menampilkan <strong className="nx-tabular text-[var(--nx-ink)]">{filteredAnnouncements.length}</strong> pengumuman
           </span>
         </div>
       </div>
 
       {/* Announcements List */}
       {loading ? (
-        <div className="space-y-4">
+        <div role="status" aria-live="polite" aria-busy="true" className="space-y-4">
           <CardSkeleton />
           <CardSkeleton />
-          <div className="text-center py-2">
-            <p className="text-sm font-medium text-[var(--nx-text)]">Memuat pengumuman...</p>
-            <p className="text-xs text-[var(--nx-text-3)] mt-0.5">
-              Menyelaraskan maklumat terbaru dengan server
-            </p>
-          </div>
+          <span className="sr-only">Memuat pengumuman...</span>
         </div>
       ) : filteredAnnouncements.length === 0 ? (
         <EmptyState
@@ -584,9 +598,9 @@ export const AnnouncementsPage: React.FC = () => {
           {filteredAnnouncements.map((ann) => (
             <div
               key={ann.id}
-              className={`rounded-[24px] bg-[var(--nx-surface)] border p-5 sm:p-6 space-y-4 transition-colors ${
+              className={`rounded-[24px] bg-[var(--nx-surface)] border p-5 sm:p-6 space-y-4 transition-colors text-[var(--nx-ink)] ${
                 ann.priority === 'urgent'
-                  ? 'border-[var(--nx-gold)]/55'
+                  ? 'border-[var(--nx-hairline-strong)]'
                   : 'border-[var(--nx-hairline)]'
               }`}
             >
@@ -599,25 +613,25 @@ export const AnnouncementsPage: React.FC = () => {
                     size="sm"
                   />
 
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
-                    Target: {getScopeLabel(ann.target_scope).id}
+                  <span className="text-[11px] font-medium text-[var(--nx-ink)]">
+                    • Target: {getScopeLabel(ann.target_scope).id}
                   </span>
 
                   {ann.is_mandatory_read && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-danger-bg)] text-[var(--nx-danger)]">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--nx-ink)]">
                       <ShieldAlert className="w-3 h-3" />
                       <span>Wajib Baca</span>
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-3 text-xs text-[var(--nx-text-3)]">
+                <div className="flex items-center gap-3 text-xs text-[var(--nx-ink)]">
                   <span className="flex items-center gap-1 nx-tabular">
                     <Calendar className="w-3.5 h-3.5" />
                     <span>Hingga: {ann.ends_at.split('T')[0]}</span>
                   </span>
                   {ann.is_read_by_me && (
-                    <span className="flex items-center gap-1 text-[var(--nx-success)] font-semibold text-xs">
+                    <span className="flex items-center gap-1 text-[var(--nx-ink)] font-semibold text-xs">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Sudah Dibaca</span>
                     </span>
@@ -627,13 +641,13 @@ export const AnnouncementsPage: React.FC = () => {
 
               {/* Title & Body */}
               <div>
-                <h3 className="text-lg font-semibold text-[var(--nx-text)]">{ann.title}</h3>
-                <p className="text-xs text-[var(--nx-text-3)] mt-0.5">
+                <h3 className="text-lg font-semibold text-[var(--nx-ink)]">{ann.title}</h3>
+                <p className="text-xs text-[var(--nx-ink)] mt-0.5">
                   Diterbitkan oleh: {ann.author_name || 'Sekretariat Yayasan'}
                 </p>
               </div>
 
-              <div className="p-4 bg-[var(--nx-field)] rounded-[16px] border border-[var(--nx-hairline)] text-xs text-[var(--nx-text-2)] whitespace-pre-line leading-relaxed">
+              <div className="p-4 bg-[var(--nx-field)] rounded-[16px] border border-[var(--nx-hairline)] text-xs text-[var(--nx-ink)] whitespace-pre-line leading-relaxed">
                 {ann.body}
               </div>
 
@@ -648,13 +662,13 @@ export const AnnouncementsPage: React.FC = () => {
                         type: 'info',
                       })
                     }
-                    className="inline-flex items-center gap-1.5 text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-[var(--nx-ink)] font-semibold hover:underline cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Lampiran: {ann.attachment_name}</span>
                   </button>
                 ) : (
-                  <span className="text-[var(--nx-text-3)] text-xs">Tidak ada lampiran berkas</span>
+                  <span className="text-[var(--nx-ink)] text-xs">Tidak ada lampiran berkas</span>
                 )}
 
                 <div className="flex items-center gap-2 flex-wrap">
@@ -665,7 +679,7 @@ export const AnnouncementsPage: React.FC = () => {
                       size="sm"
                       onClick={() => handleMarkAsRead(ann)}
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--nx-success)]" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                       <span>Tandai Sudah Dibaca</span>
                     </Button>
                   )}
@@ -675,11 +689,11 @@ export const AnnouncementsPage: React.FC = () => {
                       type="button"
                       onClick={() => handleViewReceipts(ann)}
                       data-testid={`view-audience-btn-${ann.id}`}
-                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-[var(--nx-text)] font-medium text-xs transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] font-medium text-xs transition-colors cursor-pointer"
                       title="Lihat rincian siapa saja yang sudah dan belum membaca pengumuman ini"
                       aria-label={`${getEffectiveReadCount(ann)} Pegawai Membaca`}
                     >
-                      <Eye className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                      <Eye className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                       <span className="nx-tabular font-semibold">
                         {getEffectiveReadCount(ann)} Pegawai Membaca
                       </span>
@@ -692,11 +706,11 @@ export const AnnouncementsPage: React.FC = () => {
                         type="button"
                         onClick={() => handleOpenEditModal(ann)}
                         data-testid={`edit-announcement-btn-${ann.id}`}
-                        className="h-9 px-3 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] text-xs font-medium text-[var(--nx-text)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="h-9 px-3 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-xs font-medium text-[var(--nx-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                         title="Revisi isi atau ketentuan pengumuman"
                         aria-label={`Revisi pengumuman ${ann.title}`}
                       >
-                        <Pencil className="w-3.5 h-3.5 text-[var(--nx-text-2)]" />
+                        <Pencil className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                         <span>Revisi</span>
                       </button>
 
@@ -704,7 +718,7 @@ export const AnnouncementsPage: React.FC = () => {
                         type="button"
                         onClick={() => handleDeleteAnnouncement(ann)}
                         data-testid={`delete-announcement-btn-${ann.id}`}
-                        className="h-9 px-3 rounded-full bg-[var(--nx-danger-bg)] hover:opacity-85 text-xs font-medium inline-flex items-center gap-1.5 text-[var(--nx-danger)] transition-opacity cursor-pointer"
+                        className="h-9 px-3 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-field)] text-xs font-medium inline-flex items-center gap-1.5 text-[var(--nx-ink)] transition-colors cursor-pointer"
                         title="Hapus pengumuman secara permanen"
                         aria-label={`Hapus pengumuman ${ann.title}`}
                       >
@@ -723,8 +737,16 @@ export const AnnouncementsPage: React.FC = () => {
       {/* Modal: Create Announcement */}
       {createModalOpen && (
         <ModalPortal>
-          <div className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn">
-            <div className="w-full max-w-xl rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden flex flex-col max-h-[92dvh]">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn"
+          >
+            <div
+              ref={createDialogCardRef}
+              tabIndex={-1}
+              className="w-full max-w-xl rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden flex flex-col max-h-[92dvh] focus:outline-none"
+            >
               {/* Mobile drag handle */}
               <div
                 className="mx-auto mt-3 mb-1 h-1 w-10 rounded-full bg-[var(--nx-hairline-strong)] md:hidden shrink-0"
@@ -733,11 +755,11 @@ export const AnnouncementsPage: React.FC = () => {
 
               <div className="px-6 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between gap-3 shrink-0">
                 <div>
-                  <h3 className="text-base font-semibold text-[var(--nx-text)]">
+                  <h3 className="text-base font-semibold text-[var(--nx-ink)]">
                     {editingAnnouncement ? 'Revisi Pengumuman & Maklumat' : 'Buat Pengumuman Baru'}
                   </h3>
                   {editingAnnouncement && (
-                    <p className="text-xs text-[var(--nx-text-2)] mt-0.5">
+                    <p className="text-xs text-[var(--nx-ink)] mt-0.5">
                       Mengubah pengumuman resmi yang diterbitkan oleh:{' '}
                       {editingAnnouncement.author_name || 'Yayasan'}
                     </p>
@@ -746,7 +768,7 @@ export const AnnouncementsPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(false)}
-                  className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-ink)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
                   aria-label="Tutup modal"
                   title="Tutup modal"
                 >
@@ -760,7 +782,7 @@ export const AnnouncementsPage: React.FC = () => {
                 className="p-6 space-y-4 text-xs overflow-y-auto flex-1"
               >
                 <div>
-                  <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                  <label className="text-[var(--nx-ink)] font-medium block mb-1.5">
                     Judul Pengumuman *
                   </label>
                   <input
@@ -774,7 +796,7 @@ export const AnnouncementsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                  <label className="text-[var(--nx-ink)] font-medium block mb-1.5">
                     Isi Pengumuman / Maklumat *
                   </label>
                   <textarea
@@ -789,7 +811,7 @@ export const AnnouncementsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                    <label className="text-[var(--nx-ink)] font-medium block mb-1.5">
                       Target Penerima (Scope) *
                     </label>
                     <NativeSelect
@@ -805,7 +827,7 @@ export const AnnouncementsPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                    <label className="text-[var(--nx-ink)] font-medium block mb-1.5">
                       Tingkat Prioritas
                     </label>
                     <NativeSelect
@@ -822,7 +844,7 @@ export const AnnouncementsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                    <label className="text-[var(--nx-ink)] font-medium block mb-1.5">
                       Batas Periode Tayang
                     </label>
                     <input
@@ -835,7 +857,7 @@ export const AnnouncementsPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="text-[var(--nx-text)] font-medium block mb-1.5">
+                    <label className="text-[var(--nx-ink)] font-medium block mb-1.5">
                       Nama Dokumen Lampiran (Opsional)
                     </label>
                     <input
@@ -849,12 +871,12 @@ export const AnnouncementsPage: React.FC = () => {
                 </div>
 
                 <div className="p-3.5 bg-[var(--nx-field)] rounded-[16px] border border-[var(--nx-hairline)]">
-                  <label className="flex items-center gap-2.5 cursor-pointer font-medium text-[var(--nx-text)]">
+                  <label className="flex items-center gap-2.5 cursor-pointer font-medium text-[var(--nx-ink)]">
                     <input
                       type="checkbox"
                       checked={isMandatoryRead}
                       onChange={(e) => setIsMandatoryRead(e.target.checked)}
-                      className="w-4 h-4 rounded accent-[var(--nx-brand)]"
+                      className="w-4 h-4 rounded accent-[var(--nx-ink)]"
                     />
                     <span>
                       Wajib Baca (Pengguna harus membaca & mengonfirmasi sebelum menggunakan aplikasi)
@@ -863,7 +885,7 @@ export const AnnouncementsPage: React.FC = () => {
                 </div>
 
                 {formError && (
-                  <div className="p-3.5 rounded-[16px] bg-[var(--nx-danger-bg)] border border-[var(--nx-danger)]/30 text-[var(--nx-danger)] text-xs flex items-center gap-2">
+                  <div className="p-3.5 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs flex items-center gap-2">
                     <ShieldAlert className="w-4 h-4 shrink-0" />
                     <span>{formError}</span>
                   </div>
@@ -901,8 +923,16 @@ export const AnnouncementsPage: React.FC = () => {
       {/* Modal: Read & Unread Monitoring (Kepatuhan Baca Pegawai) */}
       {(selectedAnnouncementForAudience || selectedAnnouncementForReceipts) && (
         <ModalPortal>
-          <div className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn">
-            <div className="w-full max-w-2xl rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn"
+          >
+            <div
+              ref={audienceDialogCardRef}
+              tabIndex={-1}
+              className="w-full max-w-2xl rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col focus:outline-none"
+            >
               {/* Mobile drag handle */}
               <div
                 className="mx-auto mt-3 mb-1 h-1 w-10 rounded-full bg-[var(--nx-hairline-strong)] md:hidden shrink-0"
@@ -918,7 +948,7 @@ export const AnnouncementsPage: React.FC = () => {
                       label="Monitoring Kepatuhan Baca Pegawai"
                       size="sm"
                     />
-                    <span className="text-[11px] text-[var(--nx-text-3)]">
+                    <span className="text-[11px] text-[var(--nx-ink)]">
                       Scope:{' '}
                       {
                         getScopeLabel(
@@ -929,11 +959,11 @@ export const AnnouncementsPage: React.FC = () => {
                       }
                     </span>
                   </div>
-                  <h3 className="text-base font-semibold text-[var(--nx-text)] truncate mt-1.5">
+                  <h3 className="text-base font-semibold text-[var(--nx-ink)] truncate mt-1.5">
                     {selectedAnnouncementForAudience?.title ||
                       selectedAnnouncementForReceipts?.title}
                   </h3>
-                  <p className="text-xs text-[var(--nx-text-2)] mt-0.5">
+                  <p className="text-xs text-[var(--nx-ink)] mt-0.5">
                     Diterbitkan oleh:{' '}
                     {selectedAnnouncementForAudience?.author_name ||
                       selectedAnnouncementForReceipts?.author_name ||
@@ -946,7 +976,7 @@ export const AnnouncementsPage: React.FC = () => {
                     setSelectedAnnouncementForAudience(null);
                     setSelectedAnnouncementForReceipts(null);
                   }}
-                  className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-ink)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
                   aria-label="Tutup modal"
                   title="Tutup modal"
                 >
@@ -957,49 +987,50 @@ export const AnnouncementsPage: React.FC = () => {
               {/* Body */}
               <div className="p-5 sm:p-6 space-y-4 overflow-hidden flex flex-col flex-1">
                 {loadingAudience ? (
-                  <div className="py-12 text-center text-[var(--nx-text-3)] text-xs">
-                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-[var(--nx-brand)]" />
-                    <span>Memuat data pembaca dan target pegawai...</span>
-                  </div>
+                  <SectionLoadingState
+                    label="Memuat data pembaca dan target pegawai..."
+                    className="border-0 p-2"
+                    rows={3}
+                  />
                 ) : audienceStatus ? (
                   <>
                     <div className="grid grid-cols-3 gap-2.5 sm:gap-3 shrink-0">
                       {/* Total Target */}
-                      <div className="p-3.5 rounded-[18px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex flex-col justify-between">
-                        <div className="flex items-center justify-between text-[var(--nx-text-2)] text-[11px] font-medium">
+                      <div className="p-3.5 rounded-[18px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] flex flex-col justify-between">
+                        <div className="flex items-center justify-between text-[var(--nx-ink)] text-[11px] font-medium">
                           <span>Total Target</span>
-                          <Users className="w-3.5 h-3.5 text-[var(--nx-text-3)]" />
+                          <Users className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                         </div>
-                        <div className="text-xl font-medium text-[var(--nx-text)] mt-1 nx-tabular">
+                        <div className="text-xl font-medium text-[var(--nx-ink)] mt-1 nx-tabular">
                           {audienceStatus.total_targeted}
                         </div>
-                        <div className="text-[11px] text-[var(--nx-text-3)] mt-0.5">Pegawai Wajib</div>
+                        <div className="text-[11px] text-[var(--nx-ink)] mt-0.5">Pegawai Wajib</div>
                       </div>
 
                       {/* Sudah Membaca */}
-                      <div className="p-3.5 rounded-[18px] bg-[var(--nx-success-bg)] border border-[var(--nx-success)]/25 flex flex-col justify-between">
-                        <div className="flex items-center justify-between text-[var(--nx-success)] text-[11px] font-semibold">
+                      <div className="p-3.5 rounded-[18px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] flex flex-col justify-between">
+                        <div className="flex items-center justify-between text-[var(--nx-ink)] text-[11px] font-semibold">
                           <span>Sudah Membaca</span>
                           <CheckCircle2 className="w-3.5 h-3.5" />
                         </div>
-                        <div className="text-xl font-medium text-[var(--nx-success)] mt-1 nx-tabular">
+                        <div className="text-xl font-medium text-[var(--nx-ink)] mt-1 nx-tabular">
                           {audienceStatus.read_count}
                         </div>
-                        <div className="text-[11px] text-[var(--nx-success)]/80 mt-0.5 font-medium nx-tabular">
+                        <div className="text-[11px] text-[var(--nx-ink)] mt-0.5 font-medium nx-tabular">
                           {audienceStatus.read_percentage}% Terbaca
                         </div>
                       </div>
 
                       {/* Belum Membaca */}
-                      <div className="p-3.5 rounded-[18px] bg-[var(--nx-warning-bg)] border border-[var(--nx-gold)]/35 flex flex-col justify-between">
-                        <div className="flex items-center justify-between text-[var(--nx-warning)] text-[11px] font-semibold">
+                      <div className="p-3.5 rounded-[18px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] flex flex-col justify-between">
+                        <div className="flex items-center justify-between text-[var(--nx-ink)] text-[11px] font-semibold">
                           <span>Belum Membaca</span>
                           <Clock className="w-3.5 h-3.5" />
                         </div>
-                        <div className="text-xl font-medium text-[var(--nx-warning)] mt-1 nx-tabular">
+                        <div className="text-xl font-medium text-[var(--nx-ink)] mt-1 nx-tabular">
                           {audienceStatus.unread_count}
                         </div>
-                        <div className="text-[11px] text-[var(--nx-warning)]/80 mt-0.5 font-medium nx-tabular">
+                        <div className="text-[11px] text-[var(--nx-ink)] mt-0.5 font-medium nx-tabular">
                           {100 - audienceStatus.read_percentage}% Tertunda
                         </div>
                       </div>
@@ -1008,15 +1039,15 @@ export const AnnouncementsPage: React.FC = () => {
                     {/* Progress Bar */}
                     <div className="space-y-1.5 shrink-0">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-[var(--nx-text-2)]">Progress Pembacaan:</span>
-                        <span className="font-semibold text-[var(--nx-text)] nx-tabular">
+                        <span className="font-medium text-[var(--nx-ink)]">Progress Pembacaan:</span>
+                        <span className="font-semibold text-[var(--nx-ink)] nx-tabular">
                           {audienceStatus.read_count} dari {audienceStatus.total_targeted} Pegawai (
                           {audienceStatus.read_percentage}%)
                         </span>
                       </div>
                       <div className="w-full h-2 rounded-full bg-[var(--nx-field)] overflow-hidden">
                         <div
-                          className="h-full bg-[var(--nx-brand)] transition-all duration-300 rounded-full"
+                          className="h-full bg-[var(--nx-ink)] transition-all duration-300 rounded-full"
                           style={{ width: `${Math.max(audienceStatus.read_percentage, 0)}%` }}
                         />
                       </div>
@@ -1028,24 +1059,39 @@ export const AnnouncementsPage: React.FC = () => {
                       <div className="nx-segmented overflow-x-auto max-w-full">
                         <button
                           type="button"
+                          aria-pressed={audienceTab === 'all'}
                           onClick={() => setAudienceTab('all')}
-                          className="nx-segmented-item whitespace-nowrap nx-tabular text-xs"
+                          className={`nx-segmented-item whitespace-nowrap nx-tabular text-xs font-semibold transition-colors ${
+                            audienceTab === 'all'
+                              ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                              : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
+                          }`}
                           data-active={audienceTab === 'all' ? 'true' : 'false'}
                         >
                           Semua ({audienceStatus.total_targeted})
                         </button>
                         <button
                           type="button"
+                          aria-pressed={audienceTab === 'read'}
                           onClick={() => setAudienceTab('read')}
-                          className="nx-segmented-item whitespace-nowrap nx-tabular text-xs"
+                          className={`nx-segmented-item whitespace-nowrap nx-tabular text-xs font-semibold transition-colors ${
+                            audienceTab === 'read'
+                              ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                              : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
+                          }`}
                           data-active={audienceTab === 'read' ? 'true' : 'false'}
                         >
                           Sudah Membaca ({audienceStatus.read_count})
                         </button>
                         <button
                           type="button"
+                          aria-pressed={audienceTab === 'unread'}
                           onClick={() => setAudienceTab('unread')}
-                          className="nx-segmented-item whitespace-nowrap nx-tabular text-xs"
+                          className={`nx-segmented-item whitespace-nowrap nx-tabular text-xs font-semibold transition-colors ${
+                            audienceTab === 'unread'
+                              ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                              : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
+                          }`}
                           data-active={audienceTab === 'unread' ? 'true' : 'false'}
                         >
                           Belum Membaca ({audienceStatus.unread_count})
@@ -1064,8 +1110,8 @@ export const AnnouncementsPage: React.FC = () => {
                         >
                           {copiedUnread ? (
                             <>
-                              <Check className="w-3.5 h-3.5 text-[var(--nx-success)]" />
-                              <span className="text-[var(--nx-success)]">Tersalin!</span>
+                              <Check className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
+                              <span className="text-[var(--nx-ink)]">Tersalin!</span>
                             </>
                           ) : (
                             <>
@@ -1079,26 +1125,26 @@ export const AnnouncementsPage: React.FC = () => {
 
                     {/* Search input */}
                     <div className="relative shrink-0">
-                      <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+                      <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
                       <input
                         type="text"
                         value={audienceSearch}
                         onChange={(e) => setAudienceSearch(e.target.value)}
                         placeholder="Cari nama pegawai, NIP, atau unit kerja..."
-                        className="w-full ps-10 pe-4 py-2 text-xs rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                        className="w-full ps-10 pe-4 py-2 text-xs rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)] placeholder:opacity-55 focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
                       />
                     </div>
 
                     {/* List of Audience Members */}
                     <div className="overflow-y-auto space-y-2 pe-1 flex-1 min-h-[200px] max-h-[360px]">
                       {filteredAudienceMembers.length === 0 ? (
-                        <div className="py-10 text-center text-[var(--nx-text-3)] text-xs">
+                        <div className="py-10 text-center text-[var(--nx-ink)] text-xs">
                           {audienceSearch ? (
                             <p>Tidak ada pegawai yang cocok dengan pencarian "{audienceSearch}".</p>
                           ) : audienceTab === 'read' ? (
                             <p>Belum ada pegawai yang mencatat konfirmasi baca.</p>
                           ) : audienceTab === 'unread' ? (
-                            <p className="text-[var(--nx-success)] font-semibold">
+                            <p className="text-[var(--nx-ink)] font-semibold">
                               Alhamdulillah, seluruh pegawai target telah membaca pengumuman ini!
                             </p>
                           ) : (
@@ -1109,24 +1155,24 @@ export const AnnouncementsPage: React.FC = () => {
                         filteredAudienceMembers.map((member) => (
                           <div
                             key={member.id}
-                            className={`p-3.5 rounded-[16px] border flex items-center justify-between gap-3 transition-colors ${
+                            className={`p-3.5 rounded-[16px] border flex items-center justify-between gap-3 transition-colors text-[var(--nx-ink)] ${
                               member.has_read
                                 ? 'bg-[var(--nx-surface)] border-[var(--nx-hairline)]'
-                                : 'bg-[var(--nx-warning-bg)]/40 border-[var(--nx-gold)]/35'
+                                : 'bg-[var(--nx-surface)] border-[var(--nx-hairline-strong)]'
                             }`}
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
-                                <p className="font-semibold text-xs text-[var(--nx-text)] truncate">
+                                <p className="font-semibold text-xs text-[var(--nx-ink)] truncate">
                                   {member.full_name}
                                 </p>
                                 {member.employee_code && (
-                                  <span className="nx-tabular text-[11px] text-[var(--nx-text-3)]">
+                                  <span className="nx-tabular text-[11px] text-[var(--nx-ink)]">
                                     {member.employee_code}
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-[var(--nx-text-2)] truncate mt-0.5">
+                              <p className="text-[11px] text-[var(--nx-ink)] truncate mt-0.5">
                                 {member.unit_name || 'Unit Operasional'} •{' '}
                                 {member.division_name || 'Pesantren At Tibyan'}
                               </p>
@@ -1137,7 +1183,7 @@ export const AnnouncementsPage: React.FC = () => {
                                 <div className="flex flex-col items-end">
                                   <StatusBadge variant="success" label="Sudah Membaca" size="sm" />
                                   {member.read_at && (
-                                    <span className="text-[10px] text-[var(--nx-text-3)] nx-tabular mt-1">
+                                    <span className="text-[10px] text-[var(--nx-ink)] nx-tabular mt-1">
                                       {member.read_at.split('T')[0]} •{' '}
                                       {new Date(member.read_at).toLocaleTimeString([], {
                                         hour: '2-digit',
@@ -1149,7 +1195,7 @@ export const AnnouncementsPage: React.FC = () => {
                               ) : (
                                 <div className="flex flex-col items-end">
                                   <StatusBadge variant="warning" label="Belum Membaca" size="sm" />
-                                  <span className="text-[10px] text-[var(--nx-text-3)] mt-1">
+                                  <span className="text-[10px] text-[var(--nx-ink)] mt-1">
                                     Menunggu konfirmasi
                                   </span>
                                 </div>
@@ -1165,7 +1211,7 @@ export const AnnouncementsPage: React.FC = () => {
 
               {/* Modal Footer */}
               <div className="px-6 py-4 border-t border-[var(--nx-hairline)] flex items-center justify-between gap-3 shrink-0">
-                <span className="text-[11px] text-[var(--nx-text-3)] nx-tabular">
+                <span className="text-[11px] text-[var(--nx-ink)] nx-tabular">
                   {audienceStatus
                     ? `Menampilkan ${filteredAudienceMembers.length} dari ${audienceStatus.total_targeted} pegawai target`
                     : ''}

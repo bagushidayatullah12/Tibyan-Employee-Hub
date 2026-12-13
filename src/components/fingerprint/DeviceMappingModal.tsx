@@ -1,11 +1,13 @@
 // src/components/fingerprint/DeviceMappingModal.tsx
 // Modal for mapping unknown Solution P208 device_user_id to an employee
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { RawFingerprintEvent } from '@/types/fingerprint';
 import { Check, AlertCircle, X, UserCheck } from 'lucide-react';
 import { NativeSelect } from '@/components/ui/NativeSelect';
 import { ModalPortal } from '@/components/common';
+import { useDialogAccessibility } from '@/hooks/useDialogAccessibility';
+import { getStoredEmployeesReadonly } from '@/modules/employees/initialEmployees';
 
 interface DeviceMappingModalProps {
   event: RawFingerprintEvent | null;
@@ -13,16 +15,6 @@ interface DeviceMappingModalProps {
   onClose: () => void;
   onResolve: (eventId: string, employeeId: string, employeeName: string, employeeCode: string) => Promise<void>;
 }
-
-// Sample employees for selection matching both branches
-const SAMPLE_EMPLOYEES = [
-  { id: 'emp-uuid-ikhwan-a', code: 'TY-IKH-001', name: 'Ustadz Ahmad Fauzi, Lc.', branch: 'ikhwan', unit: 'Pendidikan' },
-  { id: 'emp-uuid-ikhwan-b', code: 'TY-IKH-002', name: 'Ustadz Ridwan Hakim, M.Pd.', branch: 'ikhwan', unit: 'Akademik' },
-  { id: 'emp-uuid-ikhwan-c', code: 'TY-IKH-003', name: 'Ustadz Salman Al-Farisi', branch: 'ikhwan', unit: 'Sarpras' },
-  { id: 'emp-uuid-akhwat-a', code: 'TY-AKH-001', name: 'Ustadzah Maryam, S.Pd.', branch: 'akhwat', unit: 'Akademik' },
-  { id: 'emp-uuid-akhwat-b', code: 'TY-AKH-002', name: 'Ustadzah Khadijah, Lc.', branch: 'akhwat', unit: 'Pendidikan' },
-  { id: 'emp-uuid-akhwat-c', code: 'TY-AKH-003', name: 'Ustadzah Fatimah Azzahra', branch: 'akhwat', unit: 'Administrasi' },
-];
 
 export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
   event,
@@ -34,6 +26,25 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+
+  const employeeOptions = useMemo(() => {
+    return getStoredEmployeesReadonly()
+      .map((emp) => ({
+        id: emp.id,
+        code: emp.employee_code || emp.nip || '-',
+        name: emp.full_name,
+        branch: emp.institution_id === '22222222-2222-2222-2222-222222222222' ? 'akhwat' : 'ikhwan',
+        unit: emp.primary_assignment?.unit?.name || emp.primary_assignment?.division?.name || 'Ponpes At Tibyan',
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  }, [isOpen]);
+
+  useDialogAccessibility({
+    isOpen: Boolean(isOpen && event),
+    onClose,
+    containerRef: dialogCardRef,
+  });
 
   if (!isOpen || !event) return null;
 
@@ -44,7 +55,7 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
       return;
     }
 
-    const emp = SAMPLE_EMPLOYEES.find((item) => item.id === selectedEmpId);
+    const emp = employeeOptions.find((item) => item.id === selectedEmpId);
     if (!emp) return;
 
     try {
@@ -69,7 +80,9 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
         onClick={onClose}
       >
         <div
-          className="bg-[var(--nx-surface)] text-[var(--nx-text)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] max-w-lg w-full overflow-hidden max-h-[92dvh] flex flex-col my-auto animate-in fade-in zoom-in-95 duration-200"
+          ref={dialogCardRef}
+          tabIndex={-1}
+          className="bg-[var(--nx-surface)] text-[var(--nx-ink)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] max-w-lg w-full overflow-hidden max-h-[92dvh] flex flex-col my-auto animate-in fade-in zoom-in-95 duration-200 focus:outline-none"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Mobile Sheet Handle Pill */}
@@ -78,14 +91,12 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
           {/* Header */}
           <div className="px-6 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-                <UserCheck className="w-5 h-5" />
-              </div>
+              <UserCheck className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
               <div className="min-w-0">
-                <h3 className="font-semibold text-sm sm:text-base text-[var(--nx-text)] truncate">
+                <h3 className="font-semibold text-sm sm:text-base text-[var(--nx-ink)] truncate">
                   Petakan PIN Mesin Fingerprint
                 </h3>
-                <p className="text-xs text-[var(--nx-text-2)] truncate">
+                <p className="text-xs text-[var(--nx-ink)] truncate">
                   Hubungkan ID Enroll Mesin ke Pegawai Yayasan
                 </p>
               </div>
@@ -94,7 +105,7 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Tutup modal"
-              className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer shrink-0"
+              className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] hover:bg-[var(--nx-field)] transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -103,7 +114,7 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
           {/* Body */}
           <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto flex-1">
             {error && (
-              <div className="p-3.5 rounded-[14px] bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] flex items-center gap-2 text-xs">
+              <div className="p-3.5 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] flex items-center gap-2 text-xs">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -112,26 +123,26 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
             {/* Scanned Event Info Card */}
             <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-2 text-xs">
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--nx-text-2)]">Perangkat:</span>
-                <span className="font-medium text-[var(--nx-text)] text-end">
+                <span className="text-[var(--nx-ink)]">Perangkat:</span>
+                <span className="font-medium text-[var(--nx-ink)] text-end">
                   {event.device?.name || 'Solution P208'}
                 </span>
               </div>
               <div className="flex justify-between items-center gap-2">
-                <span className="text-[var(--nx-text-2)]">PIN / Device User ID:</span>
-                <span className="font-semibold text-[var(--nx-brand)] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-2.5 py-0.5 rounded-full nx-tabular">
+                <span className="text-[var(--nx-ink)]">PIN / Device User ID:</span>
+                <span className="font-semibold text-[var(--nx-ink)] nx-tabular">
                   {event.device_user_id}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--nx-text-2)]">Waktu Scan:</span>
-                <span className="font-mono text-[var(--nx-text)] nx-tabular text-end">
+                <span className="text-[var(--nx-ink)]">Waktu Scan:</span>
+                <span className="font-mono text-[var(--nx-ink)] nx-tabular text-end">
                   {new Date(event.occurred_at).toLocaleString('id-ID')}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--nx-text-2)]">Transaction ID:</span>
-                <span className="font-mono text-[var(--nx-text)] text-end truncate">
+                <span className="text-[var(--nx-ink)]">Transaction ID:</span>
+                <span className="font-mono text-[var(--nx-ink)] text-end truncate">
                   {event.transaction_id}
                 </span>
               </div>
@@ -139,8 +150,8 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
 
             {/* Select Employee */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[var(--nx-text)] block">
-                Pilih Pegawai <span className="text-[var(--nx-danger)]">*</span>
+              <label className="text-xs font-semibold text-[var(--nx-ink)] block">
+                Pilih Pegawai <span className="text-[var(--nx-ink)]">*</span>
               </label>
               <NativeSelect
                 value={selectedEmpId}
@@ -150,20 +161,20 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
                 required
               >
                 <option value="">-- Pilih Pegawai --</option>
-                {SAMPLE_EMPLOYEES.map((emp) => (
+                {employeeOptions.map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     [{emp.code}] {emp.name} — {emp.unit} ({emp.branch.toUpperCase()})
                   </option>
                 ))}
               </NativeSelect>
-              <p className="text-[11px] text-[var(--nx-text-2)]">
+              <p className="text-[11px] text-[var(--nx-ink)]">
                 Setelah dipetakan, event akan langsung dinormalisasi menjadi presensi hadir.
               </p>
             </div>
 
             {/* Notes */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[var(--nx-text)] block">
+              <label className="text-xs font-semibold text-[var(--nx-ink)] block">
                 Catatan Verifikasi (Opsional)
               </label>
               <input
@@ -171,7 +182,7 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Contoh: Terdaftar ulang di mesin P208 TU"
-                className="w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-text)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none placeholder:text-[var(--nx-text-3)]"
+                className="w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-ink)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none placeholder:text-[var(--nx-text-3)]"
               />
             </div>
 
@@ -181,7 +192,7 @@ export const DeviceMappingModal: React.FC<DeviceMappingModalProps> = ({
                 type="button"
                 onClick={onClose}
                 disabled={loading}
-                className="px-4 py-2 rounded-full text-xs font-medium bg-[var(--nx-field)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer disabled:opacity-45"
+                className="px-4 py-2 rounded-full text-xs font-medium bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] hover:bg-[var(--nx-field)] transition-colors cursor-pointer disabled:opacity-45"
               >
                 Batal
               </button>

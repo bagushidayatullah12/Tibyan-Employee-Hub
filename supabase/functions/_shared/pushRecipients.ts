@@ -13,6 +13,7 @@ export interface NotificationRowLike {
   event_type: string;
   title: string;
   body: string;
+  deduplication_key?: string | null;
   priority?: string | null;
   action_url?: string | null;
   created_at?: string | null;
@@ -50,11 +51,18 @@ export function classifyNotificationTarget(row: NotificationRowLike): Classified
     }
   }
 
-  // 3. Broadcast targeting
+  // 3. Broadcast & Announcement targeting
   if (
     row.target_scope === 'broadcast' ||
+    row.target_scope === 'yayasan' ||
+    row.target_scope === 'all' ||
     row.recipient_id === 'broadcast-target' ||
-    row.recipient_id === 'all'
+    row.recipient_id === 'all' ||
+    (!row.recipient_id &&
+      (row.target_scope === 'institution' ||
+        row.target_scope === 'division' ||
+        row.target_scope === 'unit' ||
+        row.target_scope === 'position'))
   ) {
     return {
       kind: 'broadcast',
@@ -62,11 +70,25 @@ export function classifyNotificationTarget(row: NotificationRowLike): Classified
     };
   }
 
-  // 4. Direct profile ID (valid UUID)
+  // 4. Direct profile vs employee identifier in recipient_id
   if (row.recipient_id && typeof row.recipient_id === 'string' && row.recipient_id.trim()) {
+    const cleanRecipient = row.recipient_id.trim();
+    const looksLikeEmployeeId =
+      /^emp[-_]?\d+$/i.test(cleanRecipient) ||
+      /^bbbbbbbb-\d{4}-0000-0000-[0-9a-f]{12}$/i.test(cleanRecipient) ||
+      /^TYB-/i.test(cleanRecipient) ||
+      (Boolean(row.employee_id) && cleanRecipient.toLowerCase() === String(row.employee_id).trim().toLowerCase());
+
+    if (looksLikeEmployeeId) {
+      return {
+        kind: 'employee',
+        employeeId: cleanRecipient,
+      };
+    }
+
     return {
       kind: 'profile',
-      profileId: row.recipient_id.trim(),
+      profileId: cleanRecipient,
     };
   }
 
@@ -109,14 +131,66 @@ export interface WebPushPayloadOutput {
   renotify: boolean;
   requireInteraction: boolean;
   event_type: string;
+  deduplication_key?: string | null;
+  sound_variant?: string;
   priority: string;
+  recipient_id?: string | null;
+  employee_id?: string | null;
+  target_id?: string | null;
+  target_role?: string | null;
+  target_scope?: string | null;
+  institution_id?: string | null;
   created_at: string;
   timestamp: number;
 }
 
+export function resolveWebPushSoundVariant(row: {
+  event_type?: string | null;
+  deduplication_key?: string | null;
+  title?: string | null;
+  body?: string | null;
+}): string {
+  const eventType = String(row.event_type || '').trim().toLowerCase();
+  const dedupKey = String(row.deduplication_key || '').trim().toLowerCase();
+  const title = String(row.title || '').trim().toLowerCase();
+  const body = String(row.body || '').trim().toLowerCase();
+  const combined = `${title} ${body}`;
+  const isNonApproval =
+    /\b(ditolak|tidak disetujui|antrean|menunggu persetujuan|permohonan cuti terkirim|pengajuan cuti baru)\b/i.test(
+      combined
+    );
+
+  if (eventType !== 'leave.submitted' && eventType !== 'leave.rejected' && !isNonApproval) {
+    const isLeaveApproval =
+      eventType === 'leave.approved' ||
+      dedupKey.startsWith('leave.approved:') ||
+      (combined.includes('cuti') && combined.includes('disetujui'));
+    if (isLeaveApproval) {
+      const stageMatch =
+        dedupKey.match(/:step-([1-4])(?::|$)/) ||
+        title.match(/\b(?:tahap|step)(?:\s+ke)?\s*[-:#]?\s*([1-4])\b/i) ||
+        body.match(/\b(?:tahap|step)(?:\s+ke)?\s*[-:#]?\s*([1-4])\b/i);
+      if (stageMatch) {
+        return `leave_stage_${stageMatch[1]}`;
+      }
+    }
+  }
+
+  if (
+    eventType === 'announcement.published' ||
+    eventType.startsWith('announcement.') ||
+    dedupKey.startsWith('announcement.') ||
+    title.startsWith('pengumuman')
+  ) {
+    return 'announcement';
+  }
+
+  return 'general';
+}
+
 /**
  * Builds compact Web Push JSON payload (< 4 KB payload limit required by Web Push RFC)
- * Includes explicit badge, vibrate pattern, and interactive action hooks for mobile heads-up drop-downs.
+ * Includes explicit badge, vibrate pattern, sound_variant, and interactive action hooks for mobile heads-up drop-downs.
  */
 export function buildWebPushPayload(row: NotificationRowLike): WebPushPayloadOutput {
   const cleanTitle = (row.title || 'Tibyan Employee Hub').trim().slice(0, 100);
@@ -124,6 +198,7 @@ export function buildWebPushPayload(row: NotificationRowLike): WebPushPayloadOut
   const cleanUrl = (row.action_url || '/').trim().slice(0, 200);
   const tag = `tibyan-${row.id}`;
   const timestamp = row.created_at ? new Date(row.created_at).getTime() : Date.now();
+  const soundVariant = resolveWebPushSoundVariant(row);
 
   return {
     id: row.id,
@@ -137,7 +212,15 @@ export function buildWebPushPayload(row: NotificationRowLike): WebPushPayloadOut
     renotify: true,
     requireInteraction: false,
     event_type: row.event_type || 'general',
+    deduplication_key: row.deduplication_key ?? null,
+    sound_variant: soundVariant,
     priority: row.priority || 'normal',
+    recipient_id: row.recipient_id ?? null,
+    employee_id: row.employee_id ?? null,
+    target_id: row.target_id ?? null,
+    target_role: row.target_role ?? null,
+    target_scope: row.target_scope ?? null,
+    institution_id: row.institution_id ?? null,
     created_at: row.created_at || new Date(timestamp).toISOString(),
     timestamp,
   };
@@ -195,7 +278,113 @@ export function decodeBase64ToBytes(base64Str: string): Uint8Array | null {
 }
 
 /**
- * Strictly verifies whether Web Push subscription keys are cryptographically valid before dispatch
+ * Strict Web Push vendor hostname allowlist (anti-SSRF defense).
+ * Only genuine browser push service endpoints (FCM, Mozilla Autopush, Apple APNs Web Push,
+ * Windows WNS, Samsung/OEM push gateways) over HTTPS are permitted.
+ */
+export function isAllowedWebPushEndpoint(endpoint: string): boolean {
+  if (!endpoint || typeof endpoint !== 'string') return false;
+  const trimmed = endpoint.trim();
+  if (!trimmed || trimmed.length > 1024 || !trimmed.startsWith('https://')) {
+    return false;
+  }
+  // Reject control chars, whitespace, or embedded userinfo credentials
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F\s]/.test(trimmed)) {
+    return false;
+  }
+  // Reject local test endpoints or mock FCM IDs
+  if (trimmed.includes('push.tibyan.local') || trimmed.includes('/fcm/send/sub-')) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return false;
+    }
+    if (parsed.port && parsed.port !== '443') {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    // Reject IPv4/IPv6 literals, localhost, and internal hosts
+    if (!host || host === 'localhost' || host.includes(':') || /^[0-9.]+$/.test(host)) {
+      return false;
+    }
+
+    return (
+      host === 'fcm.googleapis.com' ||
+      host === 'android.googleapis.com' ||
+      host === 'updates.push.services.mozilla.com' ||
+      host === 'push.services.mozilla.com' ||
+      host.endsWith('.push.services.mozilla.com') ||
+      host.endsWith('.push.apple.com') ||
+      host.endsWith('.notify.windows.com') ||
+      host.endsWith('.push.samsungosp.com') ||
+      host.endsWith('.push.oppomobile.com') ||
+      host.endsWith('.push.heytap.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Builds restricted CORS headers for Edge Functions based on trusted web/Capacitor origins.
+ */
+export function buildCorsHeaders(
+  req: Request,
+  extraHeaders?: string,
+  allowedOriginsEnv?: string
+): Record<string, string> {
+  const origin = (req.headers.get('origin') || '').trim();
+  const baseAllowed = [
+    'https://localhost',
+    'http://localhost',
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'capacitor://localhost',
+    'https://tibyan-employee-hub.vercel.app',
+  ];
+  const envAllowed = (allowedOriginsEnv || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const isAllowedOrigin = (candidate: string): boolean => {
+    if (!candidate) return false;
+    if (baseAllowed.includes(candidate) || envAllowed.includes(candidate)) return true;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== 'https:') return false;
+      const host = parsed.hostname.toLowerCase();
+      return (
+        host === 'attibyan.sch.id' ||
+        host.endsWith('.attibyan.sch.id') ||
+        (host.startsWith('tibyan-employee-hub') && host.endsWith('.vercel.app'))
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const allowOrigin = isAllowedOrigin(origin)
+    ? origin
+    : 'https://tibyan-employee-hub.vercel.app';
+  const allowHeaders = extraHeaders
+    ? `authorization, x-client-info, apikey, content-type, ${extraHeaders}`
+    : 'authorization, x-client-info, apikey, content-type';
+
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Headers': allowHeaders,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  };
+}
+
+/**
+ * Strictly verifies whether Web Push subscription endpoint & keys are cryptographically valid before dispatch
  * RFC 8291 (P-256 ECDH): p256dh must decode to exactly 65 bytes (NIST P-256 uncompressed point, starts with 0x04)
  * RFC 8291 (Auth Secret): auth must decode to 16 bytes.
  */
@@ -204,12 +393,7 @@ export function isValidWebPushSubscriptionKey(
   p256dh: string,
   authKey?: string
 ): boolean {
-  if (!endpoint || typeof endpoint !== 'string' || !endpoint.startsWith('https://')) {
-    return false;
-  }
-
-  // Reject local test endpoints or mock FCM IDs
-  if (endpoint.includes('push.tibyan.local') || endpoint.includes('/fcm/send/sub-')) {
+  if (!isAllowedWebPushEndpoint(endpoint)) {
     return false;
   }
 

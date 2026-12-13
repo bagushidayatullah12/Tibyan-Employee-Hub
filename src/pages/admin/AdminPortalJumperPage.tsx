@@ -198,21 +198,19 @@ export function AdminPortalJumperPage() {
     <div className="space-y-6 w-full pb-12 animate-fadeIn">
       {/* Header Halaman Portal Jumpers */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 sm:p-6 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)]">
-        <div className="flex items-start gap-3.5">
-          <div className="w-12 h-12 rounded-[16px] bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0 border border-[var(--nx-hairline)]">
-            <Compass className="w-6 h-6" />
-          </div>
+        <div className="flex items-start gap-3">
+          <Compass className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--nx-ink)] shrink-0 mt-1" />
           <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-medium text-[var(--nx-text)] tracking-tight">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="nx-display-title [font-weight:var(--nx-display-weight,700)] text-[var(--nx-ink)]">
                 {isAr ? 'مبادل البوابات (Portal Jumpers)' : 'Portal Jumpers'}
               </h1>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-success)]" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--nx-ink)]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-ink)]" />
                 <span>Super Admin Exclusive</span>
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-[var(--nx-text-2)] mt-1 max-w-2xl">
+            <p className="nx-page-subtitle mt-1 max-w-2xl">
               {isAr
                 ? 'أداة المدير العام للتنقل اللحظي والدخول المباشر إلى أي حساب أو موظف في النظام لمراجعة البوابات والقوائم والصلاحيات.'
                 : 'Kemampuan Super Admin untuk melompat dan mengakses sistem PWA sebagai profil akun atau pegawai manapun untuk verifikasi tampilan portal, menu, hak akses, dan data secara real-time.'}
@@ -225,9 +223,9 @@ export function AdminPortalJumperPage() {
             type="button"
             onClick={handleRevert}
             data-testid="page-revert-admin-btn"
-            className="px-4 py-2 rounded-full text-xs font-semibold bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 active:scale-[0.98] flex items-center gap-2 cursor-pointer self-start md:self-auto shrink-0 transition-all"
+            className="h-9 px-4 rounded-full text-xs sm:text-[13px] font-semibold bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 active:scale-[0.98] flex items-center gap-1.5 cursor-pointer self-start md:self-auto shrink-0 transition-all"
           >
-            <RotateCcw className="w-4 h-4" />
+            <RotateCcw className="w-3.5 h-3.5" />
             <span>{isAr ? 'العودة للمدير العام' : 'Kembali ke Super Admin'}</span>
           </button>
         )}
@@ -235,11 +233,11 @@ export function AdminPortalJumperPage() {
 
       {/* Active Impersonation Alert Banner */}
       {isImpersonating && (
-        <div className="p-4 rounded-[16px] bg-[var(--nx-warning-bg)] border border-[var(--nx-hairline)] flex items-center justify-between gap-3 text-xs text-[var(--nx-warning)]">
+        <div className="p-4 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] flex items-center justify-between gap-3 text-xs text-[var(--nx-ink)]">
           <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+            <AlertCircle className="w-4 h-4 shrink-0 text-[var(--nx-ink)]" />
             <span className="truncate">
-              <strong className="text-[var(--nx-text)]">{isAr ? 'تنبيه الجلسة:' : 'Sesi Aktif:'}</strong>{' '}
+              <strong className="text-[var(--nx-ink)]">{isAr ? 'تنبيه الجلسة:' : 'Sesi Aktif:'}</strong>{' '}
               {isAr
                 ? `أنت مسجل حالياً كـ ${impersonatedAccount?.fullName} (${impersonatedAccount?.roleName}). يمكنك اختيار حساب آخر أدناه للقفز إليه مباشرة.`
                 : `Anda saat ini sedang mengakses sistem sebagai ${impersonatedAccount?.fullName} (${impersonatedAccount?.roleName}). Pilih akun lain di bawah untuk melompat langsung.`}
@@ -248,7 +246,7 @@ export function AdminPortalJumperPage() {
           <button
             type="button"
             onClick={handleRevert}
-            className="font-bold underline text-[var(--nx-text)] hover:opacity-80 shrink-0 cursor-pointer"
+            className="font-bold underline text-[var(--nx-ink)] hover:opacity-80 shrink-0 cursor-pointer"
           >
             {isAr ? 'إنهاء الجلسة' : 'Revert ke Super Admin'}
           </button>
@@ -257,48 +255,48 @@ export function AdminPortalJumperPage() {
 
       {/* Quick Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)]">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)] font-semibold">
+        <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)]">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-semibold">
             <span>Total Akun Sistem</span>
-            <Users className="w-4 h-4 text-[var(--nx-brand)]" />
+            <Users className="w-4 h-4 text-[var(--nx-ink)]" />
           </div>
-          <p className="text-2xl sm:text-3xl font-semibold text-[var(--nx-text)] nx-tabular mt-2">
+          <p className="text-2xl sm:text-3xl font-semibold text-[var(--nx-ink)] nx-tabular mt-2">
             {unifiedTargets.length}
           </p>
-          <p className="text-[11px] text-[var(--nx-text-3)] mt-0.5">Pegawai & User PWA</p>
+          <p className="text-[11px] text-[var(--nx-ink)] mt-0.5">Pegawai & User PWA</p>
         </div>
 
-        <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)]">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)] font-semibold">
+        <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)]">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-semibold">
             <span>Cabang Ikhwan</span>
-            <Building2 className="w-4 h-4 text-[var(--nx-info)]" />
+            <Building2 className="w-4 h-4 text-[var(--nx-ink)]" />
           </div>
-          <p className="text-2xl sm:text-3xl font-semibold text-[var(--nx-text)] nx-tabular mt-2">
+          <p className="text-2xl sm:text-3xl font-semibold text-[var(--nx-ink)] nx-tabular mt-2">
             {ikhwanCount}
           </p>
-          <p className="text-[11px] text-[var(--nx-text-3)] mt-0.5">Kampus 1 Ikhwan</p>
+          <p className="text-[11px] text-[var(--nx-ink)] mt-0.5">Kampus 1 Ikhwan</p>
         </div>
 
-        <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)]">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)] font-semibold">
+        <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)]">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-semibold">
             <span>Cabang Akhwat</span>
-            <Building2 className="w-4 h-4 text-[var(--nx-success)]" />
+            <Building2 className="w-4 h-4 text-[var(--nx-ink)]" />
           </div>
-          <p className="text-2xl sm:text-3xl font-semibold text-[var(--nx-text)] nx-tabular mt-2">
+          <p className="text-2xl sm:text-3xl font-semibold text-[var(--nx-ink)] nx-tabular mt-2">
             {akhwatCount}
           </p>
-          <p className="text-[11px] text-[var(--nx-text-3)] mt-0.5">Kampus 2 Akhwat</p>
+          <p className="text-[11px] text-[var(--nx-ink)] mt-0.5">Kampus 2 Akhwat</p>
         </div>
 
-        <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)]">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)] font-semibold">
+        <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)]">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-semibold">
             <span>Varian Portal Role</span>
-            <Shield className="w-4 h-4 text-[var(--nx-gold)]" />
+            <Shield className="w-4 h-4 text-[var(--nx-ink)]" />
           </div>
-          <p className="text-2xl sm:text-3xl font-semibold text-[var(--nx-text)] nx-tabular mt-2">
+          <p className="text-2xl sm:text-3xl font-semibold text-[var(--nx-ink)] nx-tabular mt-2">
             10
           </p>
-          <p className="text-[11px] text-[var(--nx-text-3)] mt-0.5">Portal Khusus Berbeda</p>
+          <p className="text-[11px] text-[var(--nx-ink)] mt-0.5">Portal Khusus Berbeda</p>
         </div>
       </div>
 
@@ -307,7 +305,7 @@ export function AdminPortalJumperPage() {
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           {/* Search box */}
           <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+            <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -317,42 +315,48 @@ export function AdminPortalJumperPage() {
                   ? 'ابحث بالاسم، الكود، الوظيفة...'
                   : 'Cari nama pegawai, kode TYB, jabatan, unit, email...'
               }
-              className="w-full ps-9 pe-4 py-2.5 neuo-search-input text-xs sm:text-sm text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] transition-all"
+              className="w-full ps-9 pe-4 py-2.5 neuo-search-input text-xs sm:text-sm text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)] placeholder:opacity-55 transition-all"
               data-testid="portal-jumper-search-input"
             />
           </div>
 
           {/* Branch filter buttons */}
-          <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] shrink-0 self-start sm:self-auto">
+          <div className="flex items-center gap-1.5 p-1.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] shrink-0 self-start sm:self-auto" role="tablist">
             <button
               type="button"
+              role="tab"
+              aria-selected={selectedBranch === 'all'}
               onClick={() => setSelectedBranch('all')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                 selectedBranch === 'all'
-                  ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)]'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)]'
+                  ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               Semua Cabang ({unifiedTargets.length})
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={selectedBranch === 'ikhwan'}
               onClick={() => setSelectedBranch('ikhwan')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                 selectedBranch === 'ikhwan'
-                  ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)]'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)]'
+                  ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               Ikhwan ({ikhwanCount})
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={selectedBranch === 'akhwat'}
               onClick={() => setSelectedBranch('akhwat')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                 selectedBranch === 'akhwat'
-                  ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)]'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)]'
+                  ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               Akhwat ({akhwatCount})
@@ -361,14 +365,16 @@ export function AdminPortalJumperPage() {
         </div>
 
         {/* Role pills horizontal scroll */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-1 no-scrollbar">
+        <div className="flex items-center gap-1.5 p-1.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] overflow-x-auto no-scrollbar w-fit max-w-full" role="tablist">
           <button
             type="button"
+            role="tab"
+            aria-selected={selectedRole === 'all'}
             onClick={() => setSelectedRole('all')}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
               selectedRole === 'all'
-                ? 'bg-[var(--nx-brand)] text-white'
-                : 'bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)] hover:text-[var(--nx-text)]'
+                ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
             }`}
           >
             Semua Role ({unifiedTargets.length})
@@ -393,11 +399,13 @@ export function AdminPortalJumperPage() {
               <button
                 key={code}
                 type="button"
+                role="tab"
+                aria-selected={selectedRole === code}
                 onClick={() => setSelectedRole(code)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   selectedRole === code
-                    ? 'bg-[var(--nx-brand)] text-white'
-                    : 'bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)] hover:text-[var(--nx-text)]'
+                    ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                    : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
                 }`}
               >
                 {portalInfo.portalNameId} ({count})
@@ -419,9 +427,9 @@ export function AdminPortalJumperPage() {
             <div
               key={`${target.sourceType}-${target.id}`}
               data-testid={`portal-target-card-${target.id}`}
-              className={`p-4 sm:p-5 rounded-[20px] bg-[var(--nx-surface)] border transition-all flex flex-col justify-between gap-4 ${
+              className={`p-4 sm:p-5 rounded-[20px] bg-[var(--nx-surface)] border transition-all flex flex-col justify-between gap-4 text-[var(--nx-ink)] ${
                 isCurrentUser
-                  ? 'border-[var(--nx-brand)] ring-2 ring-[var(--nx-focus)]/30'
+                  ? 'border-[var(--nx-ink)] ring-2 ring-[var(--nx-focus)]/30'
                   : 'border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)]'
               }`}
             >
@@ -429,27 +437,27 @@ export function AdminPortalJumperPage() {
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-[var(--nx-field)] flex items-center justify-center font-semibold text-sm text-[var(--nx-brand)] border border-[var(--nx-hairline)] shrink-0">
+                    <div className="w-10 h-10 rounded-full bg-[var(--nx-surface)] flex items-center justify-center font-semibold text-sm text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] shrink-0">
                       {target.fullName.charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <h3 className="text-sm font-semibold text-[var(--nx-text)] truncate">
+                        <h3 className="text-sm font-semibold text-[var(--nx-ink)] truncate">
                           {target.fullName}
                         </h3>
                         {isOriginalAdmin && !isCurrentUser && (
-                          <span className="text-[10px] font-semibold text-[var(--nx-warning)] bg-[var(--nx-warning-bg)] px-1.5 py-0.5 rounded-md">
-                            Sesi Asal
+                          <span className="text-[11px] font-semibold text-[var(--nx-ink)]">
+                            • Sesi Asal
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] font-mono text-[var(--nx-text-2)]">
+                      <p className="text-[11px] font-mono text-[var(--nx-ink)]">
                         {target.employeeCode}
                       </p>
                     </div>
                   </div>
 
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider shrink-0 bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0 text-[var(--nx-ink)]">
                     {target.branchId === '22222222-2222-2222-2222-222222222222' ? 'Akhwat' : 'Ikhwan'}
                   </span>
                 </div>
@@ -457,19 +465,19 @@ export function AdminPortalJumperPage() {
                 {/* Role and Position Meta */}
                 <div className="space-y-1.5 pt-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
-                      {portalInfo.portalNameId}
+                    <span className="text-[11px] font-semibold text-[var(--nx-ink)]">
+                      {portalInfo.portalNameId} •
                     </span>
-                    <span className="text-[10px] font-medium text-[var(--nx-text-3)] truncate">
+                    <span className="text-[10px] font-medium text-[var(--nx-ink)] truncate">
                       {target.positionName}
                     </span>
                   </div>
 
-                  <p className="text-[11px] text-[var(--nx-text-2)] truncate">
+                  <p className="text-[11px] text-[var(--nx-ink)] truncate">
                     {target.email}
                   </p>
 
-                  <p className="text-[10px] text-[var(--nx-text-3)] line-clamp-2 leading-relaxed">
+                  <p className="text-[10px] text-[var(--nx-ink)] line-clamp-2 leading-relaxed">
                     {portalInfo.descriptionId}
                   </p>
                 </div>
@@ -478,8 +486,8 @@ export function AdminPortalJumperPage() {
               {/* Bottom: Jump action button */}
               <div className="pt-2 border-t border-[var(--nx-hairline)]">
                 {isCurrentUser ? (
-                  <div className="w-full py-2 rounded-full text-center text-xs font-semibold text-[var(--nx-text)] bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex items-center justify-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-[var(--nx-success)]" />
+                  <div className="w-full py-2 rounded-full text-center text-xs font-semibold text-[var(--nx-ink)] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] flex items-center justify-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-[var(--nx-ink)]" />
                     <span>Akun Aktif Saat Ini</span>
                   </div>
                 ) : (
@@ -502,12 +510,12 @@ export function AdminPortalJumperPage() {
       </div>
 
       {filteredTargets.length === 0 && (
-        <div className="p-12 text-center rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-3">
-          <Compass className="w-10 h-10 mx-auto text-[var(--nx-text-3)] opacity-50" />
-          <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+        <div className="p-12 text-center rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-3 text-[var(--nx-ink)]">
+          <Compass className="w-10 h-10 mx-auto text-[var(--nx-ink)] opacity-50" />
+          <h3 className="text-sm font-semibold text-[var(--nx-ink)]">
             Tidak ada akun atau pegawai yang cocok
           </h3>
-          <p className="text-xs text-[var(--nx-text-2)]">
+          <p className="text-xs text-[var(--nx-ink)]">
             Coba ubah kata kunci pencarian atau reset filter role dan cabang.
           </p>
         </div>

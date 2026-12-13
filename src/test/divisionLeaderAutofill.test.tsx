@@ -291,14 +291,14 @@ describe('Division Leader Autofill Component & Flow', () => {
     const toggleBtn = screen.getByTestId('btn-toggle-leader-dropdown');
     fireEvent.click(toggleBtn);
 
-    // Search for Faisal
-    fireEvent.change(leaderInput, { target: { value: 'Faisal' } });
+    // Search for synthetic emp-002 (Farhan Hakim)
+    fireEvent.change(leaderInput, { target: { value: 'Farhan' } });
 
-    // Pick Faisal
-    const faisalSuggestion = screen.getByText(/FAISAL, S.Pd., M.Pd./i);
-    fireEvent.click(faisalSuggestion);
+    // Pick Farhan Hakim
+    const farhanMatches = screen.getAllByText(/FARHAN HAKIM, S.Pd., M.Pd./i);
+    fireEvent.click(farhanMatches[farhanMatches.length - 1]);
 
-    expect(leaderInput.value).toBe('FAISAL, S.Pd., M.Pd.');
+    expect(leaderInput.value).toBe('FARHAN HAKIM, S.Pd., M.Pd.');
 
     // Submit changes
     const saveBtn = screen.getByRole('button', { name: /Simpan Perubahan Divisi/i });

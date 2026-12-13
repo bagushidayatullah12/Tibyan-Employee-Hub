@@ -54,27 +54,43 @@ export function AdminOrganizationPage() {
 
   // Sync state when active branch changes or remote cloud sync events occur
   useEffect(() => {
-    setDivisions(organizationService.getDivisions(branchKey));
-    setEmployees(getStoredEmployees());
+    const syncOrgAndEmployees = (divs?: OrgDivisionNode[]) => {
+      const activeDivs = divs || organizationService.getDivisions(branchKey);
+      setDivisions(activeDivs);
+      if (
+        typeof organizationService.hasConfiguredOrgStorage === 'function' &&
+        organizationService.hasConfiguredOrgStorage(branchKey)
+      ) {
+        const syncedEmps = organizationService.syncOrganizationToEmployees(branchKey, {
+          divisionsOverride: activeDivs,
+          persistRemote: false,
+          includeDefaultDivisionHeads: true,
+        });
+        setEmployees(syncedEmps);
+      } else {
+        setEmployees(getStoredEmployees());
+      }
+    };
+
+    syncOrgAndEmployees();
 
     const handleOrgUpdate = (e: Event) => {
       const customEvent = e as CustomEvent<{ divisions?: OrgDivisionNode[]; branchIdOrSlug?: string }>;
-      if (customEvent.detail?.divisions) {
-        setDivisions(customEvent.detail.divisions);
-      } else {
-        setDivisions(organizationService.getDivisions(branchKey));
-      }
+      syncOrgAndEmployees(customEvent.detail?.divisions);
+    };
+
+    const handleEmployeesUpdated = () => {
       setEmployees(getStoredEmployees());
     };
 
     window.addEventListener('tibyan:org-divisions-updated', handleOrgUpdate);
     window.addEventListener('tibyan:cloud-sync', handleOrgUpdate);
-    window.addEventListener('tibyan:employees-updated', handleOrgUpdate);
+    window.addEventListener('tibyan:employees-updated', handleEmployeesUpdated);
 
     return () => {
       window.removeEventListener('tibyan:org-divisions-updated', handleOrgUpdate);
       window.removeEventListener('tibyan:cloud-sync', handleOrgUpdate);
-      window.removeEventListener('tibyan:employees-updated', handleOrgUpdate);
+      window.removeEventListener('tibyan:employees-updated', handleEmployeesUpdated);
     };
   }, [branchKey]);
 
@@ -358,45 +374,46 @@ export function AdminOrganizationPage() {
   }, [divisions, searchQuery, unitMembersMap]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       {/* Title & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl md:text-2xl font-semibold text-[var(--nx-text)] tracking-tight">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
+        <div className="min-w-0">
+          <h1 className="nx-display-title [font-weight:var(--nx-display-weight,700)] text-[var(--nx-ink)] leading-tight">
             {isAr ? 'الهيكل التنظيمي للمعهد' : 'Struktur Organisasi Yayasan'}
           </h1>
-          <p className="text-xs text-[var(--nx-text-2)] mt-0.5">
+          <p className="nx-page-subtitle mt-1 text-xs sm:text-sm leading-relaxed">
             {activeInstitution?.name || 'Cabang Ikhwan'} • <span className="nx-tabular">{divisions.length}</span> Divisi Utama, Unit Kerja, dan Hierarki Jabatan
           </p>
         </div>
 
-        {/* Global Action Buttons */}
-        <div className="flex items-center gap-2 flex-wrap">
+        {/* Global Action Buttons (Mobile 2-col + full CTA; Desktop inline pills) */}
+        <div className="grid grid-cols-2 sm:flex sm:items-center sm:flex-wrap gap-2 w-full lg:w-auto shrink-0">
           <button
             type="button"
             onClick={handleResetDefault}
-            className="rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-pressed)] text-xs font-semibold text-[var(--nx-text)] px-3.5 py-2 flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-9 px-3 sm:px-3.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-pressed)] text-xs sm:text-[13px] font-semibold text-[var(--nx-ink)] flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer active:scale-[0.98]"
             title="Kembalikan ke standar bagan yayasan"
+            aria-label="Reset Default"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-[var(--nx-text-2)]" />
-            <span className="hidden sm:inline">Reset Default</span>
+            <RotateCcw className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
+            <span>Reset Default</span>
           </button>
 
           <button
             type="button"
             onClick={handleOpenAddDivision}
-            className="rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-pressed)] text-xs font-semibold text-[var(--nx-text)] px-3.5 py-2 flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-9 px-3 sm:px-3.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-pressed)] text-xs sm:text-[13px] font-semibold text-[var(--nx-ink)] flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer active:scale-[0.98]"
           >
-            <Building2 className="w-3.5 h-3.5 text-[var(--nx-text-2)]" />
+            <Building2 className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
             <span>Tambah Divisi</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleOpenAddUnit()}
-            className="px-4 py-2 rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all"
+            className="col-span-2 sm:col-span-1 h-9 px-4 rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 text-xs sm:text-[13px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-[0.98] transition-all"
           >
-            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+            <Plus className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
             <span>Tambah Unit / Departemen</span>
           </button>
         </div>
@@ -404,15 +421,15 @@ export function AdminOrganizationPage() {
 
       {/* Feedback Banner */}
       {feedbackMessage && (
-        <div className="p-3.5 rounded-[16px] bg-[var(--nx-success-bg)] border border-[var(--nx-hairline)] text-[var(--nx-text)] text-xs font-medium flex items-center gap-2.5 animate-fadeIn">
-          <CheckCircle2 className="w-4 h-4 text-[var(--nx-success)] shrink-0" />
-          <span>{feedbackMessage}</span>
+        <div className="p-3 sm:p-3.5 rounded-[14px] sm:rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs font-medium flex items-center gap-2.5 animate-fadeIn">
+          <CheckCircle2 className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
+          <span className="leading-snug">{feedbackMessage}</span>
         </div>
       )}
 
       {/* Sub-Navigation Tabs: Bagan Struktur Organisasi vs Konfigurasi 5 Kolom Kepegawaian */}
       <div
-        className="flex items-center gap-1.5 p-1.5 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] w-full sm:w-fit"
+        className="grid grid-cols-2 sm:inline-flex items-stretch sm:items-center gap-1 sm:gap-1.5 p-1 sm:p-1.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] w-full sm:w-fit max-w-full"
         data-testid="org-view-tabs"
       >
         <button
@@ -422,14 +439,14 @@ export function AdminOrganizationPage() {
             setSearchParams({});
           }}
           className={cn(
-            'flex-1 sm:flex-initial px-4 py-2 rounded-full text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer border',
+            'min-w-0 min-h-[40px] sm:min-h-[36px] px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold leading-tight transition-colors flex items-center justify-center gap-1.5 sm:gap-2 text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]',
             activeMainTab === 'tree'
-              ? 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-hairline-strong)]'
-              : 'border-transparent text-[var(--nx-text-2)] hover:text-[var(--nx-text)]'
+              ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+              : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
           )}
         >
-          <FolderTree className="w-3.5 h-3.5" />
-          <span>Bagan Struktur Organisasi</span>
+          <FolderTree className="w-3.5 h-3.5 shrink-0" />
+          <span className="sm:whitespace-nowrap">Bagan Struktur Organisasi</span>
         </button>
 
         <button
@@ -439,16 +456,23 @@ export function AdminOrganizationPage() {
             setSearchParams({ tab: 'config' });
           }}
           className={cn(
-            'flex-1 sm:flex-initial px-4 py-2 rounded-full text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer border',
+            'min-w-0 min-h-[40px] sm:min-h-[36px] px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold leading-tight transition-colors flex items-center justify-center gap-1.5 sm:gap-2 text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]',
             activeMainTab === 'config'
-              ? 'bg-[var(--nx-surface)] text-[var(--nx-text)] border-[var(--nx-hairline-strong)]'
-              : 'border-transparent text-[var(--nx-text-2)] hover:text-[var(--nx-text)]'
+              ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+              : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
           )}
         >
-          <Settings2 className="w-3.5 h-3.5" />
-          <span>Konfigurasi 5 Kolom Kepegawaian</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] font-mono">
-            5 Kolom
+          <Settings2 className="w-3.5 h-3.5 shrink-0" />
+          <span className="leading-tight sm:whitespace-nowrap">
+            <span>Konfigurasi 5 Kolom Kepegawaian</span>{' '}
+            <span
+              className={cn(
+                'text-[10px] sm:text-[11px] font-mono whitespace-nowrap',
+                activeMainTab === 'config' ? 'text-white' : 'text-[var(--nx-ink)]'
+              )}
+            >
+              (5 Kolom)
+            </span>
           </span>
         </button>
       </div>
@@ -457,85 +481,95 @@ export function AdminOrganizationPage() {
         <StaffMasterConfigManager />
       ) : (
         <>
-          {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1">
-          <div className="flex items-center gap-2 text-[var(--nx-brand)] font-semibold text-xs">
-            <Building2 className="w-4 h-4" />
-            <span>Divisi Utama</span>
+          {/* KPI Cards (Compact 3-column summary row on mobile & desktop) */}
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
+        <div className="rounded-[14px] sm:rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-2 sm:p-4 flex flex-col justify-between gap-1 text-[var(--nx-ink)] min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 text-[var(--nx-ink)] font-semibold text-[10px] sm:text-xs leading-tight">
+            <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="leading-tight">Divisi Utama</span>
           </div>
-          <div className="text-2xl font-semibold text-[var(--nx-text)] nx-tabular">
+          <div className="text-[13px] sm:text-2xl font-semibold text-[var(--nx-ink)] nx-tabular leading-tight sm:whitespace-nowrap">
             {divisions.length} Divisi
           </div>
         </div>
 
-        <div className="rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1">
-          <div className="flex items-center gap-2 text-[var(--nx-info)] font-semibold text-xs">
-            <Layers className="w-4 h-4" />
-            <span>Unit / Departemen</span>
+        <div className="rounded-[14px] sm:rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-2 sm:p-4 flex flex-col justify-between gap-1 text-[var(--nx-ink)] min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 text-[var(--nx-ink)] font-semibold text-[10px] sm:text-xs leading-tight">
+            <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="leading-tight">Unit / Departemen</span>
           </div>
-          <div className="text-2xl font-semibold text-[var(--nx-text)] nx-tabular">
+          <div className="text-[13px] sm:text-2xl font-semibold text-[var(--nx-ink)] nx-tabular leading-tight sm:whitespace-nowrap">
             {totalUnits} Unit
           </div>
         </div>
 
-        <div className="rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1">
-          <div className="flex items-center gap-2 text-[var(--nx-success)] font-semibold text-xs">
-            <Users className="w-4 h-4" />
-            <span>Total Pos Terisi</span>
+        <div className="rounded-[14px] sm:rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-2 sm:p-4 flex flex-col justify-between gap-1 text-[var(--nx-ink)] min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 text-[var(--nx-ink)] font-semibold text-[10px] sm:text-xs leading-tight">
+            <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="leading-tight">Total Pos Terisi</span>
           </div>
-          <div className="text-2xl font-semibold text-[var(--nx-success)] nx-tabular">
+          <div className="text-[13px] sm:text-2xl font-semibold text-[var(--nx-ink)] nx-tabular leading-tight sm:whitespace-nowrap">
             {totalStaff} Pegawai
           </div>
         </div>
       </div>
 
       {/* Hierarchical Tree View */}
-      <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 sm:p-6 space-y-4">
+      <div className="rounded-[18px] sm:rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-3 sm:p-5 md:p-6 space-y-3.5 sm:space-y-4 text-[var(--nx-ink)] min-w-0">
         {/* Tree Header & Search Filter */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[var(--nx-hairline)] pb-4">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nx-text)]">
-            <FolderTree className="w-4 h-4 text-[var(--nx-brand)]" />
-            <span>Struktur Hierarki Organisasi Ponpes At Tibyan</span>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 border-b border-[var(--nx-hairline)] pb-3 sm:pb-4">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nx-ink)]">
+            <FolderTree className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
+            <span className="leading-snug">Struktur Hierarki Organisasi Ponpes At Tibyan</span>
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <button
               type="button"
               onClick={toggleAllUnitMembers}
-              className="px-3.5 py-1.5 rounded-full text-[11px] font-semibold text-[var(--nx-brand)] bg-[var(--nx-brand-soft)] hover:opacity-90 border border-[var(--nx-hairline)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              className="h-9 sm:h-8 px-3.5 rounded-full text-[11px] font-semibold text-[var(--nx-ink)] bg-transparent hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-[0.98]"
             >
-              <Users className="w-3.5 h-3.5" />
+              <Users className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {areAllUnitsCollapsed ? 'Tampilkan Semua Anggota Unit' : 'Sembunyikan Semua Anggota Unit'}
               </span>
             </button>
 
             <div className="relative w-full sm:w-72">
-              <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+              <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari divisi, nama unit, kode unit, atau staf..."
-                className="w-full ps-8 pe-3 py-2 text-xs rounded-full neuo-search-input"
+                placeholder="Cari divisi, unit, kode, atau staf..."
+                className="w-full ps-8 pe-8 py-2 text-xs rounded-full neuo-search-input"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Hapus pencarian"
+                  className="w-6 h-6 rounded-full absolute end-2 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] hover:bg-[var(--nx-field)] flex items-center justify-center text-xs font-semibold cursor-pointer"
+                >
+                  ×
+                </button>
+              )}
             </div>
           </div>
         </div>
 
         {/* Divisions & Units List */}
-        <div className="space-y-4">
+        <div className="space-y-3.5 sm:space-y-4">
           {filteredDivisions.length === 0 ? (
-            <div className="p-8 rounded-[16px] bg-[var(--nx-field)] border border-dashed border-[var(--nx-hairline-strong)] text-center space-y-2">
-              <AlertTriangle className="w-6 h-6 text-[var(--nx-text-3)] mx-auto" />
-              <p className="text-xs text-[var(--nx-text-2)] font-semibold">
+            <div className="p-6 sm:p-8 rounded-[16px] bg-[var(--nx-field)] border border-dashed border-[var(--nx-hairline-strong)] text-center space-y-2">
+              <AlertTriangle className="w-6 h-6 text-[var(--nx-ink)] mx-auto" />
+              <p className="text-xs text-[var(--nx-ink)] font-semibold">
                 Tidak ada divisi atau unit kerja yang sesuai dengan kata kunci "{searchQuery}".
               </p>
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="text-xs text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
+                className="text-xs text-[var(--nx-ink)] font-semibold hover:underline cursor-pointer"
               >
                 Reset Pencarian
               </button>
@@ -547,53 +581,53 @@ export function AdminOrganizationPage() {
               return (
                 <div
                   key={division.id}
-                  className="bg-[var(--nx-field)]/60 p-4 space-y-3 border border-[var(--nx-hairline)] rounded-[16px] transition-all"
+                  className="bg-[var(--nx-surface)] p-3 sm:p-4 space-y-3 border border-[var(--nx-hairline)] rounded-[14px] sm:rounded-[16px] transition-all text-[var(--nx-ink)] min-w-0"
                 >
                   {/* Division Header Row */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
                     <div
                       onClick={() => toggleDivision(division.id)}
-                      className="flex items-start gap-3 cursor-pointer select-none flex-1 min-w-0"
+                      className="flex items-start gap-2.5 cursor-pointer select-none flex-1 min-w-0"
                     >
-                      <div className="p-2 rounded-[10px] bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] shrink-0 mt-0.5 sm:mt-0">
+                      <span className="w-6 h-6 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex items-center justify-center text-[var(--nx-ink)] shrink-0 mt-0.5">
                         {isExpanded ? (
-                          <ChevronDown className="w-4 h-4" />
+                          <ChevronDown className="w-3.5 h-3.5" />
                         ) : (
-                          <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+                          <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
                         )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="text-sm font-semibold text-[var(--nx-text)] truncate">
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between lg:justify-start lg:items-center gap-2">
+                          <h3 className="text-[13px] sm:text-sm font-semibold text-[var(--nx-ink)] leading-snug break-words">
                             {division.name}
                           </h3>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--nx-surface)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)] nx-tabular shrink-0">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[10px] font-semibold text-[var(--nx-ink)] nx-tabular whitespace-nowrap shrink-0 mt-0.5 lg:mt-0">
                             {division.units.length} Unit
                           </span>
                         </div>
-                        <p className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+                        <p className="text-[11px] text-[var(--nx-ink)] mt-1 leading-relaxed">
                           {division.description}
                         </p>
                       </div>
                     </div>
 
                     {/* Division Meta & Actions */}
-                    <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--nx-hairline)]">
-                      <div className="text-start sm:text-end">
-                        <span className="text-[10px] text-[var(--nx-text-3)] uppercase block font-semibold">
+                    <div className="flex items-center justify-between lg:justify-end gap-2.5 shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-[var(--nx-hairline)]">
+                      <div className="text-start lg:text-end min-w-0 flex-1 lg:flex-initial">
+                        <span className="text-[10px] text-[var(--nx-ink)] uppercase tracking-wide block font-semibold">
                           Kepala Divisi
                         </span>
-                        <div className="text-xs font-semibold text-[var(--nx-brand)] truncate max-w-[180px]">
+                        <div className="text-xs font-semibold text-[var(--nx-ink)] leading-snug break-words lg:truncate lg:max-w-[200px]">
                           {division.headName}
                         </div>
                       </div>
 
                       {/* Division Action Controls */}
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => handleOpenAddUnit(division.id)}
-                          className="p-1.5 rounded-lg text-[var(--nx-text-2)] hover:text-[var(--nx-brand)] hover:bg-[var(--nx-surface)] transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-full border border-[var(--nx-hairline)] lg:border-transparent bg-[var(--nx-field)] lg:bg-transparent hover:bg-[var(--nx-field)] text-[var(--nx-ink)] inline-flex items-center justify-center transition-colors cursor-pointer active:scale-[0.96]"
                           title={`Tambah unit ke ${division.name}`}
                           aria-label={`Tambah unit ke ${division.name}`}
                         >
@@ -603,7 +637,7 @@ export function AdminOrganizationPage() {
                         <button
                           type="button"
                           onClick={() => handleOpenEditDivision(division)}
-                          className="p-1.5 rounded-lg text-[var(--nx-text-2)] hover:text-[var(--nx-brand)] hover:bg-[var(--nx-surface)] transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-full border border-[var(--nx-hairline)] lg:border-transparent bg-[var(--nx-field)] lg:bg-transparent hover:bg-[var(--nx-field)] text-[var(--nx-ink)] inline-flex items-center justify-center transition-colors cursor-pointer active:scale-[0.96]"
                           title="Edit Divisi"
                           aria-label="Edit Divisi"
                         >
@@ -613,7 +647,7 @@ export function AdminOrganizationPage() {
                         <button
                           type="button"
                           onClick={() => handleDeleteDivision(division)}
-                          className="p-1.5 rounded-lg text-[var(--nx-text-3)] hover:text-[var(--nx-danger)] hover:bg-[var(--nx-danger-bg)] transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-full border border-[var(--nx-hairline)] lg:border-transparent bg-[var(--nx-field)] lg:bg-transparent hover:bg-[var(--nx-field)] text-[var(--nx-ink)] inline-flex items-center justify-center transition-colors cursor-pointer active:scale-[0.96]"
                           title="Hapus Divisi"
                           aria-label="Hapus Divisi"
                         >
@@ -625,14 +659,14 @@ export function AdminOrganizationPage() {
 
                   {/* Sub-Units Tree Node */}
                   {isExpanded && (
-                    <div className="pt-3 border-t border-[var(--nx-hairline)] ps-3 sm:ps-6 space-y-3 border-s-2 border-[var(--nx-brand)]/30 ms-2 sm:ms-4">
+                    <div className="pt-3 border-t border-[var(--nx-hairline)] ps-2 sm:ps-5 space-y-2.5 sm:space-y-3 border-s-2 border-[var(--nx-hairline-strong)] ms-0.5 sm:ms-4 min-w-0">
                       {division.units.length === 0 ? (
-                        <div className="p-3 text-center text-xs text-[var(--nx-text-3)] italic">
+                        <div className="p-3 text-center text-xs text-[var(--nx-ink)] italic">
                           Belum ada unit kerja di bawah divisi ini.{' '}
                           <button
                             type="button"
                             onClick={() => handleOpenAddUnit(division.id)}
-                            className="text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
+                            className="text-[var(--nx-ink)] font-semibold hover:underline cursor-pointer"
                           >
                             + Tambah Unit Sekarang
                           </button>
@@ -649,37 +683,42 @@ export function AdminOrganizationPage() {
                           return (
                             <div
                               key={unit.id}
-                              className="p-3.5 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-3 text-xs hover:border-[var(--nx-hairline-strong)] transition-colors"
+                              className="p-2.5 sm:p-3.5 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-2.5 sm:space-y-3 text-xs text-[var(--nx-ink)] hover:border-[var(--nx-hairline-strong)] transition-colors min-w-0"
                             >
                               {/* Unit Top Row */}
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                                <div className="space-y-0.5 min-w-0">
-                                  <div className="font-semibold text-[var(--nx-text)] flex items-center gap-2 flex-wrap">
-                                    <span>{unit.name}</span>
-                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] font-mono font-semibold">
+                              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 min-w-0">
+                                <div className="space-y-1 min-w-0 flex-1">
+                                  <div className="font-semibold text-[var(--nx-ink)] flex items-start justify-between lg:justify-start lg:items-center gap-2 min-w-0">
+                                    <span className="text-[13px] sm:text-xs leading-snug break-words">
+                                      {unit.name}
+                                    </span>
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[10px] text-[var(--nx-ink)] font-mono font-semibold whitespace-nowrap shrink-0 mt-0.5 lg:mt-0">
                                       {unit.code}
                                     </span>
                                   </div>
-                                  <div className="text-[11px] text-[var(--nx-text-2)] flex items-center gap-3 flex-wrap">
-                                    <span>
+                                  <div className="text-[11px] text-[var(--nx-ink)] flex items-center gap-x-3 gap-y-0.5 flex-wrap leading-snug">
+                                    <span className="break-words">
                                       Kepala Unit:{' '}
-                                      <span className="font-semibold text-[var(--nx-text)]">
+                                      <span className="font-semibold text-[var(--nx-ink)]">
                                         {unit.headName}
                                       </span>
                                     </span>
                                     {unit.description && (
-                                      <span className="hidden md:inline text-[var(--nx-text-3)] truncate max-w-xs">
+                                      <span className="hidden lg:inline text-[var(--nx-ink)] truncate max-w-xs">
                                         • {unit.description}
                                       </span>
                                     )}
                                   </div>
                                 </div>
 
-                                <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--nx-hairline)]">
+                                <div
+                                  className="flex flex-wrap items-center justify-between lg:justify-end gap-1.5 sm:gap-2 shrink-0 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-[var(--nx-hairline)] w-full lg:w-auto min-w-0"
+                                  data-testid={`unit-actions-${unit.code}`}
+                                >
                                   <button
                                     type="button"
                                     onClick={() => toggleUnitMembers(unit.id)}
-                                    className="px-2.5 py-1 rounded-full bg-[var(--nx-brand-soft)] hover:opacity-90 text-[var(--nx-brand)] border border-[var(--nx-hairline)] flex items-center gap-1.5 text-[11px] font-semibold transition-colors cursor-pointer"
+                                    className="h-8 px-2 sm:px-3 rounded-full bg-[var(--nx-field)] lg:bg-transparent hover:bg-[var(--nx-field)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer active:scale-[0.98]"
                                     title={
                                       isMembersExpanded
                                         ? 'Sembunyikan daftar anggota staf unit'
@@ -687,43 +726,43 @@ export function AdminOrganizationPage() {
                                     }
                                     aria-label={`Daftar anggota ${unit.name}`}
                                   >
-                                    <Users className="w-3.5 h-3.5 shrink-0" />
-                                    <span className="nx-tabular">{staffCount} Staf</span>
-                                    <span className="text-[10px] font-semibold opacity-80 hidden sm:inline">
+                                    <Users className="w-3.5 h-3.5 shrink-0 text-[var(--nx-ink)]" />
+                                    <span className="nx-tabular whitespace-nowrap">{staffCount} Staf</span>
+                                    <span className="text-[10px] font-semibold text-[var(--nx-ink)] hidden lg:inline whitespace-nowrap">
                                       • {isMembersExpanded ? 'Tutup Daftar' : 'Lihat Anggota'}
                                     </span>
                                     {isMembersExpanded ? (
-                                      <ChevronUp className="w-3 h-3 shrink-0" />
+                                      <ChevronUp className="w-3 h-3 shrink-0 text-[var(--nx-ink)]" />
                                     ) : (
-                                      <ChevronDown className="w-3 h-3 shrink-0" />
+                                      <ChevronDown className="w-3 h-3 shrink-0 text-[var(--nx-ink)]" />
                                     )}
                                   </button>
 
-                                  <div className="flex items-center gap-1">
+                                  <div className="flex items-center flex-wrap gap-1 sm:gap-1.5 ms-auto lg:ms-0 shrink-0">
                                     <button
                                       type="button"
                                       onClick={() => handleOpenAddStaff(division.id, unit, division.name)}
-                                      className="rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-brand-soft)] text-[11px] px-2.5 py-1 flex items-center gap-1 text-[var(--nx-brand)] cursor-pointer font-semibold transition-colors"
+                                      className="h-8 px-2 sm:px-3 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:border-[var(--nx-ink)] text-[11px] sm:text-xs inline-flex items-center justify-center gap-1 text-[var(--nx-ink)] cursor-pointer font-semibold whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
                                       title={`Tambah staf ke ${unit.name}`}
                                     >
-                                      <UserPlus className="w-3 h-3" />
+                                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
                                       <span>+ Staf</span>
                                     </button>
 
                                     <button
                                       type="button"
                                       onClick={() => handleOpenEditUnit(division.id, unit)}
-                                      className="rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)] text-[11px] px-2.5 py-1 flex items-center gap-1 text-[var(--nx-text)] font-medium cursor-pointer transition-colors"
+                                      className="h-8 px-2 sm:px-3 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-field)] text-[11px] sm:text-xs inline-flex items-center justify-center gap-1 text-[var(--nx-ink)] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors active:scale-[0.98]"
                                       title="Edit atau Kelola Unit"
                                     >
-                                      <Pencil className="w-3 h-3" />
+                                      <Pencil className="w-3.5 h-3.5 shrink-0" />
                                       <span>Kelola</span>
                                     </button>
 
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteUnit(division.id, unit)}
-                                      className="p-1.5 rounded-lg text-[var(--nx-text-3)] hover:text-[var(--nx-danger)] hover:bg-[var(--nx-danger-bg)] transition-colors cursor-pointer"
+                                      className="w-8 h-8 rounded-full border border-[var(--nx-hairline)] lg:border-transparent text-[var(--nx-ink)] hover:bg-[var(--nx-field)] inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer active:scale-[0.96]"
                                       title="Hapus Unit"
                                       aria-label="Hapus Unit"
                                     >
@@ -736,15 +775,15 @@ export function AdminOrganizationPage() {
                               {/* Transparansi Keanggotaan: Daftar Staf Unit */}
                               {isMembersExpanded && (
                                 <div className="pt-2.5 border-t border-[var(--nx-hairline)] space-y-2">
-                                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--nx-text)]">
-                                      <UserCheck className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                                    <div className="flex items-start gap-1.5 text-[11px] font-semibold text-[var(--nx-ink)] leading-snug">
+                                      <UserCheck className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0 mt-0.5" />
                                       <span>
                                         Transparansi Keanggotaan Staf (<span className="nx-tabular">{unitMembers.length}</span> Orang Terdaftar)
                                       </span>
                                     </div>
                                     {unitMembers.length > 0 && (
-                                      <div className="flex items-center gap-2 text-[10px] font-semibold text-[var(--nx-text-2)] nx-tabular">
+                                      <div className="flex items-center gap-2 text-[10px] font-semibold text-[var(--nx-ink)] nx-tabular ps-5 sm:ps-0">
                                         <span>
                                           Ikhwan: {unitMembers.filter((m) => m.gender === 'L').length}
                                         </span>
@@ -757,8 +796,8 @@ export function AdminOrganizationPage() {
                                   </div>
 
                                   {unitMembers.length === 0 ? (
-                                    <div className="p-3 rounded-[10px] bg-[var(--nx-field)] border border-dashed border-[var(--nx-hairline-strong)] flex items-center justify-center">
-                                      <span className="text-[11px] text-[var(--nx-text-2)] italic text-center">
+                                    <div className="p-2.5 sm:p-3 rounded-[10px] bg-[var(--nx-field)] border border-dashed border-[var(--nx-hairline-strong)] flex items-center justify-center">
+                                      <span className="text-[11px] text-[var(--nx-ink)] italic text-center leading-relaxed">
                                         Belum ada anggota staf yang ditempatkan secara spesifik pada unit ini.
                                       </span>
                                     </div>
@@ -781,17 +820,17 @@ export function AdminOrganizationPage() {
                                         return (
                                           <div
                                             key={member.id}
-                                            className={`p-2.5 rounded-[12px] border flex items-start gap-2.5 transition-colors ${
+                                            className={`p-2.5 sm:p-3 rounded-[12px] border flex items-start gap-2.5 transition-colors text-[var(--nx-ink)] min-w-0 ${
                                               isHead
-                                                ? 'bg-[var(--nx-brand-soft)] border-[var(--nx-brand)]'
-                                                : 'bg-[var(--nx-field)] border-[var(--nx-hairline)]'
+                                                ? 'bg-[var(--nx-surface)] border-2 border-[var(--nx-ink)]'
+                                                : 'bg-[var(--nx-surface)] border-[var(--nx-hairline)]'
                                             }`}
                                           >
                                             <div
                                               className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold nx-tabular shrink-0 mt-0.5 ${
                                                 isHead
-                                                  ? 'bg-[var(--nx-brand)] text-white'
-                                                  : 'bg-[var(--nx-surface-pressed)] text-[var(--nx-text-2)]'
+                                                  ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)]'
+                                                  : 'bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)]'
                                               }`}
                                             >
                                               {idx + 1}
@@ -799,36 +838,36 @@ export function AdminOrganizationPage() {
 
                                             <div className="min-w-0 flex-1 space-y-0.5">
                                               <div className="flex items-center gap-1.5 flex-wrap">
-                                                <span className="font-semibold text-[11px] text-[var(--nx-text)] truncate">
+                                                <span className="font-semibold text-[11px] text-[var(--nx-ink)] leading-snug break-words">
                                                   {formatEmployeeNameWithTitles(member)}
                                                 </span>
                                                 {isHead && (
-                                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-[var(--nx-surface)] text-[var(--nx-brand)] border border-[var(--nx-hairline)]">
+                                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] text-[9px] font-semibold whitespace-nowrap">
                                                     Kepala Unit
                                                   </span>
                                                 )}
                                               </div>
 
-                                              <div className="text-[10px] text-[var(--nx-text-2)] font-medium truncate">
+                                              <div className="text-[10px] text-[var(--nx-ink)] font-medium leading-snug break-words">
                                                 {roleLabel}
                                               </div>
 
                                               {member.secondary_positions &&
                                                 member.secondary_positions.length > 0 && (
-                                                  <div className="text-[9px] text-[var(--nx-text-3)] truncate">
+                                                  <div className="text-[9px] text-[var(--nx-ink)] leading-snug break-words">
                                                     Tugas tambahan: {member.secondary_positions.join(', ')}
                                                   </div>
                                                 )}
 
-                                              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                                                <span className="text-[9px] font-mono text-[var(--nx-text-2)] nx-tabular">
+                                              <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap pt-0.5">
+                                                <span className="text-[9px] font-mono text-[var(--nx-ink)] nx-tabular">
                                                   NIP: {member.nip || member.employee_code}
                                                 </span>
-                                                <span className="text-[9px] px-1.5 py-0.5 rounded-full font-medium bg-[var(--nx-surface)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
-                                                  {isAkhwat ? 'Akhwat' : 'Ikhwan'}
+                                                <span className="text-[9px] font-medium text-[var(--nx-ink)]">
+                                                  • {isAkhwat ? 'Akhwat' : 'Ikhwan'}
                                                 </span>
-                                                <span className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-full font-medium bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
-                                                  <span className={`w-1 h-1 rounded-full ${member.active ? 'bg-[var(--nx-success)]' : 'bg-[var(--nx-danger)]'}`} />
+                                                <span className="inline-flex items-center gap-1 text-[9px] font-medium text-[var(--nx-ink)]">
+                                                  <span className={`w-1.5 h-1.5 rounded-full ${member.active ? 'bg-[var(--nx-ink)]' : 'border border-[var(--nx-ink)] bg-transparent'}`} />
                                                   <span>{member.active ? 'Aktif' : 'Nonaktif'}</span>
                                                 </span>
                                               </div>
@@ -837,7 +876,7 @@ export function AdminOrganizationPage() {
                                             <button
                                               type="button"
                                               onClick={() => handleRemoveStaff(division.id, unit, member)}
-                                              className="p-1.5 rounded-lg text-[var(--nx-text-3)] hover:text-[var(--nx-danger)] hover:bg-[var(--nx-danger-bg)] transition-colors cursor-pointer shrink-0 self-start"
+                                              className="w-8 h-8 rounded-full border border-[var(--nx-hairline)] sm:border-transparent text-[var(--nx-ink)] hover:bg-[var(--nx-field)] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 self-start active:scale-[0.96]"
                                               title={`Keluarkan ${member.full_name} dari ${unit.name}`}
                                               aria-label={`Keluarkan ${member.full_name} dari ${unit.name}`}
                                             >
@@ -873,11 +912,20 @@ export function AdminOrganizationPage() {
           setUnitToEdit(null);
         }}
         onSuccess={(unit, isEdit) => {
-          setDivisions(organizationService.getDivisions(branchKey));
+          const nextDivisions = organizationService.getDivisions(branchKey);
+          setDivisions(nextDivisions);
+          if (typeof organizationService.syncOrganizationToEmployees === 'function') {
+            const updatedEmps = organizationService.syncOrganizationToEmployees(branchKey, {
+              divisionsOverride: nextDivisions,
+              persistRemote: true,
+              includeDefaultDivisionHeads: true,
+            });
+            setEmployees(updatedEmps);
+          }
           showFeedback(
             isEdit
-              ? `Unit "${unit.name}" (${unit.code}) berhasil diperbarui.`
-              : `Unit "${unit.name}" (${unit.code}) berhasil ditambahkan.`
+              ? `Unit "${unit.name}" (${unit.code}) berhasil diperbarui & diselaraskan ke data pegawai.`
+              : `Unit "${unit.name}" (${unit.code}) berhasil ditambahkan & diselaraskan ke data pegawai.`
           );
         }}
         divisions={divisions}
@@ -895,11 +943,20 @@ export function AdminOrganizationPage() {
           setDivisionToEdit(null);
         }}
         onSuccess={(division, isEdit) => {
-          setDivisions(organizationService.getDivisions(branchKey));
+          const nextDivisions = organizationService.getDivisions(branchKey);
+          setDivisions(nextDivisions);
+          if (typeof organizationService.syncOrganizationToEmployees === 'function') {
+            const updatedEmps = organizationService.syncOrganizationToEmployees(branchKey, {
+              divisionsOverride: nextDivisions,
+              persistRemote: true,
+              includeDefaultDivisionHeads: true,
+            });
+            setEmployees(updatedEmps);
+          }
           showFeedback(
             isEdit
-              ? `Divisi "${division.name}" berhasil diperbarui.`
-              : `Divisi "${division.name}" berhasil ditambahkan.`
+              ? `Divisi "${division.name}" berhasil diperbarui & diselaraskan ke data pegawai.`
+              : `Divisi "${division.name}" berhasil ditambahkan & diselaraskan ke data pegawai.`
           );
         }}
         divisionToEdit={divisionToEdit}

@@ -1,16 +1,11 @@
 // src/utils/pwaRegistrar.ts
-// Service worker registrar with safe update prompt listener (non-blocking)
+// Service worker registrar with silent background update handling (no UI update prompt)
 
 export interface PWAUpdateState {
   hasUpdate: boolean;
   registration: ServiceWorkerRegistration | null;
 }
 
-let updateListeners: ((state: PWAUpdateState) => void)[] = [];
-let currentUpdateState: PWAUpdateState = {
-  hasUpdate: false,
-  registration: null,
-};
 let isReloadingForUpdate = false;
 
 export function registerPwaServiceWorker(): void {
@@ -23,27 +18,6 @@ export function registerPwaServiceWorker(): void {
   const startRegistration = () => {
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
-      .then((registration) => {
-        // Check for updates
-        registration.addEventListener('updatefound', () => {
-          const installingWorker = registration.installing;
-          if (!installingWorker) return;
-
-          installingWorker.addEventListener('statechange', () => {
-            if (
-              installingWorker.state === 'installed' &&
-              navigator.serviceWorker.controller
-            ) {
-              // New update available! Notify listeners
-              currentUpdateState = {
-                hasUpdate: true,
-                registration,
-              };
-              updateListeners.forEach((fn) => fn(currentUpdateState));
-            }
-          });
-        });
-      })
       .catch(() => {
         // Graceful fallback
       });
@@ -100,14 +74,12 @@ export async function ensureServiceWorkerReady(
   return null;
 }
 
-export function onPwaUpdateAvailable(callback: (state: PWAUpdateState) => void): () => void {
-  updateListeners.push(callback);
-  if (currentUpdateState.hasUpdate) {
-    callback(currentUpdateState);
-  }
-  return () => {
-    updateListeners = updateListeners.filter((fn) => fn !== callback);
-  };
+export function onPwaUpdateAvailable(
+  callback: (state: PWAUpdateState) => void
+): () => void {
+  // Update prompt notifications are disabled system-wide
+  void callback;
+  return () => {};
 }
 
 export function applyPwaUpdate(registration: ServiceWorkerRegistration | null): void {

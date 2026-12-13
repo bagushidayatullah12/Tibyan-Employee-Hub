@@ -80,7 +80,8 @@ describe('ReportsPage Component & Report Generation Lifecycle', () => {
 
     // Click "Kontrak Kerja" tab
     const contractTab = screen.getByRole('tab', { name: /Kontrak Kerja/i });
-    expect(contractTab).toHaveClass('text-text-secondary');
+    expect(contractTab).toHaveAttribute('aria-selected', 'false');
+    expect(contractTab).toHaveClass('text-[var(--nx-ink)]');
 
     fireEvent.click(contractTab);
 

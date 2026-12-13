@@ -228,11 +228,15 @@ describe('Tahap 1: Authorization Model & Role Context', () => {
       expect(canAccessModule([recruiterRole], 'employees')).toBe(false);
     });
 
-    it('Menerapkan isolasi institusi (tenant scoping) untuk Admin HR', () => {
-      // HR Ikhwan boleh akses di Ikhwan
+    it('Memberikan akses lintas cabang bagi Admin HR sementara role cabang (Payroll) tetap terisolasi per institusi', () => {
+      // Admin HR memiliki akses Lintas Cabang Yayasan untuk modul kepegawaian
       expect(canAccessModule([adminHrRole], 'employees', IKHWAN_ID)).toBe(true);
-      // HR Ikhwan ditolak akses di Akhwat
-      expect(canAccessModule([adminHrRole], 'employees', AKHWAT_ID)).toBe(false);
+      expect(canAccessModule([adminHrRole], 'employees', AKHWAT_ID)).toBe(true);
+      expect(canAccessModule([adminHrRole], 'tenant_config')).toBe(false);
+
+      // Admin Payroll tetap terisolasi ketat pada cabangnya
+      expect(canAccessModule([adminPayrollRole], 'payroll_import', IKHWAN_ID)).toBe(true);
+      expect(canAccessModule([adminPayrollRole], 'payroll_import', AKHWAT_ID)).toBe(false);
     });
 
     it('Menerapkan pembatasan scope divisi dan unit', () => {

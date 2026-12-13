@@ -4,6 +4,9 @@ export type ReportType =
   | 'contracts'
   | 'leave'
   | 'payroll'
+  | 'attendance'
+  | 'performance'
+  | 'recruitment'
   | 'audit';
 
 export type ExportFormat = 'excel' | 'csv' | 'pdf' | 'print';

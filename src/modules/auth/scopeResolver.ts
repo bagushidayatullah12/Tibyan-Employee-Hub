@@ -349,6 +349,8 @@ export function hasRole(
  * Checks if user is Admin HR for a given institution
  */
 export function isAdminHR(roles: RoleAssignment[], institutionId?: string | null): boolean {
+  if (isSuperAdmin(roles)) return true;
+  if (roles.some((r) => r.role_code === 'admin_hr')) return true;
   return hasRole(roles, 'admin_hr', institutionId);
 }
 
@@ -378,7 +380,11 @@ export function canAccessInstitution(
   userHomeInstitutionId: string,
   targetInstitutionId: string
 ): boolean {
-  if (isSuperAdmin(roles) || isPembinaYayasan(roles)) {
+  if (
+    isSuperAdmin(roles) ||
+    isPembinaYayasan(roles) ||
+    roles.some((r) => r.role_code === 'admin_hr')
+  ) {
     return true;
   }
 
@@ -460,7 +466,7 @@ export function canAccessModule(
   const hasAnyRole = (allowedRoles: RoleCode[]) =>
     actorRoles.some((r) => {
       if (!allowedRoles.includes(r.role_code)) return false;
-      if (r.scope_type === 'global') return true;
+      if (r.role_code === 'admin_hr' || r.scope_type === 'global') return true;
       if (!institutionId) return true;
       return r.institution_id === institutionId;
     });
@@ -488,9 +494,7 @@ export function canAccessModule(
       return actorRoles.some((r) => {
         if (r.role_code === 'super_admin') return true;
         if (r.role_code === 'admin_hr') {
-          if (r.scope_type === 'global') return true;
-          if (!institutionId) return true;
-          return r.institution_id === institutionId;
+          return true;
         }
         // Scoped access untuk kepala divisi HANYA jika divisionId spesifik disertakan (bukan keseluruhan)
         if (divisionId && r.role_code === 'kepala_divisi') {
@@ -540,10 +544,11 @@ export function canAccessModule(
       ]);
 
     case 'permission_approval':
-      // Otorisasi persetujuan izin: Kepala Divisi, Admin HR, dan Super Admin
+      // Otorisasi akses persetujuan/monitoring izin: Kepala Divisi, Admin HR, Pimpinan Pesantren, dan Super Admin
       return hasAnyRole([
         'admin_hr',
         'kepala_divisi',
+        'pimpinan_pesantren',
       ]);
 
     case 'leave_quota_config':
@@ -642,6 +647,10 @@ export function canAccessModule(
       // SOP Kerja bersifat terbuka dan transparan untuk seluruh pegawai pesantren
       return true;
 
+    case 'settings':
+      // Pengaturan pribadi (tampilan, bahasa, waktu sholat, notifikasi, akun) tersedia di seluruh portal terautentikasi
+      return true;
+
     default:
       // STRICT DEFAULT DENY
       return false;
@@ -668,6 +677,16 @@ export function canConfigureMultiRoles(actorRoles: RoleAssignment[]): boolean {
  * 6. DYNAMIC ROLE-BASED NAVIGATION
  * Generates navigation items for AdminSidebar based strictly on user permissions.
  */
+export interface NavSubItemConfig {
+  id: string;
+  labelId: string;
+  labelAr: string;
+  path: string;
+  requiredModule: AppModule;
+  iconName: string;
+  end?: boolean;
+}
+
 export interface NavItemConfig {
   id: string;
   labelId: string;
@@ -675,6 +694,7 @@ export interface NavItemConfig {
   path: string;
   requiredModule: AppModule;
   iconName: string;
+  children?: NavSubItemConfig[];
 }
 
 export interface NavSectionConfig {
@@ -726,7 +746,79 @@ export const MASTER_ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
       { id: 'reports', labelId: 'Laporan', labelAr: 'التقارير', path: '/reports', requiredModule: 'reports', iconName: 'BarChart3' },
       { id: 'audit', labelId: 'Riwayat Aktivitas', labelAr: 'سجل النشاطات', path: '/audit', requiredModule: 'audit_logs', iconName: 'ShieldCheck' },
       { id: 'migration', labelId: 'Impor & Kelayakan Data', labelAr: 'استيراد وفحص البيانات', path: '/migration', requiredModule: 'migration', iconName: 'Database' },
+      { id: 'settings', labelId: 'Pengaturan', labelAr: 'الإعدادات', path: '/settings', requiredModule: 'settings', iconName: 'Settings' },
     ],
+  },
+];
+
+export const LEAVE_APPROVAL_MENU_ROLES: ReadonlySet<RoleCode> = new Set<RoleCode>([
+  'admin_hr',
+  'super_admin',
+  'kepala_unit',
+  'kepala_divisi',
+  'pimpinan_pesantren',
+]);
+
+export function shouldUseLeaveApprovalMenuLabel(roles: RoleAssignment[]): boolean {
+  return (roles || []).some((r) => LEAVE_APPROVAL_MENU_ROLES.has(r.role_code));
+}
+
+/**
+ * Menentukan apakah akun aktif sedang berada pada peran Admin HR (bukan Super Admin / pimpinan lainnya)
+ * sehingga menu Cuti ditampilkan sebagai Accordion ("Cuti" -> "Persetujuan Cuti" & "Konfigurasi Cuti Pegawai")
+ * dengan tata letak halaman cuti khusus Admin HR.
+ */
+export function isAdminHrLeaveAccordionRole(
+  roles: RoleAssignment[],
+  activeRoleCode?: RoleCode | null
+): boolean {
+  const effectiveRoles = roles || [];
+  if (effectiveRoles.length === 0) {
+    return activeRoleCode === 'admin_hr';
+  }
+  if (activeRoleCode && effectiveRoles.some((r) => r.role_code === activeRoleCode)) {
+    return activeRoleCode === 'admin_hr';
+  }
+  return getPrimaryRole(effectiveRoles) === 'admin_hr';
+}
+
+/**
+ * Menentukan apakah akun aktif sedang berada pada peran Pimpinan Pesantren
+ * sehingga tab Rekapitulasi Cabang & Delegasi Wewenang diganti dengan
+ * Pegawai Sedang Cuti & Riwayat Cuti (Month Picker), tanpa mengubah role lain.
+ */
+export function isPimpinanPesantrenRole(
+  roles: RoleAssignment[],
+  activeRoleCode?: RoleCode | null
+): boolean {
+  const effectiveRoles = roles || [];
+  if (effectiveRoles.length === 0) {
+    return activeRoleCode === 'pimpinan_pesantren';
+  }
+  if (activeRoleCode && effectiveRoles.some((r) => r.role_code === activeRoleCode)) {
+    return activeRoleCode === 'pimpinan_pesantren';
+  }
+  return getPrimaryRole(effectiveRoles) === 'pimpinan_pesantren';
+}
+
+export const ADMIN_HR_LEAVE_SUB_ITEMS: NavSubItemConfig[] = [
+  {
+    id: 'leave-approvals',
+    labelId: 'Persetujuan Cuti',
+    labelAr: 'اعتماد الإجازات',
+    path: '/leave',
+    requiredModule: 'leave_approval',
+    iconName: 'ClipboardCheck',
+    end: true,
+  },
+  {
+    id: 'leave-config',
+    labelId: 'Konfigurasi Cuti Pegawai',
+    labelAr: 'إعدادات إجازات الموظفين',
+    path: '/leave/config',
+    requiredModule: 'leave_approval',
+    iconName: 'SlidersHorizontal',
+    end: true,
   },
 ];
 
@@ -737,18 +829,35 @@ export const MASTER_ADMIN_NAV_SECTIONS: NavSectionConfig[] = [
  */
 export function getNavigationForRoles(
   roles: RoleAssignment[],
-  scope?: { institutionId?: string }
+  scope?: { institutionId?: string; activeRoleCode?: RoleCode | null }
 ): NavSectionConfig[] {
   if (getShellForRoles(roles) === 'employee') {
     return [];
   }
 
+  const useAdminHrLeaveAccordion = isAdminHrLeaveAccordionRole(roles, scope?.activeRoleCode);
+  const useApprovalLeaveLabel = shouldUseLeaveApprovalMenuLabel(roles);
   const result: NavSectionConfig[] = [];
 
   for (const section of MASTER_ADMIN_NAV_SECTIONS) {
-    const allowedItems = section.items.filter((item) =>
-      canAccessModule(roles, item.requiredModule, scope?.institutionId)
-    );
+    const allowedItems = section.items
+      .filter((item) =>
+        canAccessModule(roles, item.requiredModule, scope?.institutionId)
+      )
+      .map((item) => {
+        if (item.id === 'leave' && useAdminHrLeaveAccordion) {
+          return {
+            ...item,
+            labelId: 'Cuti',
+            labelAr: 'الإجازات',
+            children: ADMIN_HR_LEAVE_SUB_ITEMS,
+          };
+        }
+        if (item.id === 'leave' && useApprovalLeaveLabel) {
+          return { ...item, labelId: 'Persetujuan Cuti', labelAr: 'اعتماد الإجازات' };
+        }
+        return item;
+      });
 
     if (allowedItems.length > 0) {
       result.push({
@@ -876,70 +985,215 @@ export interface AdminMobileNavItemConfig {
   labelAr: string;
   path: string;
   iconName: string;
+  requiredModule?: AppModule;
   end?: boolean;
 }
 
-/**
- * Returns the tailored 4 primary navigation items for each role + 'Lainnya' (/menu)
- * for the mobile bottom bar in AdminShell.
- */
-export function getAdminMobileNavForRoles(roles: RoleAssignment[]): AdminMobileNavItemConfig[] {
-  const primary = getPrimaryRole(roles);
+const ADMIN_MOBILE_SAFE_FALLBACKS: AdminMobileNavItemConfig[] = [
+  {
+    id: 'dashboard',
+    labelId: 'Dashboard',
+    labelAr: 'الرئيسية',
+    path: '/',
+    iconName: 'LayoutDashboard',
+    requiredModule: 'dashboard',
+    end: true,
+  },
+  {
+    id: 'announcements',
+    labelId: 'Pengumuman',
+    labelAr: 'الإعلانات',
+    path: '/announcements',
+    iconName: 'Megaphone',
+    requiredModule: 'announcements',
+  },
+  {
+    id: 'work_sop',
+    labelId: 'SOP Kerja',
+    labelAr: 'إجراءات العمل',
+    path: '/sop',
+    iconName: 'BookOpen',
+    requiredModule: 'work_sop',
+  },
+  {
+    id: 'profile',
+    labelId: 'Profil',
+    labelAr: 'الملف',
+    path: '/profile',
+    iconName: 'Users',
+    requiredModule: 'profile',
+  },
+];
 
+/**
+ * Verifies whether an admin-portal navigation target is genuinely permitted by BOTH
+ * the module RBAC matrix (`canAccessModule`) AND route dispatcher rules (`/employees` in AdminShell
+ * strictly allows only `super_admin` and `admin_hr`).
+ */
+export function canAdminRoleOpenPath(
+  roles: RoleAssignment[],
+  path: string,
+  requiredModule?: AppModule,
+  institutionId?: string | null
+): boolean {
+  if (!roles || roles.length === 0) return false;
+
+  if (path === '/employees') {
+    return (
+      isSuperAdmin(roles) ||
+      hasRole(roles, 'admin_hr', institutionId) ||
+      roles.some((r) => r.role_code === 'admin_hr')
+    );
+  }
+
+  if (requiredModule) {
+    return canAccessModule(roles, requiredModule, institutionId);
+  }
+
+  return true;
+}
+
+function getPreferredMobileCandidatesForRole(primary: RoleCode): AdminMobileNavItemConfig[] {
   switch (primary) {
     case 'super_admin':
+    case 'admin_hr':
       return [
-        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
-        { id: 'employees', labelId: 'Pegawai', labelAr: 'الموظفون', path: '/employees', iconName: 'Users' },
-        { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', iconName: 'CalendarDays' },
-        { id: 'documents', labelId: 'Dokumen', labelAr: 'الوثائق', path: '/documents', iconName: 'FileText' },
-        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', requiredModule: 'dashboard', end: true },
+        { id: 'employees', labelId: 'Pegawai', labelAr: 'الموظفون', path: '/employees', iconName: 'Users', requiredModule: 'employees' },
+        { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', iconName: 'CalendarDays', requiredModule: 'leave_approval' },
+        { id: 'documents', labelId: 'Dokumen', labelAr: 'الوثائق', path: '/documents', iconName: 'FileText', requiredModule: 'documents' },
       ];
 
     case 'admin_payroll':
       return [
-        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
-        { id: 'payroll', labelId: 'Payroll', labelAr: 'الرواتب', path: '/payroll', iconName: 'Banknote' },
-        { id: 'reports', labelId: 'Laporan', labelAr: 'التقارير', path: '/reports', iconName: 'BarChart3' },
-        { id: 'attendance', labelId: 'Presensi', labelAr: 'البصمة', path: '/attendance', iconName: 'Fingerprint' },
-        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', requiredModule: 'dashboard', end: true },
+        { id: 'payroll', labelId: 'Payroll', labelAr: 'الرواتب', path: '/payroll', iconName: 'Banknote', requiredModule: 'payroll_import' },
+        { id: 'reports', labelId: 'Laporan', labelAr: 'التقارير', path: '/reports', iconName: 'BarChart3', requiredModule: 'reports' },
+        { id: 'announcements', labelId: 'Pengumuman', labelAr: 'الإعلانات', path: '/announcements', iconName: 'Megaphone', requiredModule: 'announcements' },
       ];
 
-    case 'recruiter':
+    case 'pimpinan_pesantren':
       return [
-        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
-        { id: 'recruitment', labelId: 'Rekrutmen', labelAr: 'التوظيف', path: '/recruitment', iconName: 'UserPlus' },
-        { id: 'announcements', labelId: 'Pengumuman', labelAr: 'الإعلانات', path: '/announcements', iconName: 'Megaphone' },
-        { id: 'profile', labelId: 'Profil', labelAr: 'الملف', path: '/profile', iconName: 'Users' },
-        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', requiredModule: 'dashboard', end: true },
+        { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', iconName: 'CalendarDays', requiredModule: 'leave_approval' },
+        { id: 'permissions', labelId: 'Izin', labelAr: 'الأذونات', path: '/permissions', iconName: 'ClockAlert', requiredModule: 'permission_approval' },
+        { id: 'reports', labelId: 'Laporan', labelAr: 'التقارير', path: '/reports', iconName: 'BarChart3', requiredModule: 'reports' },
+      ];
+
+    case 'kepala_divisi':
+      return [
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', requiredModule: 'dashboard', end: true },
+        { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', iconName: 'CalendarDays', requiredModule: 'leave_approval' },
+        { id: 'permissions', labelId: 'Izin', labelAr: 'الأذونات', path: '/permissions', iconName: 'ClockAlert', requiredModule: 'permission_approval' },
+        { id: 'performance', labelId: 'Kinerja', labelAr: 'الأداء', path: '/performance', iconName: 'Award', requiredModule: 'performance' },
       ];
 
     case 'kepala_unit':
       return [
-        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
-        { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', iconName: 'CalendarDays' },
-        { id: 'attendance', labelId: 'Presensi', labelAr: 'البصمة', path: '/attendance', iconName: 'Fingerprint' },
-        { id: 'organization', labelId: 'Struktur', labelAr: 'الهيكل', path: '/organization', iconName: 'Building2' },
-        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', requiredModule: 'dashboard', end: true },
+        { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', iconName: 'CalendarDays', requiredModule: 'leave_approval' },
+        { id: 'attendance', labelId: 'Presensi', labelAr: 'البصمة', path: '/attendance', iconName: 'Fingerprint', requiredModule: 'attendance' },
+        { id: 'kpi', labelId: 'KPI', labelAr: 'المؤشرات', path: '/kpi', iconName: 'Target', requiredModule: 'kpi' },
       ];
 
     case 'pembina_yayasan':
       return [
-        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
-        { id: 'reports', labelId: 'Laporan', labelAr: 'التقارير', path: '/reports', iconName: 'BarChart3' },
-        { id: 'organization', labelId: 'Struktur', labelAr: 'الهيكل', path: '/organization', iconName: 'Building2' },
-        { id: 'audit', labelId: 'Audit', labelAr: 'التدقيق', path: '/audit', iconName: 'ShieldCheck' },
-        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', requiredModule: 'dashboard', end: true },
+        { id: 'reports', labelId: 'Laporan', labelAr: 'التقارير', path: '/reports', iconName: 'BarChart3', requiredModule: 'reports' },
+        { id: 'organization', labelId: 'Struktur', labelAr: 'الهيكل', path: '/organization', iconName: 'Building2', requiredModule: 'organization' },
+        { id: 'audit', labelId: 'Audit', labelAr: 'التدقيق', path: '/audit', iconName: 'ShieldCheck', requiredModule: 'audit_logs' },
       ];
 
-    case 'admin_hr':
-    default:
+    case 'recruiter':
       return [
-        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', end: true },
-        { id: 'employees', labelId: 'Pegawai', labelAr: 'الموظفون', path: '/employees', iconName: 'Users' },
-        { id: 'leave', labelId: 'Cuti', labelAr: 'الإجازات', path: '/leave', iconName: 'CalendarDays' },
-        { id: 'documents', labelId: 'Dokumen', labelAr: 'الوثائق', path: '/documents', iconName: 'FileText' },
-        { id: 'menu', labelId: 'Lainnya', labelAr: 'المزيد', path: '/menu', iconName: 'Menu' },
+        { id: 'dashboard', labelId: 'Dashboard', labelAr: 'الرئيسية', path: '/', iconName: 'LayoutDashboard', requiredModule: 'dashboard', end: true },
+        { id: 'recruitment', labelId: 'Rekrutmen', labelAr: 'التوظيف', path: '/recruitment', iconName: 'UserPlus', requiredModule: 'recruitment' },
+        { id: 'announcements', labelId: 'Pengumuman', labelAr: 'الإعلانات', path: '/announcements', iconName: 'Megaphone', requiredModule: 'announcements' },
+        { id: 'profile', labelId: 'Profil', labelAr: 'الملف', path: '/profile', iconName: 'Users', requiredModule: 'profile' },
       ];
+
+    default:
+      return ADMIN_MOBILE_SAFE_FALLBACKS;
   }
+}
+
+/**
+ * Returns up to 4 strictly authorized primary navigation items tailored per admin role + 'Lainnya' (/menu)
+ * for the mobile bottom bar in AdminShell. Every item is enforced against RBAC & dispatcher guards
+ * so Desktop Sidebar and Mobile Bottom Nav stay strictly aligned across every role.
+ */
+export function getAdminMobileNavForRoles(
+  roles: RoleAssignment[],
+  scope?: { institutionId?: string }
+): AdminMobileNavItemConfig[] {
+  const primary = getPrimaryRole(roles);
+  const preferred = getPreferredMobileCandidatesForRole(primary);
+
+  const resolved: AdminMobileNavItemConfig[] = [];
+  const seenPaths = new Set<string>();
+
+  const tryPush = (candidate: AdminMobileNavItemConfig) => {
+    if (resolved.length >= 4 || seenPaths.has(candidate.path)) return;
+    if (!canAdminRoleOpenPath(roles, candidate.path, candidate.requiredModule, scope?.institutionId)) {
+      return;
+    }
+    seenPaths.add(candidate.path);
+    // Pada bottom navbar mobile (FloatingBottomNav), label Persetujuan Cuti & Persetujuan Izin
+    // diringkas menjadi 'Cuti' & 'Izin' agar proporsional dan tidak terpotong di layar sempit.
+    if (candidate.id === 'leave') {
+      resolved.push({
+        ...candidate,
+        labelId: 'Cuti',
+        labelAr: 'الإجازات',
+      });
+      return;
+    }
+    if (candidate.id === 'permissions') {
+      resolved.push({
+        ...candidate,
+        labelId: 'Izin',
+        labelAr: 'الأذونات',
+      });
+      return;
+    }
+    resolved.push(candidate);
+  };
+
+  for (const item of preferred) {
+    tryPush(item);
+  }
+
+  // Backfill remaining slots from permitted desktop sidebar items if role scope narrowed preferred choices
+  if (resolved.length < 4) {
+    const allowedDesktopItems = getNavigationForRoles(roles, scope).flatMap((section) => section.items);
+    for (const navItem of allowedDesktopItems) {
+      if (resolved.length >= 4) break;
+      tryPush({
+        id: navItem.id,
+        labelId: navItem.labelId,
+        labelAr: navItem.labelAr,
+        path: navItem.path,
+        iconName: navItem.iconName,
+        requiredModule: navItem.requiredModule,
+        end: navItem.path === '/',
+      });
+    }
+  }
+
+  if (resolved.length < 4) {
+    for (const safeFallback of ADMIN_MOBILE_SAFE_FALLBACKS) {
+      if (resolved.length >= 4) break;
+      tryPush(safeFallback);
+    }
+  }
+
+  resolved.push({
+    id: 'menu',
+    labelId: 'Lainnya',
+    labelAr: 'المزيد',
+    path: '/menu',
+    iconName: 'Menu',
+  });
+
+  return resolved;
 }

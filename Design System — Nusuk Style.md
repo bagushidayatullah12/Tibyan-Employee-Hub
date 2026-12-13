@@ -12,7 +12,7 @@
 Antarmuka **Tibyan Employee Hub** dirancang dengan pendekatan **Islamic Contemporary Elegance & Calm Productivity**:
 - **Batu Hangat (Warm Stone):** Kanvas lembut bernuansa batu alam hangat yang tenang, bersih, dan tidak menyilaukan mata pengguna selama berjam-jam bekerja.
 - **Datar, Bersih, dan Presisi:** Mengeliminasi seluruh bayangan berat, efek timbul-tenggelam (*dual shadow* dan *inset shadow* neumorphism), serta efek buram kaca (*backdrop-blur*). Seluruh pemisah kedalaman menggunakan garis batas rambut (*hairline*) ultra-halus dan kontras bidang warna.
-- **Tipografi sebagai Struktur:** Hierarki visual dipandu oleh bobot tipografi yang proporsional (*Plus Jakarta Sans* untuk Latin dan *Cairo* untuk Arab). Seluruh data numerik, nominal rupiah, metrik, dan tanggal wajib menggunakan `nx-tabular` (*tabular-nums*) berbobot $\ge 500$.
+- **Tipografi sebagai Struktur:** Hierarki visual dipandu oleh bobot tipografi yang proporsional (*Plus Jakarta Sans* bobot `700` untuk Heading, *Inter* bobot `400` untuk Body dan data numerik, serta *Cairo* untuk Arab). Seluruh data numerik, nominal rupiah, metrik, dan tanggal wajib menggunakan `nx-tabular` (*tabular-nums*) berbobot $\ge 500$.
 - **Responsif & Multi-Platform:** Pengalaman *mobile-first* intuitif untuk pegawai lapangan/guru/musyrif, dan *desktop-first* informatif untuk pimpinan dan admin yayasan.
 
 ---
@@ -24,21 +24,23 @@ Sistem token didefinisikan dalam [src/index.css](file:///d:/Tibyan%20Employee%20
 ### 2.1 Palet Warna Utama (Light Mode & Dark Mode)
 | Token CSS | Nilai Light Mode | Nilai Dark Mode | Fungsi Penggunaan |
 |---|---|---|---|
-| `--nx-canvas` | `#F6F5F2` | `#121413` | Kanvas latar belakang utama aplikasi |
+| `--nx-canvas` | `#F8F7F4` | `#121413` | Kanvas latar belakang utama aplikasi (Warm Alabaster) |
 | `--nx-surface` | `#FFFFFF` | `#1A1D1B` | Permukaan kartu utama, modal, dan sidebar |
-| `--nx-surface-raised` | `#FFFFFF` | `#222624` | Permukaan kartu interaktif sekunder / bertingkat |
-| `--nx-surface-sunken` | `#EEEDE8` | `#161817` | Permukaan cekung lembut / track slider / area netral |
-| `--nx-field` | `#EFEFEA` | `#1C1F1D` | Bidang isian formulir, input pencarian, dropdown |
+| `--nx-surface-soft` | `#F3F1EC` | `#222624` | Permukaan kartu interaktif sekunder / bertingkat |
+| `--nx-surface-pressed` | `#EAE6DE` | `#161817` | Permukaan tekan lembut / track slider / area netral |
+| `--nx-field` | `#F3F1EC` | `#1C1F1D` | Bidang isian formulir, input pencarian, dropdown, blok info profil |
 | `--nx-brand` | `#064E3B` | `#059669` | Identitas brand utama (Deep Emerald) |
-| `--nx-gold` | `#C5A265` | `#D4AF37` | Aksen kehormatan / heksagon aktif bottom nav |
+| `--nx-gold` | `#C5A265` | `#D4AF37` | Aksen kehormatan / kilau kartu identitas & loading arc |
 | `--nx-gold-2` | `#E0C07A` | `#E5C568` | Titik ujung busur kemajuan (*ProgressArc dot*) |
-| `--nx-ink` | `#1B1D1C` | `#FFFFFF` | Teks judul utama & tombol primer berbobot tegas |
-| `--nx-on-ink` | `#FFFFFF` | `#121413` | Teks kontras di atas elemen ink |
-| `--nx-text` | `#1B1D1C` | `#F1F3F1` | Teks utama body dan label data |
-| `--nx-text-2` | `#585C59` | `#9DA39E` | Teks sekunder, deskripsi, subtitle |
-| `--nx-text-3` | `#8A8F8B` | `#6E736F` | Teks tersier, placeholder, caption |
-| `--nx-hairline` | `rgba(0,0,0,0.06)` | `rgba(255,255,255,0.08)` | Garis batas pemisah halus antar komponen |
-| `--nx-hairline-strong`| `rgba(0,0,0,0.12)` | `rgba(255,255,255,0.16)` | Garis batas tegas untuk kartu finansial, audit, modal |
+| `--nx-ink` | `#0A0A0A` | `#F4F4F4` | Teks monokrom pekat & tombol primer berbobot tegas |
+| `--nx-on-ink` | `#FFFFFF` | `#0A0A0A` | Teks kontras di atas elemen ink |
+| `--nx-text` | `#181A17` | `#F1F3F1` | Teks utama body dan label data |
+| `--nx-text-2` | `#55534E` | `#9DA39E` | Teks sekunder, deskripsi, subtitle |
+| `--nx-text-3` | `#65625B` | `#6E736F` | Teks tersier, placeholder, caption |
+| `--nx-hairline` | `rgba(18,16,12,0.065)` | `rgba(255,255,255,0.08)` | Garis batas pemisah halus hangat antar komponen |
+| `--nx-hairline-strong`| `rgba(18,16,12,0.14)` | `rgba(255,255,255,0.16)` | Garis batas tegas untuk kartu finansial, audit, modal |
+| `--nx-wash-gold` | Champagne-sand soft top glow | Dark bronze soft wash | Sapuan atmosferik lembut bagian atas halaman & profil |
+| `--nx-id-card-sheen` | Radial pearl-champagne sheen | Dark warm gold sheen | Efek kilau kartu identitas digital `.nx-id-card` (tanpa QR) |
 
 ### 2.2 Warna Status & Feedback
 - **Sukses / Aktif:** `--nx-success` (`#15803D` / `#22C55E`)
@@ -80,9 +82,11 @@ Sistem token didefinisikan dalam [src/index.css](file:///d:/Tibyan%20Employee%20
 - Garis batas halus `--nx-hairline-strong`, fokus tegas dengan outline `--nx-focus` 2px tanpa efek cahaya (*glow*).
 - **Tracked Search Box:** Menggunakan kelas `.neuo-search-input` yang secara otomatis terhubung ke token flat-pill batu hangat, memenuhi kompatibilitas pengujian regression `fullNeumorphicSearchBoxes.test.tsx`.
 
-### 3.3 Dialog & Modal (ModalPortal & NativeModal)
+### 3.3 Dialog, Modal & Empty State (`ModalPortal`, `NativeModal`, `EmptyState`)
 - **Overlay:** Latar belakang solid hitam transparan `bg-black/45` dengan animasi fadeIn lembut (tanpa `backdrop-blur`).
-- **Panel Mobile:** Bottom sheet menyembul dari bawah (`items-end sm:items-center`), sudut atas `rounded-t-[28px]`, scroll mandiri `overflow-y-auto`.
+- **Panel Mobile:** Bottom sheet menyembul dari bawah (`items-end sm:items-center`), sudut atas `rounded-t-[28px]` / `rounded-t-[32px]`, scroll mandiri `overflow-y-auto`.
+- **Medali Ikon Modal (`.nx-sheet-icon-medallion`):** Ikon status modal ditampilkan di tengah dalam medali lingkaran warm-stone (`64×64px`, `bg-[var(--nx-field)]`, border `--nx-hairline`) dengan ikon berketebalan garis halus (`stroke-[1.6]`).
+- **Empty State Tenang (`EmptyState` & `DashboardEmptyState`):** Lingkaran warm-stone dengan garis putus-putus halus (`border-dashed border-[var(--nx-hairline-strong)]`), judul tegas, dan subjudul lembut.
 - **Panel Desktop:** Dialog di tengah layar, sudut `rounded-[24px]`, border `--nx-hairline-strong`, dan elevasi `[box-shadow:var(--nx-shadow-menu)]`.
 - **Kebersihan Timer:** Setiap modal yang memiliki animasi/tunda penutupan wajib membersihkan timer dengan `useRef` saat unmount untuk mencegah kebocoran memori.
 
@@ -102,7 +106,7 @@ Sistem token didefinisikan dalam [src/index.css](file:///d:/Tibyan%20Employee%20
   - Mendukung mode **Indikator Portal / Kelengkapan Profil** (`%`) dan mode **Busur Waktu Sholat** (menampilkan lencana Ka'bah di puncak atas, jam sholat berikutnya di tengah busur, dan sisa waktu hitung mundur di atasnya).
 - **Modal Jadwal Sholat 5 Waktu + Syuruq & Kompas Kiblat (`PrayerScheduleModal`):**
   - Bagian atas berlatar pendar emas hangat (`nx-wash-gold-strong`) dengan **Gauge Kompas Kiblat Radial** (`293° BBL`, `6.666 km ke Ka'bah`, `27 m di atas permukaan laut`) dan penanggalan ganda Masehi + Hijriyah.
-  - Waktu sholat berikutnya dibungkus dalam **kapsul pil putih bersih** (`bg-[var(--nx-surface)] rounded-full border border-[var(--nx-gold)]`) dengan tombol pengingat suara (`Volume2`/`VolumeX`), disertai akordeon **Waktu Sunnah Pondok** (`Qiyamul Lail`, `Imsak`, `Dhuha`).
+  - Waktu sholat berikutnya dibungkus dalam **kapsul pil putih bersih melayang lembut** (`bg-[var(--nx-surface)] rounded-full border border-[var(--nx-hairline)] shadow-[0_6px_20px_rgba(18,16,12,0.06)]`) dengan tombol pengingat suara (`Volume2`/`VolumeX`, `stroke-[1.6]`), disertai akordeon **Waktu Sunnah Pondok** (`Qiyamul Lail`, `Imsak`, `Dhuha`).
 
 ---
 

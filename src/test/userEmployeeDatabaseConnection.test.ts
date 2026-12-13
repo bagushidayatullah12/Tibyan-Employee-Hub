@@ -59,8 +59,8 @@ describe('User Account & Master Employee Database Connection', () => {
     candidates.forEach((c) => {
       expect(c.employee_id).toBeDefined();
       expect(c.employee_id.startsWith('emp-')).toBe(true);
-      expect(c.suggested_email).toContain('@tibyan.sch.id');
-      expect(c.suggested_password).toBeDefined();
+      expect(c.suggested_email).toContain('@attibyan.sch.id');
+      expect(c.suggested_password).toBe('Attibyan2026');
     });
   });
 
@@ -121,15 +121,15 @@ describe('User Account & Master Employee Database Connection', () => {
     expect(authState.shellKind).toBe('employee');
   });
 
-  it('3b. should allow Fattah Alisyahputra Harahap to log in directly via fattah.alisyahputra.harahap.043@attibyan.sch.id without prior manual account generation', async () => {
+  it('3b. should allow synthetic multi-role emp-098 to log in directly via zainal.abidin.043@attibyan.sch.id without prior manual account generation', async () => {
     // Attempt login directly with newly generated pattern & bootstrap password
-    await useAuthStore.getState().login('fattah.alisyahputra.harahap.043@attibyan.sch.id', 'Attibyan2026');
+    await useAuthStore.getState().login('zainal.abidin.043@attibyan.sch.id', 'Attibyan2026');
 
     const authState = useAuthStore.getState();
     expect(authState.isAuthenticated).toBe(true);
     expect(authState.profile).toBeDefined();
     expect(authState.profile?.employee_id).toBe('emp-098');
-    expect(authState.profile?.full_name).toContain('FATTAH ALISYAHPUTRA HARAHAP');
+    expect(authState.profile?.full_name).toContain('ZAINAL ABIDIN');
     // Holds 4 concurrent assigned roles including admin_hr and pegawai
     expect(authState.assignedRoles.some((r) => r.role_code === 'pegawai')).toBe(true);
     expect(authState.assignedRoles.some((r) => r.role_code === 'admin_hr')).toBe(true);

@@ -2,6 +2,7 @@
 // Service layer for Solution P208 device health, heartbeat, event ingestion, quarantine, and attendance
 
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { isValidUuid } from '@/utils/uuid';
 import {
   AttendanceRecord,
   FingerprintDevice,
@@ -13,9 +14,9 @@ import {
 } from '@/types/fingerprint';
 import { classifyPunch } from '@/utils/attendanceNormalizer';
 
-// --- IN-MEMORY FALLBACK STORE FOR DEV / OFFLINE SIMULATION ---
+// --- IN-MEMORY FALLBACK STORE FOR DEV / TEST SIMULATION ONLY ---
 
-const MOCK_DEVICES: FingerprintDevice[] = [
+const MOCK_DEVICES: FingerprintDevice[] = import.meta.env.DEV ? [
   {
     id: 'a0000000-0000-0000-0000-000000000001',
     institution_id: '11111111-1111-1111-1111-111111111111',
@@ -52,9 +53,9 @@ const MOCK_DEVICES: FingerprintDevice[] = [
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-10-22T08:00:00Z',
   },
-];
+] : [];
 
-const MOCK_MAPPINGS: FingerprintMapping[] = [
+const MOCK_MAPPINGS: FingerprintMapping[] = import.meta.env.DEV ? [
   {
     id: 'map-01',
     device_id: 'a0000000-0000-0000-0000-000000000001',
@@ -95,9 +96,9 @@ const MOCK_MAPPINGS: FingerprintMapping[] = [
       local_identifier: 'p208-akhwat-01',
     },
   },
-];
+] : [];
 
-const MOCK_RAW_EVENTS: RawFingerprintEvent[] = [
+const MOCK_RAW_EVENTS: RawFingerprintEvent[] = import.meta.env.DEV ? [
   {
     id: 'raw-quarantine-01',
     device_id: 'a0000000-0000-0000-0000-000000000001',
@@ -114,9 +115,9 @@ const MOCK_RAW_EVENTS: RawFingerprintEvent[] = [
       institution_id: '11111111-1111-1111-1111-111111111111',
     },
   },
-];
+] : [];
 
-const MOCK_ATTENDANCE_RECORDS: AttendanceRecord[] = [
+const MOCK_ATTENDANCE_RECORDS: AttendanceRecord[] = import.meta.env.DEV ? [
   {
     id: 'att-01',
     employee_id: 'emp-uuid-ikhwan-a',
@@ -139,13 +140,14 @@ const MOCK_ATTENDANCE_RECORDS: AttendanceRecord[] = [
       position: 'Musyrif',
     },
   },
-];
+] : [];
 
 // In test environments or when no remote Supabase is configured, use fast in-memory store
 const useLiveSupabase = () =>
-  typeof import.meta !== 'undefined' &&
-  import.meta.env?.MODE !== 'test' &&
-  isSupabaseConfigured();
+  !import.meta.env.DEV ||
+  (typeof import.meta !== 'undefined' &&
+    import.meta.env?.MODE !== 'test' &&
+    isSupabaseConfigured());
 
 export const fingerprintService = {
   /**
@@ -155,17 +157,19 @@ export const fingerprintService = {
     if (useLiveSupabase() && supabase) {
       try {
         let query = supabase.from('fingerprint_devices').select('*').order('name');
-        if (institutionId) {
+        if (institutionId && isValidUuid(institutionId)) {
           query = query.eq('institution_id', institutionId);
         }
         const { data, error } = await query;
-        if (!error && data && data.length > 0) {
+        if (!error && Array.isArray(data)) {
           return data as FingerprintDevice[];
         }
       } catch {
-        // Fallback to mock
+        // Production / live mode: never fall back to synthetic mock devices
       }
+      return [];
     }
+    if (!import.meta.env.DEV) return [];
 
     if (institutionId) {
       return MOCK_DEVICES.filter((d) => d.institution_id === institutionId);
@@ -355,6 +359,27 @@ export const fingerprintService = {
    * Fetch all quarantined raw events requiring admin resolution
    */
   async getQuarantinedEvents(institutionId?: string): Promise<RawFingerprintEvent[]> {
+    if (useLiveSupabase() && supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('raw_fingerprint_events')
+          .select('*, device:fingerprint_devices(name, local_identifier, institution_id)')
+          .eq('processing_status', 'quarantined')
+          .order('occurred_at', { ascending: false });
+        if (!error && Array.isArray(data)) {
+          const rows = data as unknown as RawFingerprintEvent[];
+          if (institutionId) {
+            return rows.filter((e) => e.device?.institution_id === institutionId);
+          }
+          return rows;
+        }
+      } catch {
+        // Live mode never falls back to synthetic quarantine fixtures
+      }
+      return [];
+    }
+    if (!import.meta.env.DEV) return [];
+
     let list = MOCK_RAW_EVENTS.filter((e) => e.processing_status === 'quarantined');
     if (institutionId) {
       list = list.filter((e) => e.device?.institution_id === institutionId);
@@ -434,6 +459,27 @@ export const fingerprintService = {
    * Get employee mappings
    */
   async getMappings(deviceId?: string): Promise<FingerprintMapping[]> {
+    if (useLiveSupabase() && supabase) {
+      try {
+        let query = supabase
+          .from('fingerprint_employee_mappings')
+          .select(
+            '*, employee:employees(id, employee_code, full_name, institution_id), device:fingerprint_devices(name, local_identifier)'
+          );
+        if (deviceId && isValidUuid(deviceId)) {
+          query = query.eq('device_id', deviceId);
+        }
+        const { data, error } = await query;
+        if (!error && Array.isArray(data)) {
+          return data as unknown as FingerprintMapping[];
+        }
+      } catch {
+        // Live mode never falls back to synthetic mappings
+      }
+      return [];
+    }
+    if (!import.meta.env.DEV) return [];
+
     if (deviceId) {
       return MOCK_MAPPINGS.filter((m) => m.device_id === deviceId);
     }
@@ -477,6 +523,35 @@ export const fingerprintService = {
     employee_id?: string;
     status?: string;
   }): Promise<AttendanceRecord[]> {
+    if (useLiveSupabase() && supabase) {
+      try {
+        let query = supabase
+          .from('attendance_records')
+          .select('*, employee:employees(id, employee_code, full_name, institution_id)')
+          .order('occurred_at', { ascending: false });
+        if (filter?.date) {
+          query = query.eq('date', filter.date);
+        }
+        if (filter?.institution_id && isValidUuid(filter.institution_id)) {
+          query = query.eq('institution_id', filter.institution_id);
+        }
+        if (filter?.employee_id && isValidUuid(filter.employee_id)) {
+          query = query.eq('employee_id', filter.employee_id);
+        }
+        if (filter?.status) {
+          query = query.eq('status', filter.status);
+        }
+        const { data, error } = await query;
+        if (!error && Array.isArray(data)) {
+          return data as unknown as AttendanceRecord[];
+        }
+      } catch {
+        // Live mode never falls back to synthetic attendance records
+      }
+      return [];
+    }
+    if (!import.meta.env.DEV) return [];
+
     let list = [...MOCK_ATTENDANCE_RECORDS];
     if (filter?.date) {
       list = list.filter((r) => r.date === filter.date);

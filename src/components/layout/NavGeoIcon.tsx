@@ -1,31 +1,42 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { cn } from '@/utils/cn';
 
 export interface NavGeoBadgeProps {
   active?: boolean;
   size?: 'sm' | 'md';
+  /** Surface context: `'surface'` for light/dark cards & BottomNav, `'on-hero'` for hero-matched atmospheric sidebar. */
+  tone?: 'surface' | 'on-hero';
+  /** Optional dynamic CSS color (e.g. `'var(--nx-sidebar-accent)'`) for the active medallion polygon. */
+  medallionFill?: string;
   children: React.ReactNode;
   className?: string;
 }
 
 /**
- * Geometric 8-point rounded medallion in `--nx-gold` for active nav items
- * in BottomNav (40x40) and Employee desktop sidebar (28x28).
- * Icon contrast is guaranteed via `#0A0A0A` ink over `#F3B23E` gold (>= 10.8:1).
+ * Geometric 8-point rounded medallion in `--nx-gold` (or dynamic solar accent when `medallionFill` is passed)
+ * for active nav items in BottomNav (40x40) and Employee desktop sidebar (28x28).
+ * Icon contrast is guaranteed via `#0A0A0A` ink over luminous medallions (>= 10.8:1).
  */
-export function NavGeoBadge({
+export const NavGeoBadge = memo(function NavGeoBadge({
   active = false,
   size = 'md',
+  tone = 'surface',
+  medallionFill,
   children,
   className,
 }: NavGeoBadgeProps) {
   const dimensions = size === 'sm' ? 'w-7 h-7' : 'w-10 h-10';
+  const inactiveToneClass =
+    tone === 'on-hero'
+      ? 'text-white/85 group-hover:text-white'
+      : 'text-[var(--nx-ink)]';
 
   if (!active) {
     return (
       <span
         className={cn(
-          'relative inline-flex items-center justify-center shrink-0 text-[var(--nx-text-2)]',
+          'relative inline-flex items-center justify-center shrink-0 transition-colors duration-200',
+          inactiveToneClass,
           dimensions,
           className
         )}
@@ -47,7 +58,8 @@ export function NavGeoBadge({
       <svg
         viewBox="0 0 40 40"
         aria-hidden="true"
-        className="absolute inset-0 w-full h-full fill-[var(--nx-gold)] transition-transform duration-[160ms] ease-[var(--nx-ease)] motion-reduce:transition-none"
+        style={medallionFill ? { fill: medallionFill } : undefined}
+        className="absolute inset-0 w-full h-full fill-[var(--nx-gold)] nx-medallion-pop motion-reduce:animate-none"
       >
         <rect x="6" y="6" width="28" height="28" rx="5" />
         <rect x="6" y="6" width="28" height="28" rx="5" transform="rotate(45 20 20)" />
@@ -57,4 +69,4 @@ export function NavGeoBadge({
       </span>
     </span>
   );
-}
+});

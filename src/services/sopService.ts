@@ -2,7 +2,13 @@
 // Service layer untuk direktori Standar Operasional Prosedur (SOP) Kerja Pegawai Yayasan Ponpes At Tibyan
 // Bersifat transparan: SELURUH pegawai dapat melihat semua SOP Kerja lintas unit, jabatan, dan pegawai.
 
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  hasAuthenticatedSupabaseSession,
+} from '../lib/supabase';
+import { isValidUuid, isTestEnv } from '../utils/uuid';
+import { isDevProxyCircuitOpen } from '../utils/devLocalNetworkGuard';
 import { cloudSyncService } from './cloudSyncService';
 import type {
   WorkSopRecord,
@@ -12,8 +18,12 @@ import type {
 } from '../types/sop';
 
 export const SOP_STORAGE_KEY = 'tibyan_work_sops_v1';
+const LEGACY_MOCK_SOP_IDS = new Set(['sop-001', 'sop-002', 'sop-003']);
 
-export const INITIAL_WORK_SOPS: WorkSopRecord[] = [
+const useLiveSopMode = (): boolean =>
+  !import.meta.env.DEV || (isSupabaseConfigured() && !isTestEnv());
+
+export const INITIAL_WORK_SOPS: WorkSopRecord[] = import.meta.env.DEV ? [
   {
     id: 'sop-001',
     institution_id: '11111111-1111-1111-1111-111111111111',
@@ -263,29 +273,52 @@ export const INITIAL_WORK_SOPS: WorkSopRecord[] = [
     created_at: '2026-08-15T10:00:00Z',
     updated_at: '2026-10-29T11:00:00Z',
   },
-];
+] : [];
 
 class SopService {
   private getStoredSops(): WorkSopRecord[] {
+    const liveMode = useLiveSopMode();
     try {
       const raw = localStorage.getItem(SOP_STORAGE_KEY);
       if (!raw) {
+        if (liveMode || !import.meta.env.DEV) {
+          return [];
+        }
         localStorage.setItem(SOP_STORAGE_KEY, JSON.stringify(INITIAL_WORK_SOPS));
         return INITIAL_WORK_SOPS;
       }
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw) as WorkSopRecord[];
+      if (liveMode && Array.isArray(parsed)) {
+        const cleaned = parsed.filter(
+          (r) => r && r.id && !LEGACY_MOCK_SOP_IDS.has(String(r.id).toLowerCase())
+        );
+        if (cleaned.length !== parsed.length) {
+          localStorage.setItem(SOP_STORAGE_KEY, JSON.stringify(cleaned));
+        }
+        return cleaned;
+      }
+      return parsed;
     } catch {
-      return INITIAL_WORK_SOPS;
+      return liveMode || !import.meta.env.DEV ? [] : INITIAL_WORK_SOPS;
     }
   }
 
-  private saveStoredSops(sops: WorkSopRecord[]): void {
+  private saveStoredSops(
+    sops: WorkSopRecord[],
+    options?: { skipCloudSync?: boolean }
+  ): void {
     try {
-      localStorage.setItem(SOP_STORAGE_KEY, JSON.stringify(sops));
-      window.dispatchEvent(new CustomEvent('tibyan:work-sops-updated', { detail: sops }));
-      cloudSyncService
-        .setCloudConfig('work_sops', sops, 'Sinkronisasi SOP Kerja Pegawai')
-        .catch(() => {});
+      const serialized = JSON.stringify(sops);
+      const prev = localStorage.getItem(SOP_STORAGE_KEY);
+      if (prev !== serialized) {
+        localStorage.setItem(SOP_STORAGE_KEY, serialized);
+        window.dispatchEvent(new CustomEvent('tibyan:work-sops-updated', { detail: sops }));
+      }
+      if (!options?.skipCloudSync) {
+        cloudSyncService
+          .setCloudConfig('work_sops', sops, 'Sinkronisasi SOP Kerja Pegawai')
+          .catch(() => {});
+      }
     } catch {
       // ignore storage error
     }
@@ -298,11 +331,20 @@ class SopService {
   async getSopRecords(filters?: SopFilterOptions): Promise<WorkSopRecord[]> {
     let sops = this.getStoredSops();
 
-    if (isSupabaseConfigured()) {
+    if (
+      isSupabaseConfigured() &&
+      !isDevProxyCircuitOpen() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+      (await hasAuthenticatedSupabaseSession())
+    ) {
       try {
         let query = supabase.from('work_sops').select('*').order('sop_code', { ascending: true });
 
-        if (filters?.institutionId && filters.institutionId !== 'all') {
+        if (
+          filters?.institutionId &&
+          filters.institutionId !== 'all' &&
+          isValidUuid(filters.institutionId)
+        ) {
           query = query.eq('institution_id', filters.institutionId);
         }
         if (filters?.category && filters.category !== 'all') {
@@ -316,9 +358,18 @@ class SopService {
         }
 
         const { data, error } = await query;
-        if (!error && data && data.length > 0) {
-          sops = data as WorkSopRecord[];
-          this.saveStoredSops(sops);
+        if (!error && Array.isArray(data)) {
+          const isUnfiltered =
+            (!filters?.institutionId || filters.institutionId === 'all') &&
+            (!filters?.category || filters.category === 'all') &&
+            (!filters?.targetScope || filters.targetScope === 'all') &&
+            (!filters?.status || filters.status === 'all');
+          if (data.length > 0 || isUnfiltered) {
+            sops = data as WorkSopRecord[];
+            if (isUnfiltered) {
+              this.saveStoredSops(sops, { skipCloudSync: true });
+            }
+          }
         }
       } catch {
         // Fallback to local
@@ -388,7 +439,12 @@ class SopService {
     const updated = [newRecord, ...current];
     this.saveStoredSops(updated);
 
-    if (isSupabaseConfigured()) {
+    if (
+      isSupabaseConfigured() &&
+      !isDevProxyCircuitOpen() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+      (await hasAuthenticatedSupabaseSession())
+    ) {
       try {
         await supabase.from('work_sops').insert([newRecord]);
       } catch {
@@ -417,7 +473,12 @@ class SopService {
     current[index] = updatedRecord;
     this.saveStoredSops(current);
 
-    if (isSupabaseConfigured()) {
+    if (
+      isSupabaseConfigured() &&
+      !isDevProxyCircuitOpen() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+      (await hasAuthenticatedSupabaseSession())
+    ) {
       try {
         await supabase.from('work_sops').update(updatedRecord).eq('id', id);
       } catch {
@@ -436,7 +497,12 @@ class SopService {
     const filtered = current.filter((s) => s.id !== id);
     this.saveStoredSops(filtered);
 
-    if (isSupabaseConfigured()) {
+    if (
+      isSupabaseConfigured() &&
+      !isDevProxyCircuitOpen() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+      (await hasAuthenticatedSupabaseSession())
+    ) {
       try {
         await supabase.from('work_sops').delete().eq('id', id);
       } catch {

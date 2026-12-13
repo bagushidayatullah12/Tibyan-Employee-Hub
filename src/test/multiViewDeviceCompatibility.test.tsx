@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useUIStore } from '../stores/useUIStore';
 import { useAuthStore } from '../stores/useAuthStore';
@@ -252,6 +252,7 @@ describe('Multi-View Device Compatibility Suite (Desktop/Laptop, Mobile, Tablet/
       expect(within(bottomNav).getByText('Dashboard')).toBeInTheDocument();
       expect(within(bottomNav).getByText('Pegawai')).toBeInTheDocument();
       expect(within(bottomNav).getByText('Cuti')).toBeInTheDocument();
+      expect(within(bottomNav).queryByText('Persetujuan Cuti')).not.toBeInTheDocument();
       expect(within(bottomNav).getByText('Dokumen')).toBeInTheDocument();
       expect(within(bottomNav).getByText('Lainnya')).toBeInTheDocument();
 
@@ -289,6 +290,69 @@ describe('Multi-View Device Compatibility Suite (Desktop/Laptop, Mobile, Tablet/
       expect(screen.getByText('Bahasa Tampilan')).toBeInTheDocument();
       expect(screen.getByText('Tema Tampilan')).toBeInTheDocument();
       expect(screen.getByText('Keluar dari Akun')).toBeInTheDocument();
+
+      // Fitur Peta Situs Aplikasi telah dihapus dari Menu Lainnya
+      expect(screen.queryByTestId('toggle-menu-sitemap')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('sitemap-index')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Peta Situs Aplikasi/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/عرض خريطة صفحات التطبيق/)).not.toBeInTheDocument();
+    });
+
+    it('menjamin paritas penuh antara Desktop Sidebar EmployeeShell dan Mobile EmployeeMenuPage untuk akun pegawai (tanpa menu admin-only yang diblokir ScopeGuard)', () => {
+      useAuthStore.getState().setMockSession(
+        pegawaiFixture.profile,
+        pegawaiFixture.roles,
+        pegawaiFixture.targetInstitution
+      );
+      useUIStore.setState({ activeViewMode: 'employee' });
+
+      // 1. Desktop sidebar
+      Object.defineProperty(window, 'innerWidth', {
+        writable: true,
+        configurable: true,
+        value: 1280,
+      });
+      window.dispatchEvent(new Event('resize'));
+
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <EmployeeShell />
+        </MemoryRouter>
+      );
+
+      const desktopSidebar = screen.getByTestId('employee-sidebar');
+      const desktopPaths = Array.from(desktopSidebar.querySelectorAll('a[href]')).map(
+        (anchor) => anchor.getAttribute('href')
+      );
+
+      expect(desktopPaths).toContain('/performance');
+      expect(desktopPaths).toContain('/announcements');
+      expect(desktopPaths).not.toContain('/attendance');
+      expect(desktopPaths).not.toContain('/organization');
+      cleanup();
+
+      // 2. Mobile EmployeeMenuPage (/menu)
+      const menuRender = render(
+        <MemoryRouter initialEntries={['/menu']}>
+          <EmployeeMenuPage />
+        </MemoryRouter>
+      );
+
+      // Penilaian Kinerja & Pengumuman tetap ada dan selaras dengan desktop sidebar
+      expect(screen.getByText('Penilaian Kinerja')).toBeInTheDocument();
+      expect(screen.getByText('Pengumuman & Siaran')).toBeInTheDocument();
+
+      // Modul Admin-only tidak muncul di menu pegawai mobile agar identik dengan desktop view
+      expect(screen.queryByText('Presensi Mandiri')).not.toBeInTheDocument();
+      expect(screen.queryByText('Struktur Organisasi')).not.toBeInTheDocument();
+
+      // Setiap rute kartu layanan di EmployeeMenuPage harus memiliki padanan di Desktop Sidebar
+      const menuRoutes = Array.from(menuRender.container.querySelectorAll('a[href]')).map(
+        (anchor) => anchor.getAttribute('href')
+      );
+      menuRoutes.forEach((routePath) => {
+        expect(desktopPaths).toContain(routePath);
+      });
     });
   });
 });

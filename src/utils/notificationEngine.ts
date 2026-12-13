@@ -181,6 +181,15 @@ export function resolveNotificationCategory(eventType: NotificationEventType): {
       badgeBg: 'bg-transparent border-rose-500/30',
     };
   }
+  if (eventType.startsWith('prayer.')) {
+    return {
+      category: 'prayer',
+      labelId: 'Jadwal Sholat',
+      labelAr: 'مواقيت الصلاة',
+      colorClass: 'text-emerald-700 dark:text-emerald-400',
+      badgeBg: 'bg-transparent border-emerald-500/30',
+    };
+  }
   return {
     category: 'system',
     labelId: 'Sistem',
@@ -239,41 +248,75 @@ export function isNotificationMatchedForUser(
   if (!context) return true;
 
   const userId = context.userId || context.profileId;
+  const profileId = context.profileId || context.userId;
   const employeeId = context.employeeId;
+  const employeeCode = context.employeeCode?.trim().toLowerCase() || '';
   const institutionId = context.institutionId;
   const divisionId = context.divisionId;
   const unitId = context.unitId;
   const positionId = context.positionId;
   const roleCodes = context.roleCodes || context.roles;
 
-  // Direct recipient match (including cross-format employee sequence resolution)
+  const matchesEmployeeCode = (rawVal?: string | null): boolean =>
+    Boolean(employeeCode && rawVal && rawVal.trim().toLowerCase() === employeeCode);
+
+  // Direct recipient match (including cross-format employee sequence resolution & employee code)
   if (userId && isSameEmployeeIdentifier(notification.recipient_id, userId)) return true;
+  if (profileId && isSameEmployeeIdentifier(notification.recipient_id, profileId)) return true;
   if (userId && notification.employee_id && isSameEmployeeIdentifier(notification.employee_id, userId)) return true;
   if (employeeId && isSameEmployeeIdentifier(notification.recipient_id, employeeId)) return true;
   if (employeeId && notification.employee_id && isSameEmployeeIdentifier(notification.employee_id, employeeId)) return true;
   if (employeeId && notification.target_id && isSameEmployeeIdentifier(notification.target_id, employeeId)) return true;
+  if (
+    matchesEmployeeCode(notification.recipient_id) ||
+    matchesEmployeeCode(notification.employee_id) ||
+    matchesEmployeeCode(notification.target_id)
+  ) {
+    return true;
+  }
 
   // Role-targeted match (e.g. recipient_id is 'role:admin_hr' or 'role:kepala_divisi')
+  const isCrossBranchRole = (role: string): boolean =>
+    role === 'super_admin' || role === 'pembina_yayasan' || role === 'admin_hr';
+
   if (notification.recipient_id?.startsWith('role:')) {
     const requiredRole = notification.recipient_id.replace(/^role:/, '');
     if (roleCodes?.includes(requiredRole)) {
-      // If scoped by institution, verify matching institution
-      if (!notification.institution_id || !institutionId || notification.institution_id === institutionId) {
+      // If scoped by institution, verify matching institution (except cross-branch HR & Yayasan roles)
+      if (
+        !notification.institution_id ||
+        !institutionId ||
+        notification.institution_id === institutionId ||
+        isCrossBranchRole(requiredRole)
+      ) {
         return true;
       }
     }
   }
 
   if (notification.target_role && roleCodes?.includes(notification.target_role)) {
-    if (!notification.institution_id || !institutionId || notification.institution_id === institutionId) {
+    if (
+      !notification.institution_id ||
+      !institutionId ||
+      notification.institution_id === institutionId ||
+      isCrossBranchRole(notification.target_role)
+    ) {
       return true;
     }
   }
 
-  // Broadcast targeting
-  if (notification.recipient_id === 'broadcast-target' || notification.target_scope === 'broadcast') {
-    const scope = notification.target_scope || 'yayasan';
-    if (scope === 'yayasan' || scope === 'broadcast') return true;
+  // Broadcast targeting (only when explicitly targeted at broadcast/all/non-user broadcast scopes)
+  const explicitScope = (notification.target_scope || '').trim().toLowerCase();
+  const isPersonalTarget = explicitScope === 'user' || explicitScope === 'personal';
+  if (
+    !isPersonalTarget &&
+    (notification.recipient_id === 'broadcast-target' ||
+      notification.recipient_id === 'all' ||
+      explicitScope === 'broadcast' ||
+      explicitScope === 'all')
+  ) {
+    const scope = explicitScope || 'yayasan';
+    if (scope === 'yayasan' || scope === 'broadcast' || scope === 'all') return true;
 
     if (scope === 'institution') {
       return !notification.institution_id || !institutionId || notification.institution_id === institutionId;
@@ -291,7 +334,8 @@ export function isNotificationMatchedForUser(
       return Boolean(
         notification.target_id &&
           ((employeeId && isSameEmployeeIdentifier(notification.target_id, employeeId)) ||
-            (userId && isSameEmployeeIdentifier(notification.target_id, userId)))
+            (userId && isSameEmployeeIdentifier(notification.target_id, userId)) ||
+            matchesEmployeeCode(notification.target_id))
       );
     }
   }
@@ -416,21 +460,23 @@ export function buildOsNotificationPayload(notification: AppNotification): {
       body: notification.body,
       icon: '/tibyan-icon-192.png',
       badge: '/tibyan-badge-96.png',
-      // Unique tag per notification ensures mobile & desktop OS renders a distinct toast pop-up even when minimized
-      tag: notification.deduplication_key || (notification.id ? `tibyan-${notification.id}` : `tibyan-${Date.now()}`),
+      // Unique tag per notification ID ensures Realtime & Server Web Push share the exact same OS tag
+      tag: notification.id
+        ? `tibyan-${notification.id}`
+        : notification.deduplication_key || `tibyan-${Date.now()}`,
       renotify: true,
       requireInteraction: false,
       silent: false,
       vibrate: [300, 100, 300, 100, 300],
       timestamp: notification.created_at ? new Date(notification.created_at).getTime() : Date.now(),
-      actions: [
-        { action: 'open', title: 'Buka Sekarang' },
-        { action: 'dismiss', title: 'Tutup' },
-      ],
       data: {
         url: notification.action_url || '/',
         id: notification.id,
         event_type: notification.event_type,
+        title: notification.title,
+        body: notification.body,
+        deduplication_key: notification.deduplication_key || null,
+        priority: notification.priority || 'normal',
       },
     } as NotificationOptions,
   };
@@ -443,6 +489,30 @@ export type PushPermissionStatus = 'granted' | 'denied' | 'default' | 'unsupport
 
 export function getPushPermissionStatus(): PushPermissionStatus {
   if (typeof window === 'undefined') return 'unsupported';
+  const win = window as unknown as {
+    TibyanNativeAndroid?: {
+      isNativeApk?: () => boolean;
+      areNotificationsEnabled?: () => boolean;
+    };
+    Capacitor?: {
+      isNativePlatform?: () => boolean;
+    };
+  };
+  const nativeBridge = win.TibyanNativeAndroid;
+  const isNativeAndroidApk =
+    Boolean(nativeBridge?.isNativeApk?.()) ||
+    Boolean(win.Capacitor?.isNativePlatform?.()) ||
+    (typeof navigator !== 'undefined' && /TibyanAndroidAPK/i.test(navigator.userAgent || ''));
+  if (isNativeAndroidApk) {
+    try {
+      if (typeof nativeBridge?.areNotificationsEnabled === 'function') {
+        return nativeBridge.areNotificationsEnabled() ? 'granted' : 'denied';
+      }
+      return 'granted';
+    } catch {
+      return 'granted';
+    }
+  }
   if (!('Notification' in window) || !('serviceWorker' in navigator)) {
     return 'unsupported';
   }

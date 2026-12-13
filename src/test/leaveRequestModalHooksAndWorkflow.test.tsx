@@ -103,10 +103,10 @@ describe('LeaveRequestModal Rules of Hooks & Portal Pegawai Workflow', () => {
       />
     );
 
-    // Modal should now render smoothly and display all components without hook mismatch
+    // Modal should now render smoothly and display form components without hook mismatch
     expect(screen.getByText(/Ajukan Permohonan Izin \/ Cuti/i)).toBeDefined();
     expect(screen.getByText(/Total Durasi Permohonan:/i)).toBeDefined();
-    expect(screen.getByText(/Prakiraan Alur Persetujuan:/i)).toBeDefined();
+    expect(screen.queryByTestId('leave-approval-preview')).toBeNull();
   });
 
   it('renders modal as Nusuk bottom sheet / desktop dialog without backdrop blur or neumorphism', () => {

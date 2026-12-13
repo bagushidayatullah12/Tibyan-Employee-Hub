@@ -15,17 +15,31 @@ import {
   classifyNotificationTarget,
   buildWebPushPayload,
   buildPushTopic,
+  resolveWebPushSoundVariant,
   isValidWebPushSubscriptionKey,
   resolveUrgency,
   isExpiredSubscriptionStatus,
 } from '../../supabase/functions/_shared/pushRecipients';
 import { webPushService } from '../services/webPushService';
+import { notificationService } from '../services/notificationService';
+import { leaveService } from '../modules/leave/leaveService';
+import { saveStoredEmployees } from '../modules/employees/initialEmployees';
 import { capacitorPushBridge, buildEmployeeAliases } from '../services/capacitorPushBridge';
 import {
   extractEmployeeSequenceNumber,
   isSameEmployeeIdentifier,
   isNotificationMatchedForUser,
 } from '../utils/notificationEngine';
+import {
+  getAndroidNotificationChannelId,
+  getNotificationSoundUrl,
+  NOTIFICATION_SOUND_PATHS,
+  playDistinctiveNotificationSound,
+  resolveNotificationSoundVariant,
+  isNotificationSoundEnabled,
+  setNotificationSoundEnabled,
+  resetNotificationSoundStateForTests,
+} from '../utils/notificationSound';
 
 const read = (p: string) => fs.readFileSync(path.resolve(process.cwd(), p), 'utf-8');
 const javaDir = 'android/app/src/main/java/id/sch/attibyan/employeehub';
@@ -445,7 +459,7 @@ describe('Mobile Web Push Pipeline & Architecture Suite', () => {
       expect(wakeActivity).toContain('overridePendingTransition(0, 0)');
     });
 
-    it('TibyanNotificationHelper avoids illegal WakeLock flags, bumps channel to v7, and binds fullScreenIntent', () => {
+    it('TibyanNotificationHelper avoids illegal WakeLock flags, configures 6 MP3 channels, and binds fullScreenIntent', () => {
       const helper = read(`${javaDir}/TibyanNotificationHelper.java`);
 
       // Bug 1 Fix: Must not combine PARTIAL_WAKE_LOCK with ACQUIRE_CAUSES_WAKEUP
@@ -453,23 +467,28 @@ describe('Mobile Web Push Pipeline & Architecture Suite', () => {
       expect(helper).toContain('PowerManager.SCREEN_BRIGHT_WAKE_LOCK');
       expect(helper).toContain('PowerManager.ACQUIRE_CAUSES_WAKEUP');
 
-      // Bug 2 & 4 Fix: Channel v7, PRIORITY_MAX, CATEGORY_MESSAGE, and setFullScreenIntent
-      expect(helper).toContain('tibyan_urgent_heads_up_v7');
+      // Bug 2 & 4 Fix: Dedicated stage/announcement/general channels, PRIORITY_MAX, CATEGORY_MESSAGE, and setFullScreenIntent
+      expect(helper).toContain('tibyan_cuti_tahap_1_v1');
+      expect(helper).toContain('tibyan_cuti_tahap_4_v1');
+      expect(helper).toContain('tibyan_pengumuman_v1');
+      expect(helper).toContain('tibyan_notifikasi_umum_v1');
+      expect(helper).toContain('deleteNotificationChannel("tibyan_urgent_heads_up_v7")');
       expect(helper).toContain('setFullScreenIntent');
       expect(helper).toContain('TibyanWakeScreenActivity.class');
       expect(helper).toContain('NotificationCompat.PRIORITY_MAX');
       expect(helper).toContain('NotificationCompat.CATEGORY_MESSAGE');
-      expect(helper).toContain('urgentChannel.setBypassDnd(true)');
+      expect(helper).toContain('ch.setBypassDnd(true)');
 
       // Bug 3 Fix: demoteHeadsUpToShade guarded against sleeping screen or locked keyguard
       expect(helper).toContain('isInteractive && !isKeyguardLocked');
       expect(helper).toContain('isKeyguardLocked()');
     });
 
-    it('Service Worker sets requireInteraction when screen is off/locked with no visible client', () => {
+    it('Service Worker sets requireInteraction=false and schedules 2.6s mobile shade retract', () => {
       const sw = read('public/sw.js');
-      expect(sw).toContain('requireInteraction: !hasVisibleClient');
-      expect(sw).toContain('visibilityState === \'visible\'');
+      expect(sw).toContain('requireInteraction: false');
+      expect(sw).not.toContain('requireInteraction: !hasVisibleClient');
+      expect(sw).toContain('scheduleSwMobileShadeRetract');
       expect(sw).toContain('[350, 120, 350, 120, 450]');
     });
   });
@@ -506,11 +525,11 @@ describe('Mobile Web Push Pipeline & Architecture Suite', () => {
       expect(manifest).not.toContain('CHANGE_NETWORK_STATE');
     });
 
-    it('configures production v1+v2+v3+v4 signing and assembleRelease pipeline', () => {
+    it('configures production hardened v2+v3+v4 signing (minSdk 24+) and assembleRelease pipeline', () => {
       const gradle = read('android/app/build.gradle');
       expect(gradle).toContain('signingConfigs');
       expect(gradle).toContain('storeFile file(\'tibyan-release.keystore\')');
-      expect(gradle).toContain('v1SigningEnabled true');
+      expect(gradle).toContain('v1SigningEnabled false');
       expect(gradle).toContain('v2SigningEnabled true');
       expect(gradle).toContain('enableV3Signing true');
       expect(gradle).toContain('enableV4Signing true');
@@ -519,6 +538,564 @@ describe('Mobile Web Push Pipeline & Architecture Suite', () => {
       expect(buildScript).toContain('assembleRelease');
       expect(buildScript).toContain('app-release.apk');
       expect(buildScript).not.toContain('app-debug.apk');
+    });
+  });
+
+  describe('10. Custom Notification Ringtones (Tahap 1-4 Cuti, Pengumuman, Notifikasi Umum across Web/PWA & APK)', () => {
+    beforeEach(() => {
+      resetNotificationSoundStateForTests();
+      notificationService._resetMockStore();
+    });
+
+    it('bundles identical MP3 ringtones from notification ringtones folder into public/ringtones and Android res/raw', () => {
+      const pairs = [
+        {
+          src: 'notification ringtones/Tahap 1 Cuti.mp3',
+          web: 'public/ringtones/tahap-1-cuti.mp3',
+          raw: 'android/app/src/main/res/raw/notif_cuti_tahap_1.mp3',
+        },
+        {
+          src: 'notification ringtones/Tahap 2 Cuti.mp3',
+          web: 'public/ringtones/tahap-2-cuti.mp3',
+          raw: 'android/app/src/main/res/raw/notif_cuti_tahap_2.mp3',
+        },
+        {
+          src: 'notification ringtones/Tahap 3 Cuti.mp3',
+          web: 'public/ringtones/tahap-3-cuti.mp3',
+          raw: 'android/app/src/main/res/raw/notif_cuti_tahap_3.mp3',
+        },
+        {
+          src: 'notification ringtones/Tahap 4 Cuti.mp3',
+          web: 'public/ringtones/tahap-4-cuti.mp3',
+          raw: 'android/app/src/main/res/raw/notif_cuti_tahap_4.mp3',
+        },
+        {
+          src: 'notification ringtones/Pengumuman.mp3',
+          web: 'public/ringtones/pengumuman.mp3',
+          raw: 'android/app/src/main/res/raw/notif_pengumuman.mp3',
+        },
+        {
+          src: 'notification ringtones/Notifikasi Umum.mp3',
+          web: 'public/ringtones/notifikasi-umum.mp3',
+          raw: 'android/app/src/main/res/raw/notif_umum.mp3',
+        },
+      ];
+
+      for (const pair of pairs) {
+        const srcBuf = fs.readFileSync(path.resolve(process.cwd(), pair.src));
+        const webBuf = fs.readFileSync(path.resolve(process.cwd(), pair.web));
+        const rawBuf = fs.readFileSync(path.resolve(process.cwd(), pair.raw));
+        expect(srcBuf.length).toBeGreaterThan(20_000);
+        expect(webBuf.equals(srcBuf)).toBe(true);
+        expect(rawBuf.equals(srcBuf)).toBe(true);
+      }
+    });
+
+    it('resolves exact sound variants & MP3 paths for leave approval stages 1-4, announcements, and general alerts', () => {
+      // Stage 1 approved
+      expect(
+        resolveNotificationSoundVariant({
+          event_type: 'leave.approved',
+          title: 'Cuti Disetujui Tahap 1',
+          body: 'Pengajuan cuti Anda disetujui (Persetujuan Kepala Unit) dan dilanjutkan ke tahap berikutnya.',
+          deduplication_key: 'leave.approved:req-1:step-1:emp-1',
+        })
+      ).toBe('leave_stage_1');
+      expect(getNotificationSoundUrl('leave_stage_1')).toBe('/ringtones/tahap-1-cuti.mp3');
+      expect(getAndroidNotificationChannelId('leave_stage_1')).toBe('tibyan_cuti_tahap_1_v1');
+
+      // Stage 2 approved
+      expect(
+        resolveNotificationSoundVariant({
+          event_type: 'leave.approved',
+          title: 'Cuti Disetujui Tahap 2',
+          deduplication_key: 'leave.approved:req-1:step-2:emp-1',
+        })
+      ).toBe('leave_stage_2');
+      expect(getNotificationSoundUrl('leave_stage_2')).toBe('/ringtones/tahap-2-cuti.mp3');
+
+      // Stage 3 approved (both 4-stage intermediate & 3-stage final)
+      expect(
+        resolveNotificationSoundVariant({
+          event_type: 'leave.approved',
+          title: 'Cuti Disetujui Tahap 3',
+          deduplication_key: 'leave.approved:req-1:step-3:emp-1',
+        })
+      ).toBe('leave_stage_3');
+      expect(
+        resolveNotificationSoundVariant({
+          event_type: 'leave.approved',
+          title: 'Pengajuan Cuti Disetujui',
+          body: 'Pengajuan cuti Anda selama 2 hari telah disetujui penuh pada Tahap 3 (Verifikasi & Pencatatan Kuota Admin HR).',
+          deduplication_key: 'leave.approved:req-3stage:final:emp-1',
+        })
+      ).toBe('leave_stage_3');
+      expect(getNotificationSoundUrl('leave_stage_3')).toBe('/ringtones/tahap-3-cuti.mp3');
+
+      // Stage 4 approved (4-stage final)
+      expect(
+        resolveNotificationSoundVariant({
+          event_type: 'leave.approved',
+          title: 'Pengajuan Cuti Disetujui',
+          body: 'Pengajuan cuti Anda selama 3 hari telah disetujui penuh pada Tahap 4 (Verifikasi & Pencatatan Kuota Admin HR).',
+          deduplication_key: 'leave.approved:req-4stage:final:emp-1',
+        })
+      ).toBe('leave_stage_4');
+      expect(getNotificationSoundUrl('leave_stage_4')).toBe('/ringtones/tahap-4-cuti.mp3');
+
+      // Announcements
+      expect(
+        resolveNotificationSoundVariant({
+          event_type: 'announcement.published',
+          title: 'Pengumuman Baru: Jadwal Rapat Yayasan',
+        })
+      ).toBe('announcement');
+      expect(getNotificationSoundUrl('announcement')).toBe('/ringtones/pengumuman.mp3');
+      expect(getAndroidNotificationChannelId('announcement')).toBe('tibyan_pengumuman_v1');
+
+      // All other notifications (including leave.submitted queue even with :step-2:, leave.rejected, permission, payroll, prayer) -> general
+      expect(
+        resolveNotificationSoundVariant({
+          event_type: 'leave.submitted',
+          title: 'Antrean Persetujuan Cuti',
+          body: 'Pengajuan cuti memerlukan persetujuan Anda (Persetujuan Kepala Divisi).',
+          deduplication_key: 'leave.submitted:req-1:step-2:kepala_divisi',
+        })
+      ).toBe('general');
+      expect(
+        resolveNotificationSoundVariant({
+          event_type: 'leave.rejected',
+          title: 'Pengajuan Cuti Ditolak',
+          body: 'Pengajuan cuti Anda tidak disetujui pada Tahap 2.',
+        })
+      ).toBe('general');
+      expect(
+        resolveNotificationSoundVariant({
+          event_type: 'permission.approved',
+          title: 'Izin Disetujui Tahap Awal',
+        })
+      ).toBe('general');
+      expect(resolveNotificationSoundVariant({ event_type: 'paycheck.published', priority: 'high' })).toBe('general');
+      expect(resolveNotificationSoundVariant({ event_type: 'prayer.time_entered', id: 'prayer-subuh-2026-11-18' })).toBe('general');
+      expect(getNotificationSoundUrl('general')).toBe('/ringtones/notifikasi-umum.mp3');
+      expect(getAndroidNotificationChannelId('general')).toBe('tibyan_notifikasi_umum_v1');
+
+      // Server Edge Function Web Push payload resolver parity
+      expect(
+        resolveWebPushSoundVariant({
+          event_type: 'leave.approved',
+          title: 'Pengajuan Cuti Disetujui',
+          body: 'Disetujui penuh pada Tahap 3.',
+        })
+      ).toBe('leave_stage_3');
+      expect(
+        resolveWebPushSoundVariant({
+          event_type: 'announcement.published',
+          title: 'Pengumuman Baru',
+        })
+      ).toBe('announcement');
+      expect(
+        resolveWebPushSoundVariant({
+          event_type: 'permission.submitted',
+          title: 'Permohonan Izin Baru',
+        })
+      ).toBe('general');
+    });
+
+    it('plays exact MP3 ringtones via HTML5 Audio, enforces deduplication/cooldown/pref, and falls back to WebAudio when Audio is unavailable', () => {
+      const playAudioMock = vi.fn().mockResolvedValue(undefined);
+      const audioCtorMock = vi.fn(function (src: string) {
+        return {
+          src,
+          loop: true,
+          volume: 1,
+          preload: 'none',
+          currentTime: 0,
+          pause: vi.fn(),
+          onended: null as (() => void) | null,
+          play: playAudioMock,
+        };
+      });
+      const createdOscillators: number[] = [];
+      class MockAudioContext {
+        state: AudioContextState = 'running';
+        currentTime = 1.0;
+        destination = {};
+        resume = vi.fn().mockResolvedValue(undefined);
+        createGain = vi.fn(() => ({
+          gain: {
+            setValueAtTime: vi.fn(),
+            exponentialRampToValueAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+        }));
+        createOscillator = vi.fn(() => ({
+          type: 'sine' as OscillatorType,
+          frequency: { setValueAtTime: vi.fn((freq: number) => createdOscillators.push(freq)) },
+          connect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+          disconnect: vi.fn(),
+          onended: null as (() => void) | null,
+        }));
+      }
+
+      const origAudioContext = (window as unknown as { AudioContext?: unknown }).AudioContext;
+      const origAudio = (window as unknown as { Audio?: unknown }).Audio;
+      Object.defineProperty(window, 'Audio', {
+        value: audioCtorMock,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(window, 'AudioContext', {
+        value: MockAudioContext,
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        expect(isNotificationSoundEnabled()).toBe(true);
+        expect(
+          playDistinctiveNotificationSound({
+            variant: 'leave_stage_1',
+            notificationId: 'notif-ringtone-1',
+          })
+        ).toBe(true);
+        expect(audioCtorMock).toHaveBeenCalledWith(NOTIFICATION_SOUND_PATHS.leave_stage_1);
+        expect(playAudioMock).toHaveBeenCalledTimes(1);
+
+        // Same notificationId is deduplicated
+        expect(
+          playDistinctiveNotificationSound({
+            variant: 'leave_stage_1',
+            notificationId: 'notif-ringtone-1',
+          })
+        ).toBe(false);
+
+        // Cooldown blocks immediate second sound unless forced
+        expect(
+          playDistinctiveNotificationSound({
+            variant: 'announcement',
+            notificationId: 'notif-ringtone-2',
+          })
+        ).toBe(false);
+        expect(
+          playDistinctiveNotificationSound({
+            variant: 'announcement',
+            notificationId: 'notif-ringtone-ann-force',
+            force: true,
+          })
+        ).toBe(true);
+        expect(audioCtorMock).toHaveBeenLastCalledWith('/ringtones/pengumuman.mp3');
+
+        // Respects user disable toggle when not forced
+        setNotificationSoundEnabled(false);
+        expect(isNotificationSoundEnabled()).toBe(false);
+        expect(
+          playDistinctiveNotificationSound({
+            variant: 'general',
+            notificationId: 'notif-ringtone-disabled',
+          })
+        ).toBe(false);
+        setNotificationSoundEnabled(true);
+
+        // Fallback to WebAudio synthesizer when HTML5 Audio constructor throws
+        resetNotificationSoundStateForTests();
+        Object.defineProperty(window, 'Audio', {
+          value: undefined,
+          configurable: true,
+          writable: true,
+        });
+        const fallbackPlayed = playDistinctiveNotificationSound({
+          variant: 'leave_stage_4',
+          notificationId: 'notif-ringtone-webaudio-fallback',
+        });
+        expect(fallbackPlayed).toBe(true);
+        expect(createdOscillators.length).toBeGreaterThan(0);
+      } finally {
+        Object.defineProperty(window, 'AudioContext', {
+          value: origAudioContext,
+          configurable: true,
+          writable: true,
+        });
+        if (origAudio !== undefined) {
+          Object.defineProperty(window, 'Audio', {
+            value: origAudio,
+            configurable: true,
+            writable: true,
+          });
+        }
+      }
+    });
+
+    it('plays matching stage/general/announcement MP3 ringtone during notificationService.triggerOsNotification on Web/Desktop/PWA', async () => {
+      const playAudioMock = vi.fn().mockResolvedValue(undefined);
+      const audioCtorMock = vi.fn(function (src: string) {
+        return {
+          src,
+          loop: false,
+          volume: 0.9,
+          preload: 'auto',
+          currentTime: 0,
+          pause: vi.fn(),
+          onended: null,
+          play: playAudioMock,
+        };
+      });
+      const origAudioContext = (window as unknown as { AudioContext?: unknown }).AudioContext;
+      const origAudio = (window as unknown as { Audio?: unknown }).Audio;
+      const origNotification = window.Notification;
+      const showNotificationMock = vi.fn().mockResolvedValue(undefined);
+
+      Object.defineProperty(window, 'AudioContext', {
+        value: undefined,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(window, 'Audio', {
+        value: audioCtorMock,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(window, 'Notification', {
+        value: Object.assign(vi.fn(), {
+          permission: 'granted',
+          requestPermission: vi.fn().mockResolvedValue('granted'),
+        }),
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(navigator, 'serviceWorker', {
+        value: {
+          ready: Promise.resolve({
+            showNotification: showNotificationMock,
+          }),
+        },
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        const leaveStage3Result = await notificationService.triggerOsNotification(
+          {
+            id: 'desktop-sound-push-stage3',
+            recipient_id: 'user-current',
+            event_type: 'leave.approved',
+            title: 'Cuti Disetujui Tahap 3',
+            body: 'Pengajuan cuti Anda disetujui (Persetujuan Pimpinan Pesantren) dan dilanjutkan ke tahap berikutnya.',
+            priority: 'normal',
+            delivery_channel: 'both',
+            delivery_status: 'delivered',
+            retry_count: 0,
+            created_at: new Date().toISOString(),
+            action_url: '/leave',
+          },
+          { force: true }
+        );
+        expect(leaveStage3Result).toBe(true);
+        expect(audioCtorMock).toHaveBeenCalledWith('/ringtones/tahap-3-cuti.mp3');
+        expect(playAudioMock).toHaveBeenCalledTimes(1);
+      } finally {
+        Object.defineProperty(window, 'AudioContext', {
+          value: origAudioContext,
+          configurable: true,
+          writable: true,
+        });
+        if (origAudio !== undefined) {
+          Object.defineProperty(window, 'Audio', {
+            value: origAudio,
+            configurable: true,
+            writable: true,
+          });
+        }
+        Object.defineProperty(window, 'Notification', {
+          value: origNotification,
+          configurable: true,
+          writable: true,
+        });
+      }
+    });
+
+    it('wires all 6 MP3 ringtone caches + variant resolver in sw.js and native non-looping channels/MediaPlayer in Android Java layer', () => {
+      const sw = read('public/sw.js');
+      expect(sw).toContain("'/ringtones/tahap-1-cuti.mp3'");
+      expect(sw).toContain("'/ringtones/tahap-2-cuti.mp3'");
+      expect(sw).toContain("'/ringtones/tahap-3-cuti.mp3'");
+      expect(sw).toContain("'/ringtones/tahap-4-cuti.mp3'");
+      expect(sw).toContain("'/ringtones/pengumuman.mp3'");
+      expect(sw).toContain("'/ringtones/notifikasi-umum.mp3'");
+      expect(sw).toContain('resolveSwNotificationSoundVariant');
+      expect(sw).toContain('playSound: true');
+      expect(sw).toContain('TIBYAN_PLAY_NOTIFICATION_SOUND');
+
+      const helper = read(`${javaDir}/TibyanNotificationHelper.java`);
+      expect(helper).toContain('R.raw.notif_cuti_tahap_1');
+      expect(helper).toContain('R.raw.notif_cuti_tahap_2');
+      expect(helper).toContain('R.raw.notif_cuti_tahap_3');
+      expect(helper).toContain('R.raw.notif_cuti_tahap_4');
+      expect(helper).toContain('R.raw.notif_pengumuman');
+      expect(helper).toContain('R.raw.notif_umum');
+      expect(helper).toContain('resolveNotificationSoundVariant');
+      expect(helper).toContain('resolveNotificationChannelId');
+      expect(helper).toContain('playDistinctiveNativeChime');
+      expect(helper).toContain('setLooping(false)');
+      expect(helper).not.toContain('setLooping(true)');
+
+      const bridge = read(`${javaDir}/TibyanJsBridge.java`);
+      expect(bridge).toContain('showHeadsUpWithSound');
+
+      const poller = read(`${javaDir}/TibyanNotificationPoller.java`);
+      expect(poller).toContain('event_type,deduplication_key');
+    });
+
+    it('dispatches exact stage 1..4 ringtone variants across real 4-stage and 3-stage leaveService approvals while queues stay general', async () => {
+      const dispatchSpy = vi.spyOn(notificationService, 'dispatchNotification');
+      saveStoredEmployees([
+        {
+          id: 'emp-ring-staff',
+          institution_id: '11111111-1111-1111-1111-111111111111',
+          employee_code: 'RNG-001',
+          full_name: 'Staf Uji Ringtone',
+          gender: 'L',
+          email: 'rng001@attibyan.invalid',
+          employment_status: 'permanent',
+          joined_date: '2024-01-01',
+          active: true,
+          created_at: '2024-01-01T00:00:00.000Z',
+          updated_at: '2024-01-01T00:00:00.000Z',
+          primary_assignment: {
+            id: 'asg-rng-1',
+            employee_id: 'emp-ring-staff',
+            institution_id: '11111111-1111-1111-1111-111111111111',
+            unit_id: 'unit-rng-1',
+            position_id: 'pos-rng-1',
+            is_primary: true,
+            effective_from: '2024-01-01',
+            created_at: '2024-01-01T00:00:00.000Z',
+            unit: { id: 'unit-rng-1', division_id: 'div-rng-1', code: 'URNG', name: 'Unit Uji' },
+            division: { id: 'div-rng-1', code: 'DRNG', name: 'Divisi Uji' },
+            position: { id: 'pos-rng-1', code: 'PRNG-1', name: 'Guru Tahfidz' },
+          },
+        },
+        {
+          id: 'emp-ring-kaunit',
+          institution_id: '11111111-1111-1111-1111-111111111111',
+          employee_code: 'RNG-002',
+          full_name: 'Kepala Unit Uji Ringtone',
+          gender: 'L',
+          email: 'rng002@attibyan.invalid',
+          employment_status: 'permanent',
+          joined_date: '2024-01-01',
+          active: true,
+          created_at: '2024-01-01T00:00:00.000Z',
+          updated_at: '2024-01-01T00:00:00.000Z',
+          primary_assignment: {
+            id: 'asg-rng-2',
+            employee_id: 'emp-ring-kaunit',
+            institution_id: '11111111-1111-1111-1111-111111111111',
+            unit_id: 'unit-rng-1',
+            position_id: 'pos-rng-2',
+            is_primary: true,
+            effective_from: '2024-01-01',
+            created_at: '2024-01-01T00:00:00.000Z',
+            unit: { id: 'unit-rng-1', division_id: 'div-rng-1', code: 'URNG', name: 'Unit Uji' },
+            division: { id: 'div-rng-1', code: 'DRNG', name: 'Divisi Uji' },
+            position: { id: 'pos-rng-2', code: 'PRNG-2', name: 'Kepala Unit Asrama' },
+          },
+        },
+      ]);
+
+      // 4-stage workflow (Staff): Tahap 1 -> 2 -> 3 -> 4 (final)
+      const req4 = await leaveService.createLeaveRequest({
+        employee_id: 'emp-ring-staff',
+        institution_id: '11111111-1111-1111-1111-111111111111',
+        leave_type_id: 'lt-1',
+        start_date: '2026-12-20',
+        end_date: '2026-12-21',
+        reason: 'Keperluan keluarga uji 4 tahap',
+      });
+      await leaveService.processApprovalStep({
+        request_id: req4.id,
+        action: 'approve',
+        actor_profile_id: 'prof-ku',
+        actor_roles: ['kepala_unit'],
+      });
+      await leaveService.processApprovalStep({
+        request_id: req4.id,
+        action: 'approve',
+        actor_profile_id: 'prof-kd',
+        actor_roles: ['kepala_divisi'],
+      });
+      await leaveService.processApprovalStep({
+        request_id: req4.id,
+        action: 'approve',
+        actor_profile_id: 'prof-pm',
+        actor_roles: ['pimpinan_pesantren'],
+      });
+      await leaveService.processApprovalStep({
+        request_id: req4.id,
+        action: 'approve',
+        actor_profile_id: 'prof-hr',
+        actor_roles: ['admin_hr'],
+      });
+
+      const req4ApprovedVariants = dispatchSpy.mock.calls
+        .map((c) => c[0])
+        .filter((ev) => ev.entity_id === req4.id && ev.event_type === 'leave.approved')
+        .map((ev) => resolveNotificationSoundVariant(ev));
+      expect(req4ApprovedVariants).toEqual([
+        'leave_stage_1',
+        'leave_stage_2',
+        'leave_stage_3',
+        'leave_stage_4',
+      ]);
+
+      const req4QueueVariants = dispatchSpy.mock.calls
+        .map((c) => c[0])
+        .filter((ev) => ev.entity_id === req4.id && ev.event_type === 'leave.submitted')
+        .map((ev) => resolveNotificationSoundVariant(ev));
+      expect(req4QueueVariants.length).toBeGreaterThanOrEqual(4);
+      expect(req4QueueVariants.every((v) => v === 'general')).toBe(true);
+
+      // 3-stage workflow (Kepala Unit): Tahap 1 -> 2 -> 3 (final)
+      const req3 = await leaveService.createLeaveRequest({
+        employee_id: 'emp-ring-kaunit',
+        institution_id: '11111111-1111-1111-1111-111111111111',
+        leave_type_id: 'lt-1',
+        start_date: '2026-12-23',
+        end_date: '2026-12-24',
+        reason: 'Keperluan keluarga uji 3 tahap',
+      });
+      await leaveService.processApprovalStep({
+        request_id: req3.id,
+        action: 'approve',
+        actor_profile_id: 'prof-kd',
+        actor_roles: ['kepala_divisi'],
+      });
+      await leaveService.processApprovalStep({
+        request_id: req3.id,
+        action: 'approve',
+        actor_profile_id: 'prof-pm',
+        actor_roles: ['pimpinan_pesantren'],
+      });
+      await leaveService.processApprovalStep({
+        request_id: req3.id,
+        action: 'approve',
+        actor_profile_id: 'prof-hr',
+        actor_roles: ['admin_hr'],
+      });
+
+      const req3ApprovedVariants = dispatchSpy.mock.calls
+        .map((c) => c[0])
+        .filter((ev) => ev.entity_id === req3.id && ev.event_type === 'leave.approved')
+        .map((ev) => resolveNotificationSoundVariant(ev));
+      expect(req3ApprovedVariants).toEqual([
+        'leave_stage_1',
+        'leave_stage_2',
+        'leave_stage_3',
+      ]);
+      dispatchSpy.mockRestore();
     });
   });
 });

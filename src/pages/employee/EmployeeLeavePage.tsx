@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   CalendarDays,
   Plus,
@@ -7,7 +7,12 @@ import {
   ChevronDown,
   ChevronUp,
   FileText,
+  RotateCcw,
 } from 'lucide-react';
+import {
+  isLeaveRequestReturned,
+  normalizeReturnedLeaveFields,
+} from '../../utils/leaveAdminViewUtils';
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { leaveService, FALLBACK_LEAVE_TYPES } from '../../modules/leave/leaveService';
@@ -34,7 +39,9 @@ export function EmployeeLeavePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'pending' | 'approved' | 'returned' | 'rejected'
+  >('all');
 
   // Resolve employee's unit and division for dynamic leave quota
   const currentEmployee = useMemo(() => {
@@ -61,57 +68,91 @@ export function EmployeeLeavePage() {
     { id: 'bal-3', employee_id: effectiveEmployeeId || 'emp-001', leave_type_id: 'lt-3', year: 2026, entitlement: 3, used: 0, pending: 0, remaining: 3 },
   ];
 
-  const loadData = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const empId = effectiveEmployeeId;
-      const [typesData, balancesData, requestsData] = await Promise.allSettled([
-        leaveService.getLeaveTypes(),
-        empId ? leaveService.getLeaveBalances(empId) : Promise.resolve([]),
-        empId ? leaveService.getLeaveRequests({ employeeId: empId }) : leaveService.getLeaveRequests(),
-      ]);
+  const hasLoadedOnceRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const leavesDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-      if (typesData.status === 'fulfilled' && typesData.value.length > 0) {
-        setLeaveTypes(typesData.value);
-      } else {
-        setLeaveTypes(fallbackLeaveTypes);
+  const loadData = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const seq = ++loadSeqRef.current;
+      const isSilent = Boolean(options?.silent) || hasLoadedOnceRef.current;
+      if (!isSilent) {
+        setIsLoading(true);
       }
+      try {
+        const empId = effectiveEmployeeId;
+        const [typesData, balancesData, requestsData] = await Promise.allSettled([
+          leaveService.getLeaveTypes(),
+          empId ? leaveService.getLeaveBalances(empId) : Promise.resolve([]),
+          empId ? leaveService.getLeaveRequests({ employeeId: empId }) : leaveService.getLeaveRequests(),
+        ]);
 
-      if (balancesData.status === 'fulfilled' && balancesData.value.length > 0) {
-        setBalances(balancesData.value);
-      } else {
-        setBalances(fallbackBalances);
-      }
+        if (seq !== loadSeqRef.current) return;
 
-      if (requestsData.status === 'fulfilled') {
-        setRequests(requestsData.value || []);
-      } else {
-        setRequests([]);
+        if (typesData.status === 'fulfilled' && typesData.value.length > 0) {
+          setLeaveTypes(typesData.value);
+        } else if (!hasLoadedOnceRef.current) {
+          setLeaveTypes(fallbackLeaveTypes);
+        }
+
+        if (balancesData.status === 'fulfilled' && balancesData.value.length > 0) {
+          setBalances(balancesData.value);
+        } else if (!hasLoadedOnceRef.current) {
+          setBalances(fallbackBalances);
+        }
+
+        if (requestsData.status === 'fulfilled') {
+          setRequests(requestsData.value || []);
+        } else if (!hasLoadedOnceRef.current) {
+          setRequests([]);
+        }
+        hasLoadedOnceRef.current = true;
+      } catch {
+        if (seq === loadSeqRef.current && !hasLoadedOnceRef.current) {
+          setLeaveTypes(fallbackLeaveTypes);
+          setBalances(fallbackBalances);
+          setRequests([]);
+        }
+      } finally {
+        if (seq === loadSeqRef.current) {
+          setIsLoading(false);
+        }
       }
-    } catch {
-      setLeaveTypes(fallbackLeaveTypes);
-      setBalances(fallbackBalances);
-      setRequests([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [effectiveEmployeeId]);
+    },
+    [effectiveEmployeeId]
+  );
 
   useEffect(() => {
-    loadData();
+    const cached = effectiveEmployeeId
+      ? leaveService.getCachedLeaveRequests({ employeeId: effectiveEmployeeId })
+      : leaveService.getCachedLeaveRequests();
+    if (cached.length > 0) {
+      setRequests(cached);
+      hasLoadedOnceRef.current = true;
+      setIsLoading(false);
+    }
+    loadData({ silent: hasLoadedOnceRef.current });
   }, [loadData, effectiveEmployeeId]);
 
   useEffect(() => {
     const handleOverridesUpdated = () => {
-      loadData();
+      if (leavesDebounceRef.current) {
+        clearTimeout(leavesDebounceRef.current);
+      }
+      leavesDebounceRef.current = setTimeout(() => {
+        leavesDebounceRef.current = null;
+        loadData({ silent: true });
+      }, 250);
     };
     window.addEventListener('tibyan:leave-overrides-updated', handleOverridesUpdated);
     window.addEventListener('tibyan:leaves-updated', handleOverridesUpdated);
-    window.addEventListener('tibyan:notifications-updated', handleOverridesUpdated);
     return () => {
       window.removeEventListener('tibyan:leave-overrides-updated', handleOverridesUpdated);
       window.removeEventListener('tibyan:leaves-updated', handleOverridesUpdated);
-      window.removeEventListener('tibyan:notifications-updated', handleOverridesUpdated);
+      if (leavesDebounceRef.current) {
+        clearTimeout(leavesDebounceRef.current);
+        leavesDebounceRef.current = null;
+      }
     };
   }, [loadData]);
 
@@ -175,15 +216,20 @@ export function EmployeeLeavePage() {
   const urgentUsed = urgentBal?.used ?? 0;
   const urgentPending = urgentBal?.pending ?? 0;
 
-  // Akumulasi penggunaan kuota cuti tahunan (termasuk cuti terpakai yang dicatat via override HR)
+  // Akumulasi penggunaan kuota cuti tahunan (leaveService.getLeaveBalances sudah menyertakan overrideUsedAdjustment pada annualBal.used)
   const overrideUsedAdjustment = employeeOverride?.used_leave_adjustment ?? 0;
-  const totalAnnualUsed = regularUsed + sickUsed + urgentUsed + overrideUsedAdjustment;
+  const isFallbackStaticBalance = !annualBal || annualBal.id === 'bal-1';
+  const totalAnnualUsed = Math.max(
+    0,
+    regularUsed + sickUsed + urgentUsed + (isFallbackStaticBalance ? overrideUsedAdjustment : 0)
+  );
   const totalAnnualPending = regularPending + sickPending + urgentPending;
   const totalAnnualAvailable = Math.max(0, annualLeaveEntitlement - totalAnnualUsed - totalAnnualPending);
 
   // Filtered requests according to segmented pill filter
   const filteredRequests = useMemo(() => {
-    return requests.filter((req) => {
+    return requests.filter((raw) => {
+      const req = normalizeReturnedLeaveFields(raw);
       if (statusFilter === 'all') return true;
       if (statusFilter === 'pending') return req.status === 'submitted' || req.status === 'in_review';
       return req.status === statusFilter;
@@ -196,35 +242,36 @@ export function EmployeeLeavePage() {
       <div className="nx-wash-gold -mx-5 px-5 pt-4 pb-6 rounded-b-[28px] md:mx-0 md:rounded-[24px] md:p-6 space-y-5">
         {/* Header Row */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
-            <span className="nx-eyebrow block">
+          <div className="space-y-1 min-w-0">
+            <span className="nx-eyebrow block text-[var(--nx-ink)] opacity-75">
               {isAr ? 'الرصيد والطلبات' : 'Layanan Cuti • Portal Pegawai Mandiri'}
             </span>
-            <h1 className="nx-display-title">
+            <h1 className="nx-display-title text-[var(--nx-ink)]">
               {isAr ? 'الإجازات' : 'Pengajuan Izin & Cuti Pegawai'}
             </h1>
-            <p className="text-sm text-[var(--nx-text-2)] leading-relaxed">
+            <p className="nx-page-subtitle">
               {isAr
                 ? 'تقديم ومتابعة طلبات الإجازات مع الرصيد وسير الموافقات'
                 : 'Pantau sisa kuota, ajukan permohonan cuti, dan lacak status persetujuan berjenjang'}
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => loadData()}
-              className="w-11 h-11 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] hover:bg-[var(--nx-field)] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] hover:bg-[var(--nx-field)] flex items-center justify-center transition-colors cursor-pointer"
               title="Muat Ulang"
               aria-label="Muat Ulang"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className="w-4 h-4 text-[var(--nx-ink)]" />
             </button>
             <Button
               type="button"
+              size="sm"
               onClick={() => setIsModalOpen(true)}
             >
-              <Plus className="w-4 h-4" />
+              <Plus />
               <span>{isAr ? 'طلب إجازة جديد' : 'Ajukan Cuti / Izin'}</span>
             </Button>
           </div>
@@ -232,33 +279,36 @@ export function EmployeeLeavePage() {
 
         {/* Policy Notice Strip */}
         <div className="p-4 rounded-[20px] bg-[var(--nx-surface)]/90 border border-[var(--nx-hairline)] flex items-start gap-3">
-          <div className="w-10 h-10 rounded-full bg-[var(--nx-success-bg)] text-[var(--nx-success)] flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
+          <ShieldCheck className="w-5 h-5 text-[var(--nx-ink)] shrink-0 mt-0.5" />
           <div className="space-y-1.5 text-xs flex-1 min-w-0">
-            <div className="font-semibold text-[var(--nx-text)] flex flex-wrap items-center justify-between gap-2">
+            <div className="font-semibold text-[var(--nx-ink)] flex flex-wrap items-center justify-between gap-2">
               <span>Kebijakan Kuota Cuti Terintegrasi — {unitName || 'Standar Yayasan'}</span>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-field)] text-[var(--nx-text-2)]">
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className="text-[11px] font-medium text-[var(--nx-ink)]">
                   Periode: {unitLeaveQuotaService.formatAnnualLeavePeriod(undefined, isAr ? 'ar' : 'id')}
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-success-bg)] text-[var(--nx-success)]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-success)]" />
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--nx-ink)]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--nx-ink)]" />
                   <span>Hak Kuota: {annualLeaveEntitlement} Hari / Tahun</span>
                 </span>
                 {employeeOverride && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--nx-brand-soft)] text-[var(--nx-brand)]">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--nx-ink)]">
                     <span>Override Khusus Admin HR: {employeeOverride.annual_leave_quota} Hari ({employeeOverride.reason})</span>
                   </span>
                 )}
                 {overrideUsedAdjustment > 0 && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--nx-danger-bg)] text-[var(--nx-danger)]">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--nx-ink)]">
                     <span>Cuti Awal Terambil (HR): {overrideUsedAdjustment} Hari</span>
+                  </span>
+                )}
+                {overrideUsedAdjustment < 0 && (
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--nx-ink)]">
+                    <span>Pengembalian Cuti (HR): +{Math.abs(overrideUsedAdjustment)} Hari</span>
                   </span>
                 )}
               </div>
             </div>
-            <p className="text-[var(--nx-text-2)] leading-relaxed text-xs">
+            <p className="text-[var(--nx-ink)] leading-relaxed text-xs">
               Sesuai regulasi yayasan, <strong>Cuti Sakit Jangka Pendek</strong> dan <strong>Cuti Mendesak</strong> dihitung memotong kuota <strong>Cuti Tahunan</strong> Anda. Seluruh cuti khusus (Cuti Menikah, Cuti Haji, Cuti Umrah, Cuti Sakit Berkepanjangan, Cuti Melahirkan, dll.) berada <strong>di luar jatah cuti tahunan</strong>.
             </p>
           </div>
@@ -269,18 +319,18 @@ export function EmployeeLeavePage() {
           {/* Card 1: Cuti Tahunan (Saldo Utama) */}
           <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--nx-brand)]">
+              <span className="text-xs font-medium text-[var(--nx-ink)]">
                 Cuti Tahunan
               </span>
-              <span className="text-xs font-medium text-[var(--nx-text-3)] nx-tabular">
+              <span className="text-xs font-medium text-[var(--nx-ink)] nx-tabular">
                 Tahun 2026
               </span>
             </div>
 
             <div className="flex items-baseline justify-between gap-2">
-              <h3 className="text-[28px] sm:text-[32px] leading-none font-medium text-[var(--nx-text)] nx-tabular">
+              <h3 className="text-2xl leading-none font-semibold text-[var(--nx-ink)] nx-tabular">
                 <span>{totalAnnualAvailable}</span>{' '}
-                <span className="text-sm font-normal text-[var(--nx-text-2)]">Hari</span>
+                <span className="text-xs font-medium text-[var(--nx-ink)]">Hari</span>
               </h3>
               <StatusBadge variant="success" label="Tersedia" size="sm" />
             </div>
@@ -288,36 +338,36 @@ export function EmployeeLeavePage() {
             <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--nx-hairline)] text-xs">
               <div>
                 <span
-                  className="block text-[11px] font-normal text-[var(--nx-text-3)] mb-0.5"
+                  className="block text-[11px] font-normal text-[var(--nx-ink)] mb-0.5"
                   title={unitName ? `Total hak cuti unit ${unitName}` : 'Total hak cuti standar yayasan'}
                 >
                   Total Hak
                 </span>
-                <span className="font-semibold text-sm text-[var(--nx-text)] nx-tabular">
+                <span className="font-semibold text-sm text-[var(--nx-ink)] nx-tabular">
                   {annualLeaveEntitlement}
                 </span>
               </div>
               <div>
                 <span
-                  className="block text-[11px] font-normal text-[var(--nx-text-3)] mb-0.5"
+                  className="block text-[11px] font-normal text-[var(--nx-ink)] mb-0.5"
                   title="Gabungan cuti tahunan, sakit, dan cuti awal tercatat HR"
                 >
                   Terpakai
                 </span>
-                <span className="font-semibold text-sm text-[var(--nx-danger)] nx-tabular">
+                <span className="font-semibold text-sm text-[var(--nx-ink)] nx-tabular">
                   {totalAnnualUsed}
                 </span>
                 {overrideUsedAdjustment > 0 && (
-                  <span className="block text-[10px] text-[var(--nx-text-3)] font-normal nx-tabular">
+                  <span className="block text-[11px] text-[var(--nx-ink)] font-normal nx-tabular">
                     ({overrideUsedAdjustment} hr HR)
                   </span>
                 )}
               </div>
               <div>
-                <span className="block text-[11px] font-normal text-[var(--nx-text-3)] mb-0.5">
+                <span className="block text-[11px] font-normal text-[var(--nx-ink)] mb-0.5">
                   Pending
                 </span>
-                <span className="font-semibold text-sm text-[var(--nx-warning)] nx-tabular">
+                <span className="font-semibold text-sm text-[var(--nx-ink)] nx-tabular">
                   {totalAnnualPending}
                 </span>
               </div>
@@ -327,46 +377,46 @@ export function EmployeeLeavePage() {
           {/* Card 2: Izin Sakit (Memotong Cuti Tahunan) */}
           <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--nx-brand)]">
+              <span className="text-xs font-medium text-[var(--nx-ink)]">
                 Izin Sakit
               </span>
-              <span className="text-xs font-medium text-[var(--nx-text-3)] nx-tabular">
+              <span className="text-xs font-medium text-[var(--nx-ink)] nx-tabular">
                 Tahun 2026
               </span>
             </div>
 
             <div className="flex items-baseline justify-between gap-2">
-              <h3 className="text-[28px] sm:text-[32px] leading-none font-medium text-[var(--nx-text)] nx-tabular">
+              <h3 className="text-2xl leading-none font-semibold text-[var(--nx-ink)] nx-tabular">
                 <span>{sickUsed}</span>{' '}
-                <span className="text-sm font-normal text-[var(--nx-text-2)]">Hari</span>
+                <span className="text-xs font-medium text-[var(--nx-ink)]">Hari</span>
               </h3>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-field)] text-[var(--nx-text-2)]">
+              <span className="text-[11px] font-medium text-[var(--nx-ink)]">
                 Potong Cuti Tahunan
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--nx-hairline)] text-xs">
               <div>
-                <span className="block text-[11px] font-normal text-[var(--nx-text-3)] mb-0.5">
+                <span className="block text-[11px] font-normal text-[var(--nx-ink)] mb-0.5">
                   Terpakai
                 </span>
-                <span className="font-semibold text-sm text-[var(--nx-danger)] nx-tabular">
+                <span className="font-semibold text-sm text-[var(--nx-ink)] nx-tabular">
                   {sickUsed}
                 </span>
               </div>
               <div>
-                <span className="block text-[11px] font-normal text-[var(--nx-text-3)] mb-0.5">
+                <span className="block text-[11px] font-normal text-[var(--nx-ink)] mb-0.5">
                   Pending
                 </span>
-                <span className="font-semibold text-sm text-[var(--nx-warning)] nx-tabular">
+                <span className="font-semibold text-sm text-[var(--nx-ink)] nx-tabular">
                   {sickPending}
                 </span>
               </div>
               <div>
-                <span className="block text-[11px] font-normal text-[var(--nx-text-3)] mb-0.5">
+                <span className="block text-[11px] font-normal text-[var(--nx-ink)] mb-0.5">
                   Status
                 </span>
-                <span className="font-medium text-xs text-[var(--nx-text)]">
+                <span className="font-medium text-xs text-[var(--nx-ink)]">
                   Wajib Bukti
                 </span>
               </div>
@@ -376,46 +426,46 @@ export function EmployeeLeavePage() {
           {/* Card 3: Izin Mendesak (Memotong Cuti Tahunan) */}
           <div className="rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--nx-brand)]">
+              <span className="text-xs font-medium text-[var(--nx-ink)]">
                 Izin Mendesak
               </span>
-              <span className="text-xs font-medium text-[var(--nx-text-3)] nx-tabular">
+              <span className="text-xs font-medium text-[var(--nx-ink)] nx-tabular">
                 Tahun 2026
               </span>
             </div>
 
             <div className="flex items-baseline justify-between gap-2">
-              <h3 className="text-[28px] sm:text-[32px] leading-none font-medium text-[var(--nx-text)] nx-tabular">
+              <h3 className="text-2xl leading-none font-semibold text-[var(--nx-ink)] nx-tabular">
                 <span>{urgentUsed}</span>{' '}
-                <span className="text-sm font-normal text-[var(--nx-text-2)]">Hari</span>
+                <span className="text-xs font-medium text-[var(--nx-ink)]">Hari</span>
               </h3>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-field)] text-[var(--nx-text-2)]">
+              <span className="text-[11px] font-medium text-[var(--nx-ink)]">
                 Potong Cuti Tahunan
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--nx-hairline)] text-xs">
               <div>
-                <span className="block text-[11px] font-normal text-[var(--nx-text-3)] mb-0.5">
+                <span className="block text-[11px] font-normal text-[var(--nx-ink)] mb-0.5">
                   Terpakai
                 </span>
-                <span className="font-semibold text-sm text-[var(--nx-danger)] nx-tabular">
+                <span className="font-semibold text-sm text-[var(--nx-ink)] nx-tabular">
                   {urgentUsed}
                 </span>
               </div>
               <div>
-                <span className="block text-[11px] font-normal text-[var(--nx-text-3)] mb-0.5">
+                <span className="block text-[11px] font-normal text-[var(--nx-ink)] mb-0.5">
                   Pending
                 </span>
-                <span className="font-semibold text-sm text-[var(--nx-warning)] nx-tabular">
+                <span className="font-semibold text-sm text-[var(--nx-ink)] nx-tabular">
                   {urgentPending}
                 </span>
               </div>
               <div>
-                <span className="block text-[11px] font-normal text-[var(--nx-text-3)] mb-0.5">
+                <span className="block text-[11px] font-normal text-[var(--nx-ink)] mb-0.5">
                   Status
                 </span>
-                <span className="font-medium text-xs text-[var(--nx-text)]">
+                <span className="font-medium text-xs text-[var(--nx-ink)]">
                   Keluarga
                 </span>
               </div>
@@ -427,8 +477,8 @@ export function EmployeeLeavePage() {
       {/* Requests History Section */}
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h2 className="nx-section-title flex items-center gap-2">
-            <CalendarDays className="w-5 h-5 text-[var(--nx-brand)]" />
+          <h2 className="nx-section-title flex items-center gap-2 text-[var(--nx-ink)]">
+            <CalendarDays className="w-5 h-5 text-[var(--nx-ink)]" />
             <span>{isAr ? 'سجل طلباتي' : 'Riwayat Pengajuan Cuti Saya'}</span>
           </h2>
 
@@ -438,14 +488,18 @@ export function EmployeeLeavePage() {
             aria-label={isAr ? 'تصفية حالة الإجازة' : 'Filter status pengajuan cuti'}
             className="nx-segmented overflow-x-auto max-w-full"
           >
-            {(['all', 'pending', 'approved', 'rejected'] as const).map((st) => (
+            {(['all', 'pending', 'approved', 'returned', 'rejected'] as const).map((st) => (
               <button
                 key={st}
                 type="button"
                 role="tab"
                 aria-selected={statusFilter === st}
                 onClick={() => setStatusFilter(st)}
-                className="nx-segmented-item whitespace-nowrap"
+                className={`nx-segmented-item whitespace-nowrap text-xs font-semibold transition-colors ${
+                  statusFilter === st
+                    ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                    : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
+                }`}
               >
                 {st === 'all'
                   ? 'Semua'
@@ -453,6 +507,8 @@ export function EmployeeLeavePage() {
                   ? 'Menunggu'
                   : st === 'approved'
                   ? 'Disetujui'
+                  : st === 'returned'
+                  ? 'Dikembalikan'
                   : 'Ditolak'}
               </button>
             ))}
@@ -466,18 +522,20 @@ export function EmployeeLeavePage() {
           </div>
         ) : filteredRequests.length === 0 ? (
           <EmptyState
-            icon={<CalendarDays />}
+            icon={<CalendarDays className="text-[var(--nx-ink)]" />}
             title="Belum Ada Pengajuan"
             description="Anda belum pernah mengajukan permohonan cuti pada kategori ini."
           />
         ) : (
           <div className="space-y-3">
-            {filteredRequests.map((req) => {
+            {filteredRequests.map((rawReq) => {
+              const req = normalizeReturnedLeaveFields(rawReq);
               const isExpanded = expandedRequestId === req.id;
-              const isPending = req.status === 'submitted' || req.status === 'in_review';
-              const isApproved = req.status === 'approved';
-              const isRejected = req.status === 'rejected';
-              const isCancelled = req.status === 'cancelled';
+              const isReturned = isLeaveRequestReturned(req);
+              const isPending = !isReturned && (req.status === 'submitted' || req.status === 'in_review');
+              const isApproved = !isReturned && req.status === 'approved';
+              const isRejected = !isReturned && req.status === 'rejected';
+              const isCancelled = !isReturned && req.status === 'cancelled';
 
               return (
                 <div
@@ -487,26 +545,36 @@ export function EmployeeLeavePage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-medium text-[var(--nx-brand)]">
+                        <span className="text-xs font-medium text-[var(--nx-ink)]">
                           {req.leave_type?.name}
                         </span>
                         {req.is_retroactive && (
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-field)] text-[var(--nx-text-2)]">
-                            Retroaktif
+                          <span className="text-[11px] font-medium text-[var(--nx-ink)]">
+                            • Retroaktif
                           </span>
                         )}
                       </div>
-                      <h3 className="text-base font-medium text-[var(--nx-text)] nx-tabular">
+                      <h3 className="text-base font-medium text-[var(--nx-ink)] nx-tabular">
                         {new Date(req.start_date).toLocaleDateString('id-ID')} s.d.{' '}
                         {new Date(req.end_date).toLocaleDateString('id-ID')} ({req.duration_days} Hari)
                       </h3>
-                      <p className="text-[13px] text-[var(--nx-text-2)] leading-relaxed">
+                      <p className="text-[13px] text-[var(--nx-ink)] leading-relaxed">
                         {req.reason}
                       </p>
+                      {isReturned && (
+                        <p className="text-xs font-medium text-[var(--nx-ink)] opacity-85 pt-0.5 nx-tabular">
+                          Jatah cuti (+{req.returned_days || req.duration_days} Hari) telah dikembalikan oleh{' '}
+                          {req.returned_by_name || 'Admin HR'}
+                          {req.returned_reason ? ` — ${req.returned_reason}` : ''}.
+                        </p>
+                      )}
                     </div>
 
                     {/* Status Badge */}
                     <div className="shrink-0">
+                      {isReturned && (
+                        <StatusBadge variant="info" icon={RotateCcw} label="Dikembalikan" size="sm" />
+                      )}
                       {isApproved && <StatusBadge variant="success" label="Disetujui" size="sm" />}
                       {isPending && <StatusBadge variant="warning" label="Menunggu Approval" size="sm" />}
                       {isRejected && <StatusBadge variant="danger" label="Ditolak" size="sm" />}
@@ -519,10 +587,10 @@ export function EmployeeLeavePage() {
                     <button
                       type="button"
                       onClick={() => toggleExpand(req.id)}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--nx-brand)] hover:underline underline-offset-4 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--nx-ink)] hover:underline underline-offset-4 cursor-pointer"
                     >
                       <span>{isExpanded ? 'Sembunyikan Alur' : 'Lihat Alur Persetujuan'}</span>
-                      {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                      {isExpanded ? <ChevronUp className="w-4 h-4 text-[var(--nx-ink)]" /> : <ChevronDown className="w-4 h-4 text-[var(--nx-ink)]" />}
                     </button>
 
                     <div className="flex items-center gap-2">
@@ -531,9 +599,9 @@ export function EmployeeLeavePage() {
                           href={sanitizeUrl(req.attachment_url)!}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="h-9 px-3.5 rounded-full bg-[var(--nx-field)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-pressed)] inline-flex items-center gap-1.5 text-xs font-medium transition-colors"
+                          className="h-8 px-3 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] hover:bg-[var(--nx-field)] inline-flex items-center gap-1.5 text-xs font-medium transition-colors"
                         >
-                          <FileText className="w-3.5 h-3.5" />
+                          <FileText className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                           <span>Bukti</span>
                         </a>
                       )}
@@ -541,7 +609,7 @@ export function EmployeeLeavePage() {
                         <button
                           type="button"
                           onClick={() => handleCancel(req.id)}
-                          className="h-9 px-3.5 rounded-full bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] hover:opacity-90 text-xs font-medium cursor-pointer transition-opacity"
+                          className="h-8 px-3 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:border-[var(--nx-ink)] text-[var(--nx-ink)] text-xs font-medium cursor-pointer transition-colors"
                         >
                           Batalkan
                         </button>

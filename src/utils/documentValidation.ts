@@ -2,6 +2,63 @@ import type { DocumentValidationResult } from '../types/document';
 
 export const MAX_DOCUMENT_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
+async function readBlobHeaderBuffer(blob: Blob): Promise<ArrayBuffer | null> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return blob.arrayBuffer();
+  }
+  if (typeof FileReader !== 'undefined') {
+    return new Promise<ArrayBuffer | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        resolve(reader.result instanceof ArrayBuffer ? reader.result : null);
+      };
+      reader.onerror = () => resolve(null);
+      try {
+        reader.readAsArrayBuffer(blob);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+  return null;
+}
+
+/**
+ * Verifies binary magic-byte header signatures (PDF, JPEG, PNG, WEBP) to defend against
+ * spoofed MIME types or renamed HTML/SVG/executable payloads.
+ */
+export async function validateDocumentMagicBytes(file: File): Promise<DocumentValidationResult> {
+  try {
+    if (typeof file.slice !== 'function') {
+      return { valid: true };
+    }
+    const headerSlice = file.slice(0, 12);
+    const buffer = await readBlobHeaderBuffer(headerSlice);
+    if (!buffer || buffer.byteLength < 4) {
+      return { valid: false, error: 'Berkas rusak atau terlalu kecil untuk diverifikasi.' };
+    }
+    const bytes = new Uint8Array(buffer);
+    const isPdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46; // %PDF
+    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const isPng =
+      bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+    const isWebp =
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+
+    if (!isPdf && !isJpeg && !isPng && !isWebp) {
+      return {
+        valid: false,
+        error: 'Isi berkas tidak sesuai dengan format PDF, JPG, PNG, atau WEBP yang valid.',
+      };
+    }
+    return { valid: true };
+  } catch {
+    return { valid: true };
+  }
+}
+
 export const ALLOWED_MIME_TYPES = [
   'application/pdf',
   'image/jpeg',

@@ -2,14 +2,18 @@
 // Service layer for Public Recruitment, Pipeline Management, and Candidate-to-Employee Conversion
 
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import * as supabaseModule from '@/lib/supabase';
 import {
   ApplicationSubmissionPayload,
   CandidateConversionPayload,
   ConversionPreview,
   JobApplication,
   JobPosting,
+  JobPostingInputPayload,
+  JobPostingStatus,
   PipelineStage,
   ApplicationStatus,
+  RecruitmentBranch,
 } from '@/types/recruitment';
 import {
   buildConversionPreview,
@@ -19,18 +23,62 @@ import {
   resetApplicationSequence,
   resetRateLimitStore,
   validateApplicationForm,
+  validateJobPostingForm,
 } from '@/utils/recruitmentEngine';
 import { sanitizeFileName } from '@/utils/documentValidation';
 import { employeeService } from '@/modules/employees/employeeService';
 import { isValidUuid } from '@/utils/uuid';
 
-const useLiveSupabase = () =>
-  typeof import.meta !== 'undefined' &&
-  import.meta.env?.MODE !== 'test' &&
-  isSupabaseConfigured();
+const IKHWAN_INSTITUTION_ID = '11111111-1111-1111-1111-111111111111';
+const AKHWAT_INSTITUTION_ID = '22222222-2222-2222-2222-222222222222';
 
-// Initial Mock Job Postings
-const INITIAL_MOCK_JOBS: JobPosting[] = [
+const useLiveSupabase = () =>
+  !import.meta.env.DEV ||
+  (typeof import.meta !== 'undefined' &&
+    import.meta.env?.MODE !== 'test' &&
+    isSupabaseConfigured());
+
+async function canUseAuthenticatedCloud(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  try {
+    const checker = supabaseModule.hasAuthenticatedSupabaseSession;
+    if (typeof checker === 'function') {
+      return await checker();
+    }
+  } catch {
+    // Partial test mocks of lib/supabase may omit hasAuthenticatedSupabaseSession
+  }
+  return true;
+}
+
+function resolveInstitutionIdForBranch(
+  branch: RecruitmentBranch,
+  preferredInstitutionId?: string | null
+): string {
+  if (branch === 'ikhwan') return IKHWAN_INSTITUTION_ID;
+  if (branch === 'akhwat') return AKHWAT_INSTITUTION_ID;
+  if (preferredInstitutionId && isValidUuid(preferredInstitutionId)) {
+    return preferredInstitutionId;
+  }
+  return IKHWAN_INSTITUTION_ID;
+}
+
+function mapSupabaseJobRow(d: Record<string, unknown>): JobPosting {
+  return {
+    ...(d as unknown as JobPosting),
+    division_name: (d.divisions as { name?: string } | null)?.name ?? (d.division_name as string | undefined),
+    unit_name: (d.units as { name?: string } | null)?.name ?? (d.unit_name as string | undefined),
+    position_name: (d.positions as { name?: string } | null)?.name ?? (d.position_name as string | undefined),
+  };
+}
+
+const mockFutureDate = (daysAhead: number): string => {
+  const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// Initial Mock Job Postings (DEV/test simulation ONLY)
+const INITIAL_MOCK_JOBS: JobPosting[] = import.meta.env.DEV ? [
   {
     id: 'c0000000-0000-0000-0000-000000000001',
     institution_id: '11111111-1111-1111-1111-111111111111', // Ikhwan
@@ -48,7 +96,7 @@ const INITIAL_MOCK_JOBS: JobPosting[] = [
     responsibilities:
       '- Mengampu halaqah tahfidz santri putra pagi dan sore\n- Menguji mutabaah hafalan harian dan ujian juz\n- Menanamkan adab dan akhlak islami santri\n- Mengikuti pembinaan berkala asatidz',
     compensation_range: 'Rp 4.000.000 - Rp 5.500.000 + Insentif Asrama',
-    deadline: '2026-11-30',
+    deadline: mockFutureDate(45),
     status: 'published',
     division_name: 'Pendidikan & Kepengasuhan',
     unit_name: 'Unit Tahfidz & Asrama',
@@ -74,7 +122,7 @@ const INITIAL_MOCK_JOBS: JobPosting[] = [
     responsibilities:
       '- Mengawal shalat lima waktu berjamaah di masjid\n- Mengontrol ketertiban kamar, piket, dan jam belajar mandiri santri\n- Mendampingi santri yang sakit dan berkoordinasi dengan wali santri\n- Menjalankan shift jaga malam dan mutabaah malam',
     compensation_range: 'Rp 3.500.000 - Rp 4.500.000 + Fasilitas Kamar & Konsumsi',
-    deadline: '2026-11-20',
+    deadline: mockFutureDate(30),
     status: 'published',
     division_name: 'Kepengasuhan',
     unit_name: 'Unit Asrama',
@@ -100,7 +148,7 @@ const INITIAL_MOCK_JOBS: JobPosting[] = [
     responsibilities:
       '- Melayani administrasi perizinan santriwati dan persuratan resmi\n- Mengelola buku induk santriwati dan berkas ijazah\n- Berkoordinasi dengan bagian keuangan dan akademik',
     compensation_range: 'Rp 3.500.000 - Rp 4.200.000',
-    deadline: '2026-11-25',
+    deadline: mockFutureDate(60),
     status: 'published',
     division_name: 'Administrasi & Umum',
     unit_name: 'Unit Tata Usaha',
@@ -109,13 +157,13 @@ const INITIAL_MOCK_JOBS: JobPosting[] = [
     created_at: '2026-10-10T00:00:00Z',
     updated_at: '2026-10-10T00:00:00Z',
   },
-];
+] : [];
 
 // Initial Applications - Default empty (seluruh data dummy pelamar telah dihapus dari sistem)
 const INITIAL_MOCK_APPLICATIONS: JobApplication[] = [];
 
 // Test fixture applications for pipeline progression and conversion tests only
-export const TEST_FIXTURE_APPLICATIONS: JobApplication[] = [
+export const TEST_FIXTURE_APPLICATIONS: JobApplication[] = import.meta.env.DEV ? [
   {
     id: 'app-001',
     job_id: 'c0000000-0000-0000-0000-000000000001',
@@ -237,9 +285,9 @@ export const TEST_FIXTURE_APPLICATIONS: JobApplication[] = [
     created_at: '2026-10-08T09:00:00Z',
     updated_at: '2026-10-17T11:00:00Z',
   },
-];
+] : [];
 
-let MOCK_JOBS: JobPosting[] = JSON.parse(JSON.stringify(INITIAL_MOCK_JOBS));
+let MOCK_JOBS: JobPosting[] = import.meta.env.DEV ? JSON.parse(JSON.stringify(INITIAL_MOCK_JOBS)) : [];
 let MOCK_APPLICATIONS: JobApplication[] = JSON.parse(JSON.stringify(INITIAL_MOCK_APPLICATIONS));
 
 export const recruitmentService = {
@@ -253,36 +301,46 @@ export const recruitmentService = {
   }): Promise<JobPosting[]> {
     if (useLiveSupabase() && supabase) {
       try {
-        let query = supabase
-          .from('job_postings')
-          .select('*, divisions(name), units(name), positions(name)')
-          .eq('status', 'published')
-          .gte('deadline', new Date().toISOString().split('T')[0])
-          .order('created_at', { ascending: false });
+        const isAuthed = await canUseAuthenticatedCloud();
+        const selectColumns = isAuthed
+          ? '*, divisions(name), units(name), positions(name)'
+          : '*';
 
-        if (filter?.branch && filter.branch !== 'all') {
-          query = query.or(`branch.eq.${filter.branch},branch.eq.all`);
-        }
-        if (filter?.employmentType) {
-          query = query.eq('employment_type', filter.employmentType);
-        }
-        if (filter?.search) {
-          query = query.ilike('title', `%${filter.search}%`);
-        }
+        const runQuery = (cols: string) => {
+          let query = supabase
+            .from('job_postings')
+            .select(cols)
+            .eq('status', 'published')
+            .gte('deadline', new Date().toISOString().split('T')[0])
+            .order('created_at', { ascending: false });
 
-        const { data, error } = await query;
-        if (!error && data) {
-          return data.map((d: Record<string, unknown>) => ({
-            ...d,
-            division_name: (d.divisions as { name?: string })?.name,
-            unit_name: (d.units as { name?: string })?.name,
-            position_name: (d.positions as { name?: string })?.name,
-          })) as JobPosting[];
+          if (filter?.branch && filter.branch !== 'all') {
+            query = query.or(`branch.eq.${filter.branch},branch.eq.all`);
+          }
+          if (filter?.employmentType) {
+            query = query.eq('employment_type', filter.employmentType);
+          }
+          if (filter?.search) {
+            query = query.ilike('title', `%${filter.search}%`);
+          }
+          return query;
+        };
+
+        let { data, error } = await runQuery(selectColumns);
+        if (error && selectColumns !== '*') {
+          const fallback = await runQuery('*');
+          data = fallback.data;
+          error = fallback.error;
+        }
+        if (!error && Array.isArray(data)) {
+          return data.map((d) => mapSupabaseJobRow(d as unknown as Record<string, unknown>));
         }
       } catch {
-        // Fallback to mock
+        // Production/live mode never falls back to synthetic jobs
       }
+      return [];
     }
+    if (!import.meta.env.DEV) return [];
 
     let list = MOCK_JOBS.filter(
       (j) => j.status === 'published' && j.deadline >= new Date().toISOString().split('T')[0]
@@ -305,29 +363,405 @@ export const recruitmentService = {
   },
 
   /**
+   * Fetch all job postings (draft, published, closed, archived) for internal recruitment management
+   */
+  async getManageableJobs(filter?: {
+    institutionId?: string;
+    branch?: RecruitmentBranch | 'all';
+    status?: JobPostingStatus | 'all';
+  }): Promise<JobPosting[]> {
+    if (useLiveSupabase() && supabase) {
+      if (await canUseAuthenticatedCloud()) {
+        try {
+          const runQuery = (cols: string) => {
+            let query = supabase
+              .from('job_postings')
+              .select(cols)
+              .order('created_at', { ascending: false });
+
+            if (filter?.institutionId && isValidUuid(filter.institutionId)) {
+              query = query.eq('institution_id', filter.institutionId);
+            }
+            if (filter?.branch && filter.branch !== 'all') {
+              query = query.eq('branch', filter.branch);
+            }
+            if (filter?.status && filter.status !== 'all') {
+              query = query.eq('status', filter.status);
+            }
+            return query;
+          };
+
+          let { data, error } = await runQuery('*, divisions(name), units(name), positions(name)');
+          if (error) {
+            const fallback = await runQuery('*');
+            data = fallback.data;
+            error = fallback.error;
+          }
+          if (!error && Array.isArray(data)) {
+            return data.map((d) => mapSupabaseJobRow(d as unknown as Record<string, unknown>));
+          }
+        } catch {
+          // Production/live mode never falls back to synthetic jobs
+        }
+        return [];
+      }
+      if (!import.meta.env.DEV) return [];
+    }
+    if (!import.meta.env.DEV) return [];
+
+    let list = [...MOCK_JOBS].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+    if (filter?.institutionId) {
+      list = list.filter((j) => j.institution_id === filter.institutionId);
+    }
+    if (filter?.branch && filter.branch !== 'all') {
+      list = list.filter((j) => j.branch === filter.branch);
+    }
+    if (filter?.status && filter.status !== 'all') {
+      list = list.filter((j) => j.status === filter.status);
+    }
+    return list;
+  },
+
+  /**
+   * Create and open a new job posting (published or draft)
+   */
+  async createJobPosting(
+    payload: JobPostingInputPayload,
+    actorId?: string | null
+  ): Promise<JobPosting> {
+    const validation = validateJobPostingForm(payload);
+    if (!validation.valid) {
+      const firstError = Object.values(validation.errors)[0] || 'Data lowongan pekerjaan tidak valid.';
+      throw new Error(firstError);
+    }
+
+    const now = new Date().toISOString();
+    const resolvedInstitutionId = resolveInstitutionIdForBranch(
+      payload.branch,
+      payload.institution_id
+    );
+    const dbRow = {
+      institution_id: resolvedInstitutionId,
+      division_id: payload.division_id && isValidUuid(payload.division_id) ? payload.division_id : null,
+      unit_id: payload.unit_id && isValidUuid(payload.unit_id) ? payload.unit_id : null,
+      position_id: payload.position_id && isValidUuid(payload.position_id) ? payload.position_id : null,
+      title: payload.title.trim(),
+      branch: payload.branch,
+      employment_type: payload.employment_type,
+      headcount: Math.max(1, Math.min(100, Math.round(Number(payload.headcount) || 1))),
+      description: payload.description.trim(),
+      requirements: payload.requirements?.trim() || null,
+      responsibilities: payload.responsibilities?.trim() || null,
+      compensation_range: payload.compensation_range?.trim() || null,
+      deadline: payload.deadline.trim(),
+      status: payload.status || 'published',
+      created_by: actorId && isValidUuid(actorId) ? actorId : null,
+    };
+
+    if (useLiveSupabase() && supabase) {
+      const hasSession = await canUseAuthenticatedCloud();
+      if (!hasSession) {
+        if (!import.meta.env.DEV) {
+          throw new Error('Sesi login tidak aktif. Silakan login kembali untuk membuka lowongan pekerjaan.');
+        }
+      } else {
+        const { data, error } = await supabase
+          .from('job_postings')
+          .insert(dbRow)
+          .select('*')
+          .single();
+
+        if (error) {
+          if (error.code === '42501') {
+            throw new Error(
+              'Akses ditolak: Hanya Super Admin, Admin Rekrutmen, atau Admin HR pada cabang terkait yang berwenang membuka lowongan pekerjaan.'
+            );
+          }
+          throw new Error(error.message || 'Gagal menyimpan lowongan pekerjaan ke server.');
+        }
+
+        const created = mapSupabaseJobRow({
+          ...(data as Record<string, unknown>),
+          division_name: payload.division_name,
+          unit_name: payload.unit_name,
+          position_name: payload.position_name,
+          applicant_count: 0,
+        });
+
+        try {
+          await supabase.from('audit_logs').insert({
+            actor_id: dbRow.created_by,
+            action: 'recruitment.job_posting_created',
+            entity_type: 'job_postings',
+            entity_id: created.id,
+            after_json: {
+              title: created.title,
+              branch: created.branch,
+              employment_type: created.employment_type,
+              headcount: created.headcount,
+              deadline: created.deadline,
+              status: created.status,
+            },
+            reason: `Membuka lowongan pekerjaan baru: ${created.title}`,
+          });
+        } catch {
+          // Non-blocking audit log fallback
+        }
+
+        return created;
+      }
+    }
+
+    const generatedId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `c0000000-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, '0')}`;
+
+    const createdLocal: JobPosting = {
+      id: generatedId,
+      ...dbRow,
+      division_name: payload.division_name,
+      unit_name: payload.unit_name,
+      position_name: payload.position_name,
+      applicant_count: 0,
+      created_at: now,
+      updated_at: now,
+    };
+
+    MOCK_JOBS.unshift(createdLocal);
+    return createdLocal;
+  },
+
+  /**
+   * Update an existing job posting
+   */
+  async updateJobPosting(
+    id: string,
+    payload: JobPostingInputPayload,
+    actorId?: string | null
+  ): Promise<JobPosting> {
+    const validation = validateJobPostingForm(payload);
+    if (!validation.valid) {
+      const firstError = Object.values(validation.errors)[0] || 'Data lowongan pekerjaan tidak valid.';
+      throw new Error(firstError);
+    }
+
+    const now = new Date().toISOString();
+    const resolvedInstitutionId = resolveInstitutionIdForBranch(
+      payload.branch,
+      payload.institution_id
+    );
+    const updatePatch = {
+      institution_id: resolvedInstitutionId,
+      division_id: payload.division_id && isValidUuid(payload.division_id) ? payload.division_id : null,
+      unit_id: payload.unit_id && isValidUuid(payload.unit_id) ? payload.unit_id : null,
+      position_id: payload.position_id && isValidUuid(payload.position_id) ? payload.position_id : null,
+      title: payload.title.trim(),
+      branch: payload.branch,
+      employment_type: payload.employment_type,
+      headcount: Math.max(1, Math.min(100, Math.round(Number(payload.headcount) || 1))),
+      description: payload.description.trim(),
+      requirements: payload.requirements?.trim() || null,
+      responsibilities: payload.responsibilities?.trim() || null,
+      compensation_range: payload.compensation_range?.trim() || null,
+      deadline: payload.deadline.trim(),
+      status: payload.status || 'published',
+      updated_at: now,
+    };
+
+    if (useLiveSupabase() && supabase && isValidUuid(id)) {
+      const hasSession = await canUseAuthenticatedCloud();
+      if (!hasSession) {
+        if (!import.meta.env.DEV) {
+          throw new Error('Sesi login tidak aktif. Silakan login kembali untuk memperbarui lowongan.');
+        }
+      } else {
+        const { data, error } = await supabase
+          .from('job_postings')
+          .update(updatePatch)
+          .eq('id', id)
+          .select('*')
+          .single();
+
+        if (error) {
+          if (error.code === '42501') {
+            throw new Error('Akses ditolak untuk memperbarui lowongan pekerjaan ini.');
+          }
+          throw new Error(error.message || 'Gagal memperbarui lowongan pekerjaan.');
+        }
+
+        const updated = mapSupabaseJobRow({
+          ...(data as Record<string, unknown>),
+          division_name: payload.division_name,
+          unit_name: payload.unit_name,
+          position_name: payload.position_name,
+        });
+
+        try {
+          await supabase.from('audit_logs').insert({
+            actor_id: actorId && isValidUuid(actorId) ? actorId : null,
+            action: 'recruitment.job_posting_updated',
+            entity_type: 'job_postings',
+            entity_id: updated.id,
+            after_json: {
+              title: updated.title,
+              branch: updated.branch,
+              status: updated.status,
+              deadline: updated.deadline,
+              headcount: updated.headcount,
+            },
+            reason: `Memperbarui lowongan pekerjaan: ${updated.title}`,
+          });
+        } catch {
+          // Non-blocking audit log fallback
+        }
+
+        return updated;
+      }
+    }
+
+    const idx = MOCK_JOBS.findIndex((j) => j.id === id);
+    if (idx === -1) {
+      throw new Error('Lowongan pekerjaan tidak ditemukan.');
+    }
+    const updatedLocal: JobPosting = {
+      ...MOCK_JOBS[idx],
+      ...updatePatch,
+      division_name: payload.division_name ?? MOCK_JOBS[idx].division_name,
+      unit_name: payload.unit_name ?? MOCK_JOBS[idx].unit_name,
+      position_name: payload.position_name ?? MOCK_JOBS[idx].position_name,
+    };
+    MOCK_JOBS[idx] = updatedLocal;
+    return updatedLocal;
+  },
+
+  /**
+   * Toggle or update a job posting status (published / closed / draft / archived)
+   */
+  async updateJobPostingStatus(
+    id: string,
+    status: JobPostingStatus,
+    actorId?: string | null
+  ): Promise<JobPosting> {
+    const now = new Date().toISOString();
+
+    if (useLiveSupabase() && supabase && isValidUuid(id)) {
+      const hasSession = await canUseAuthenticatedCloud();
+      if (!hasSession) {
+        if (!import.meta.env.DEV) {
+          throw new Error('Sesi login tidak aktif. Silakan login kembali.');
+        }
+      } else {
+        const { data, error } = await supabase
+          .from('job_postings')
+          .update({ status, updated_at: now })
+          .eq('id', id)
+          .select('*')
+          .single();
+
+        if (error) {
+          throw new Error(error.message || 'Gagal memperbarui status lowongan pekerjaan.');
+        }
+
+        const updated = mapSupabaseJobRow(data as Record<string, unknown>);
+        try {
+          await supabase.from('audit_logs').insert({
+            actor_id: actorId && isValidUuid(actorId) ? actorId : null,
+            action: 'recruitment.job_posting_status_changed',
+            entity_type: 'job_postings',
+            entity_id: updated.id,
+            after_json: { status: updated.status, title: updated.title },
+            reason: `Status lowongan ${updated.title} diubah menjadi ${status}`,
+          });
+        } catch {
+          // Non-blocking
+        }
+        return updated;
+      }
+    }
+
+    const idx = MOCK_JOBS.findIndex((j) => j.id === id);
+    if (idx === -1) {
+      throw new Error('Lowongan pekerjaan tidak ditemukan.');
+    }
+    MOCK_JOBS[idx] = { ...MOCK_JOBS[idx], status, updated_at: now };
+    return MOCK_JOBS[idx];
+  },
+
+  /**
+   * Permanently delete a job posting
+   */
+  async deleteJobPosting(id: string, actorId?: string | null): Promise<void> {
+    if (useLiveSupabase() && supabase && isValidUuid(id)) {
+      const hasSession = await canUseAuthenticatedCloud();
+      if (!hasSession) {
+        if (!import.meta.env.DEV) {
+          throw new Error('Sesi login tidak aktif. Silakan login kembali.');
+        }
+      } else {
+        const { error } = await supabase.from('job_postings').delete().eq('id', id);
+        if (error) {
+          if (error.code === '42501') {
+            throw new Error('Akses ditolak untuk menghapus lowongan pekerjaan ini.');
+          }
+          throw new Error(error.message || 'Gagal menghapus lowongan pekerjaan.');
+        }
+        try {
+          await supabase.from('audit_logs').insert({
+            actor_id: actorId && isValidUuid(actorId) ? actorId : null,
+            action: 'recruitment.job_posting_deleted',
+            entity_type: 'job_postings',
+            entity_id: id,
+            reason: 'Menghapus lowongan pekerjaan dari sistem rekrutmen',
+          });
+        } catch {
+          // Non-blocking
+        }
+        return;
+      }
+    }
+
+    const idx = MOCK_JOBS.findIndex((j) => j.id === id);
+    if (idx >= 0) {
+      MOCK_JOBS.splice(idx, 1);
+    }
+  },
+
+  /**
    * Fetch single job detail for public applicants
    */
   async getPublicJobById(id: string): Promise<JobPosting | null> {
     if (useLiveSupabase() && supabase) {
       try {
-        const { data, error } = await supabase
+        const isAuthed = await canUseAuthenticatedCloud();
+        const selectColumns = isAuthed
+          ? '*, divisions(name), units(name), positions(name)'
+          : '*';
+        let { data, error } = await supabase
           .from('job_postings')
-          .select('*, divisions(name), units(name), positions(name)')
+          .select(selectColumns)
           .eq('id', id)
           .single();
 
+        if (error && selectColumns !== '*') {
+          const fallback = await supabase
+            .from('job_postings')
+            .select('*')
+            .eq('id', id)
+            .single();
+          data = fallback.data;
+          error = fallback.error;
+        }
+
         if (!error && data) {
-          return {
-            ...data,
-            division_name: data.divisions?.name,
-            unit_name: data.units?.name,
-            position_name: data.positions?.name,
-          } as JobPosting;
+          return mapSupabaseJobRow(data as unknown as Record<string, unknown>);
         }
       } catch {
-        // Fallback
+        // Production/live mode never falls back to synthetic jobs
       }
+      return null;
     }
+    if (!import.meta.env.DEV) return null;
 
     return MOCK_JOBS.find((j) => j.id === id) || null;
   },
@@ -461,29 +895,44 @@ export const recruitmentService = {
     }
 
     if (useLiveSupabase() && supabase) {
-      try {
-        let query = supabase.from('applications').select('*, job:job_postings(*)');
-        if (filter?.jobId && isValidUuid(filter.jobId)) {
-          query = query.eq('job_id', filter.jobId);
-        }
-        if (filter?.institutionId && isValidUuid(filter.institutionId)) {
-          query = query.eq('institution_id', filter.institutionId);
-        }
-        if (filter?.stage) {
-          query = query.eq('pipeline_stage', filter.stage);
-        }
-        if (filter?.status) {
-          query = query.eq('status', filter.status);
-        }
+      if (await canUseAuthenticatedCloud()) {
+        try {
+          let query = supabase.from('applications').select('*, job:job_postings(*)');
+          if (filter?.jobId && isValidUuid(filter.jobId)) {
+            query = query.eq('job_id', filter.jobId);
+          }
+          if (filter?.institutionId && isValidUuid(filter.institutionId)) {
+            query = query.eq('institution_id', filter.institutionId);
+          }
+          if (filter?.stage) {
+            query = query.eq('pipeline_stage', filter.stage);
+          }
+          if (filter?.status) {
+            query = query.eq('status', filter.status);
+          }
 
-        const { data, error } = await query;
-        if (!error && Array.isArray(data) && data.length > 0) {
-          return data as JobApplication[];
+          const { data, error } = await query;
+          if (!error && Array.isArray(data)) {
+            let rows = data as JobApplication[];
+            if (filter?.search) {
+              const q = filter.search.toLowerCase();
+              rows = rows.filter(
+                (a) =>
+                  a.applicant_name.toLowerCase().includes(q) ||
+                  a.email.toLowerCase().includes(q) ||
+                  a.application_no.toLowerCase().includes(q)
+              );
+            }
+            return rows;
+          }
+        } catch {
+          // Production/live mode never falls back to synthetic applications
         }
-      } catch {
-        // Fallback
+        return [];
       }
+      if (!import.meta.env.DEV) return [];
     }
+    if (!import.meta.env.DEV) return [];
 
     let list = [...MOCK_APPLICATIONS];
 
@@ -528,6 +977,22 @@ export const recruitmentService = {
    * Get single application details with linked job
    */
   async getApplicationById(id: string): Promise<JobApplication | null> {
+    if (useLiveSupabase() && supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('applications')
+          .select('*, job:job_postings(*)')
+          .eq('id', id)
+          .single();
+        if (!error && data) {
+          return data as JobApplication;
+        }
+      } catch {
+        // Production/live mode never falls back to synthetic applications
+      }
+      return null;
+    }
+    if (!import.meta.env.DEV) return null;
     const app = MOCK_APPLICATIONS.find((a) => a.id === id);
     if (!app) return null;
     return {

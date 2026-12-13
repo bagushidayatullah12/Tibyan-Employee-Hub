@@ -58,6 +58,22 @@ export interface PayrollRow {
   errors_json: string[];
   warnings_json: string[];
 
+  // Optional staging/UI metadata (not persisted as standalone DB columns)
+  arabic_name?: string;
+  transliterated_name?: string;
+  department_name?: string;
+  suggested_employee_ids?: string[];
+  match_confidence?: number;
+  match_method?:
+    | 'code'
+    | 'alias'
+    | 'exact_name'
+    | 'normalized_name'
+    | 'latin_fuzzy'
+    | 'arabic_transliteration'
+    | 'manual'
+    | 'none';
+
   // Joined
   matched_employee?: {
     id: string;

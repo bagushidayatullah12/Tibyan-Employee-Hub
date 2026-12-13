@@ -14,7 +14,7 @@ Produk meliputi data pegawai, organisasi, dokumen, kontrak, presensi Solution P2
 
 - React 19 + TypeScript + Vite.
 - React Router 7 dengan lazy loading dan ProtectedRoute.
-- Tailwind CSS 3, Plus Jakarta Sans, Cairo.
+- Tailwind CSS 3, Plus Jakarta Sans (700), Inter (400), Cairo.
 - Zustand untuk auth/UI state; Context untuk session/locale bila diperlukan.
 - Supabase PostgreSQL, Auth, Realtime, Storage, Edge Functions.
 - Dexie/IndexedDB untuk local cache dan pending queue.

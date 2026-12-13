@@ -185,7 +185,7 @@ describe('Tahap 7 — Seed, Demo Matrix, dan Environment Hygiene', () => {
       // Verify that useAuthStore was updated to Admin Payroll mock session
       const state = useAuthStore.getState();
       expect(state.profile?.id).toBe(payrollUser.profile.id);
-      expect(state.profile?.full_name).toBe('M. NASHIRUDDIN AL BANI, S.Sos.');
+      expect(state.profile?.full_name).toBe('Ustadz Salman Al-Farisi, S.Sos.');
       expect(state.roles[0].role_code).toBe('admin_payroll');
       expect(state.isDemoSession).toBe(true);
     });
@@ -198,7 +198,7 @@ describe('Tahap 7 — Seed, Demo Matrix, dan Environment Hygiene', () => {
       // Filter by Akhwat
       fireEvent.click(screen.getByText('Akhwat'));
       expect(screen.getByText('Admin HR — Akhwat')).toBeInTheDocument();
-      expect(screen.getByText(/UMMI ALIYAH/i)).toBeInTheDocument();
+      expect(screen.getByText(/Siti Maryam/i)).toBeInTheDocument();
       expect(screen.queryByText('Admin HR — Ikhwan')).not.toBeInTheDocument();
 
       // Filter by Ikhwan

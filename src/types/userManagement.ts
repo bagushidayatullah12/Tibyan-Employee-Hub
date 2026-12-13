@@ -20,6 +20,7 @@ export interface UserAccount {
   email_aliases?: string[]; // Alternate email aliases (e.g. legacy placeholder or code alias merged into canonical account)
   initial_password?: string;
   synced_with_supabase?: boolean;
+  pending_cloud_sync?: boolean;
   created_at: string;
   updated_at: string;
   last_sign_in_at?: string | null;

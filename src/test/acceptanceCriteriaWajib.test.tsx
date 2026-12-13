@@ -213,7 +213,7 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
   });
 
   // Kriteria 1: Login sebagai Pembina menampilkan dashboard Pembina.
-  it('1. Login sebagai Pembina menampilkan dashboard Pembina', () => {
+  it('1. Login sebagai Pembina menampilkan dashboard Pembina', async () => {
     const fixture = getFixture('pembina_yayasan');
     useAuthStore.getState().setMockSession(fixture.profile, fixture.roles, fixture.targetInstitution);
 
@@ -222,11 +222,11 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
         <AdminDashboardPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Dashboard Gabungan Yayasan')).toBeInTheDocument();
+    expect(await screen.findByText('Dashboard Gabungan Yayasan', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   // Kriteria 2: Login sebagai Super Admin menampilkan dashboard system administration, bukan otomatis dashboard Pembina.
-  it('2. Login sebagai Super Admin menampilkan dashboard system administration, bukan otomatis dashboard Pembina', () => {
+  it('2. Login sebagai Super Admin menampilkan dashboard system administration, bukan otomatis dashboard Pembina', async () => {
     const fixture = getFixture('super_admin');
     useAuthStore.getState().setMockSession(fixture.profile, fixture.roles, fixture.targetInstitution);
 
@@ -235,12 +235,12 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
         <AdminDashboardPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Dashboard Administrasi Sistem')).toBeInTheDocument();
+    expect(await screen.findByText('Dashboard Administrasi Sistem', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByText('Dashboard Gabungan Yayasan')).not.toBeInTheDocument();
   });
 
   // Kriteria 3: Login sebagai Admin HR menampilkan dashboard HR.
-  it('3. Login sebagai Admin HR menampilkan dashboard HR', () => {
+  it('3. Login sebagai Admin HR menampilkan dashboard HR', async () => {
     const fixture = getFixture('admin_hr');
     useAuthStore.getState().setMockSession(fixture.profile, fixture.roles, fixture.targetInstitution);
 
@@ -249,11 +249,11 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
         <AdminDashboardPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Dashboard Operasional HR')).toBeInTheDocument();
+    expect(await screen.findByText('Dashboard Operasional HR', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   // Kriteria 4: Login sebagai Admin Payroll menampilkan dashboard payroll.
-  it('4. Login sebagai Admin Payroll menampilkan dashboard payroll', () => {
+  it('4. Login sebagai Admin Payroll menampilkan dashboard payroll', async () => {
     const fixture = getFixture('admin_payroll');
     useAuthStore.getState().setMockSession(fixture.profile, fixture.roles, fixture.targetInstitution);
 
@@ -262,11 +262,11 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
         <AdminDashboardPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Dashboard Payroll & Paycheck')).toBeInTheDocument();
+    expect(await screen.findByText('Dashboard Payroll & Paycheck', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   // Kriteria 5: Login sebagai Kepala Divisi menampilkan dashboard divisi.
-  it('5. Login sebagai Kepala Divisi menampilkan dashboard divisi', () => {
+  it('5. Login sebagai Kepala Divisi menampilkan dashboard divisi', async () => {
     const fixture = getFixture('kepala_divisi');
     useAuthStore.getState().setMockSession(fixture.profile, fixture.roles, fixture.targetInstitution);
 
@@ -275,11 +275,11 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
         <AdminDashboardPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Dashboard Pimpinan Unit & Divisi')).toBeInTheDocument();
+    expect(await screen.findByText('Dashboard Pimpinan Unit & Divisi', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   // Kriteria 6: Login sebagai Kepala Unit menampilkan dashboard unit.
-  it('6. Login sebagai Kepala Unit menampilkan dashboard unit', () => {
+  it('6. Login sebagai Kepala Unit menampilkan dashboard unit', async () => {
     const fixture = getFixture('kepala_unit');
     useAuthStore.getState().setMockSession(fixture.profile, fixture.roles, fixture.targetInstitution);
 
@@ -288,7 +288,7 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
         <AdminDashboardPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Dashboard Kepala Unit')).toBeInTheDocument();
+    expect(await screen.findByText('Dashboard Kepala Unit', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   // Kriteria 7: Login sebagai Pegawai menampilkan EmployeeShell dan employee self-service dashboard.
@@ -310,7 +310,7 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
   });
 
   // Kriteria 8: Login sebagai Recruiter menampilkan recruitment dashboard.
-  it('8. Login sebagai Recruiter menampilkan recruitment dashboard', () => {
+  it('8. Login sebagai Recruiter menampilkan recruitment dashboard', async () => {
     const fixture = getFixture('recruiter');
     useAuthStore.getState().setMockSession(fixture.profile, fixture.roles, fixture.targetInstitution);
 
@@ -319,11 +319,11 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
         <AdminDashboardPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Dashboard Rekrutmen & Pelamar')).toBeInTheDocument();
+    expect(await screen.findByText('Dashboard Rekrutmen & Pelamar', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   // Kriteria 9: Tidak ada user biasa yang dapat mengganti role melalui UI state.
-  it('9. Tidak ada user biasa yang dapat mengganti role melalui UI state', () => {
+  it('9. Tidak ada user biasa yang dapat mengganti role melalui UI state', async () => {
     const fixture = getFixture('pegawai');
     useAuthStore.getState().setMockSession(fixture.profile, fixture.roles, fixture.targetInstitution);
 
@@ -336,12 +336,13 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
       </MemoryRouter>
     );
 
-    // Pegawai remains strictly in EmployeeShell, admin sidebar must not exist
+    // Wait for lazy EmployeeShell to mount, then confirm admin sidebar does NOT exist
+    await screen.findByText('Ustadz Ahmad Zaki, S.Pd.I, M.Sos.', {}, { timeout: 5000 });
     expect(screen.queryByTestId('admin-sidebar')).not.toBeInTheDocument();
   });
 
   // Kriteria 10: Role perspective switcher dihapus atau hanya tersedia untuk Super Admin dalam mode development dan tidak memberi permission tambahan.
-  it('10. Role perspective switcher hanya tersedia untuk Super Admin dalam mode DEV dan tidak memberi permission tambahan', () => {
+  it('10. Role perspective switcher hanya tersedia untuk Super Admin dalam mode DEV dan tidak memberi permission tambahan', async () => {
     const hr = getFixture('admin_hr');
     useAuthStore.getState().setMockSession(hr.profile, hr.roles, hr.targetInstitution);
 
@@ -350,6 +351,7 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
         <AdminDashboardPage />
       </MemoryRouter>
     );
+    await screen.findByText('Dashboard Operasional HR', {}, { timeout: 5000 });
     expect(screen.queryByTestId('dev-perspective-switcher')).not.toBeInTheDocument();
     cleanup();
 
@@ -361,7 +363,7 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
         <AdminDashboardPage />
       </MemoryRouter>
     );
-    expect(screen.getByTestId('dev-perspective-switcher')).toBeInTheDocument();
+    expect(await screen.findByTestId('dev-perspective-switcher', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   // Kriteria 11: Sidebar berbeda sesuai permission.
@@ -519,7 +521,7 @@ describe('Section D — Acceptance Criteria Wajib Audit (24/24 Criteria)', () =>
     const seedPath = path.resolve(__dirname, '../../supabase/seed.sql');
     const seed = fs.readFileSync(seedPath, 'utf-8');
     expect(seed).toContain('superadmin@tibyan.sch.id');
-    expect(seed).toContain('suhendri@tibyan.sch.id');
+    expect(seed).toContain('pegawai.demo@tibyan.sch.id');
     expect(seed).not.toContain('real_nik_live');
   });
 

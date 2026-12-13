@@ -438,18 +438,28 @@ describe('AdminOrganizationPage Interactive Editing & Dropdown Behavior', () => 
     });
   });
 
-  it('displays staff members when unit is configured with matching code', () => {
-    // Add TU_HR unit which has real employees mapped
-    organizationService.addUnit(
+  it('displays staff members when unit is configured with assigned synthetic members', async () => {
+    // Add TU_HR unit and assign two synthetic members (emp-001 as head, emp-002 as staff)
+    const unit = organizationService.addUnit(
       {
         divisionId: 'div-1',
         name: 'Unit Kepegawaian & HR',
         code: 'TU_HR',
-        headName: 'AMINAL FAHRI HARAHAP, S.Pd.',
+        headName: 'AHMAD ZAKI, S.Pd.I, M.Sos.',
         employeeCount: 2,
       },
       'ikhwan'
     );
+    await organizationService.addStaffToUnit(unit.id, 'emp-001', {
+      positionName: 'Kepala Unit HR',
+      divisionId: 'div-1',
+      branchIdOrSlug: 'ikhwan',
+    });
+    await organizationService.addStaffToUnit(unit.id, 'emp-002', {
+      positionName: 'Staf HR',
+      divisionId: 'div-1',
+      branchIdOrSlug: 'ikhwan',
+    });
 
     render(
       <MemoryRouter>
@@ -458,8 +468,8 @@ describe('AdminOrganizationPage Interactive Editing & Dropdown Behavior', () => 
     );
 
     // Staff members of Unit Kepegawaian & HR (TU_HR) are visible
-    expect(screen.getAllByText(/AMINAL FAHRI HARAHAP, S.Pd./i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/UMMI ALIYAH, S.Pd./i)).toBeDefined();
+    expect(screen.getAllByText(/AHMAD ZAKI, S.Pd.I, M.Sos./i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/FARHAN HAKIM, S.Pd., M.Pd./i)).toBeDefined();
 
     // Toggle global "Sembunyikan Semua Anggota Unit" button
     const globalToggleBtn = screen.getByRole('button', {
@@ -468,7 +478,7 @@ describe('AdminOrganizationPage Interactive Editing & Dropdown Behavior', () => 
     fireEvent.click(globalToggleBtn);
 
     // Non-head staff member in TU_HR should now be hidden
-    expect(screen.queryByText(/UMMI ALIYAH, S.Pd./i)).toBeNull();
+    expect(screen.queryByText(/FARHAN HAKIM, S.Pd., M.Pd./i)).toBeNull();
 
     // Click individual unit toggle button for Unit Kepegawaian & HR to re-open its member list
     const unitToggleBtn = screen.getByRole('button', {
@@ -476,6 +486,6 @@ describe('AdminOrganizationPage Interactive Editing & Dropdown Behavior', () => 
     });
     fireEvent.click(unitToggleBtn);
 
-    expect(screen.getByText(/UMMI ALIYAH, S.Pd./i)).toBeDefined();
+    expect(screen.getByText(/FARHAN HAKIM, S.Pd., M.Pd./i)).toBeDefined();
   });
 });

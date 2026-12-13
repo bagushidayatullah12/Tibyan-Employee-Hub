@@ -94,7 +94,7 @@ describe('Production Readiness & Security Hardening Tests', () => {
 
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
       expect(manifest.name).toBe('Tibyan Employee Hub');
-      expect(manifest.short_name).toBe('Tibyan Hub');
+      expect(manifest.short_name).toBe('Tibyan Employee Hub');
       expect(manifest.display).toBe('standalone');
       expect(manifest.start_url).toBe('/');
       expect(['#1E40AF', '#253745']).toContain(manifest.theme_color);
@@ -151,7 +151,7 @@ describe('Production Readiness & Security Hardening Tests', () => {
   });
 
   describe('5. Accessibility, RTL Arabic & A4 Print Layout', () => {
-    it('should self-host Cairo font for Arabic and Plus Jakarta Sans for Latin offline', () => {
+    it('should self-host Cairo font for Arabic, Plus Jakarta Sans for Heading, and General Sans for Body offline', () => {
       const indexPath = path.join(rootDir, 'index.html');
       const indexContent = fs.readFileSync(indexPath, 'utf-8');
       const fontsCss = fs.readFileSync(path.join(rootDir, 'src/styles/fonts.css'), 'utf-8');
@@ -160,9 +160,11 @@ describe('Production Readiness & Security Hardening Tests', () => {
       expect(indexContent).not.toContain('fonts.googleapis.com');
       expect(fontsCss).toContain("font-family: 'Cairo'");
       expect(fontsCss).toContain("font-family: 'Plus Jakarta Sans'");
+      expect(fontsCss).toContain("font-family: 'General Sans'");
       expect(fontsCss).toContain('font-weight: 300 800');
       expect(swContent).toContain('/fonts/cairo-arabic-var.woff2');
       expect(swContent).toContain('/fonts/plus-jakarta-sans-latin-var.woff2');
+      expect(swContent).toContain('/fonts/general-sans-latin-var.woff2');
     });
 
     it('should define print media rules for A4 output', () => {

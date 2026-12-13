@@ -1,7 +1,23 @@
-import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import type { Session } from '@supabase/supabase-js';
+import { supabase, isSupabaseConfigured, resetDeadRefreshTokenCache } from '../../lib/supabase';
 import type { Profile, RoleAssignment, Institution, AuditLog, RoleCode } from '../../types/auth';
 import { ROLE_HIERARCHY } from './scopeResolver';
 import { auditService } from '../audit/auditService';
+import { isCloudTransportCircuitOpen } from '../../utils/devLocalNetworkGuard';
+import { normalizeInstitutionRecord } from '../../utils/institutionFormat';
+
+function isTestEnvironment(): boolean {
+  return (
+    (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') ||
+    import.meta.env?.MODE === 'test'
+  );
+}
+
+const inFlightProfileByAuthLookups = new Map<string, Promise<Profile | null>>();
+let inFlightGetSessionPromise: Promise<Session | null> | null = null;
+let inFlightInstitutionsPromise: Promise<Institution[]> | null = null;
+let cachedInstitutionsEntry: { fetchedAt: number; data: Institution[] } | null = null;
+const INSTITUTIONS_CACHE_TTL_MS = 5 * 60_000;
 
 export const authService = {
   /**
@@ -12,6 +28,7 @@ export const authService = {
    * Protected with timeout to prevent indefinite hanging when Supabase is unreachable.
    */
   async signInWithEmail(email: string, password: string) {
+    const normalizedEmail = email.trim().toLowerCase();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
@@ -20,19 +37,20 @@ export const authService = {
             'Koneksi ke server Supabase batas waktu habis (Connection Timeout / Failed to fetch).'
           )
         );
-      }, 4500);
+      }, 12000);
     });
 
     try {
       const res = await Promise.race([
         supabase.auth.signInWithPassword({
-          email,
+          email: normalizedEmail,
           password,
         }),
         timeoutPromise,
       ]);
       clearTimeout(timer);
       if (res.error) throw res.error;
+      resetDeadRefreshTokenCache();
       return res.data;
     } catch (err) {
       clearTimeout(timer);
@@ -44,17 +62,32 @@ export const authService = {
    * Sign out current user
    */
   async signOut() {
+    cachedInstitutionsEntry = null;
+    inFlightGetSessionPromise = null;
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
   },
 
   /**
-   * Get current Supabase Auth session
+   * Get current Supabase Auth session (coalesced across concurrent callers)
    */
   async getSession() {
-    const { data, error } = await supabase.auth.getSession();
-    if (error) throw error;
-    return data.session;
+    if (inFlightGetSessionPromise) {
+      return inFlightGetSessionPromise;
+    }
+
+    const sessionPromise = (async () => {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      return data.session;
+    })().finally(() => {
+      if (inFlightGetSessionPromise === sessionPromise) {
+        inFlightGetSessionPromise = null;
+      }
+    });
+
+    inFlightGetSessionPromise = sessionPromise;
+    return sessionPromise;
   },
 
   /**
@@ -62,90 +95,111 @@ export const authService = {
    * if the profile row was provisioned before auth_user_id linkage completed.
    */
   async getProfileByAuthId(authUserId: string, fallbackEmail?: string | null): Promise<Profile | null> {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('auth_user_id', authUserId)
-      .maybeSingle();
-
-    if (error && error.code !== 'PGRST116') {
-      throw error;
+    if (
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      isCloudTransportCircuitOpen('GET:/rest/v1/profiles')
+    ) {
+      return null;
     }
 
-    if (data) {
-      const matched = data as Profile;
-      if (matched.status === 'active') {
+    const cacheKey = `${authUserId}::${(fallbackEmail || '').trim().toLowerCase()}`;
+    const existingLookup = inFlightProfileByAuthLookups.get(cacheKey);
+    if (existingLookup) {
+      return existingLookup;
+    }
+
+    const runLookup = async (): Promise<Profile | null> => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('auth_user_id', authUserId)
+        .maybeSingle();
+
+      if (error && error.code !== 'PGRST116') {
+        throw error;
+      }
+
+      if (data) {
+        const matched = data as Profile;
+        if (matched.status === 'active') {
+          return matched;
+        }
+
+        // If this profile row was marked 'inactive' during alias deduplication (e.g. migration 019),
+        // resolve the active canonical profile for the same employee_id when available
+        if (matched.employee_id) {
+          try {
+            const { data: activeByEmp } = await supabase
+              .from('profiles')
+              .select('*')
+              .eq('employee_id', matched.employee_id)
+              .eq('status', 'active')
+              .maybeSingle();
+            if (activeByEmp) {
+              return activeByEmp as Profile;
+            }
+          } catch {
+            // Ignore fallback error
+          }
+        }
+
         return matched;
       }
 
-      // If this profile row was marked 'inactive' during alias deduplication (e.g. migration 019),
-      // resolve the active canonical profile for the same employee_id when available
-      if (matched.employee_id) {
+      // If multiple rows matched (PGRST116) or auth_user_id wasn't linked yet, fallback safely
+      if (error?.code === 'PGRST116') {
         try {
-          const { data: activeByEmp } = await supabase
+          const { data: rows } = await supabase
             .from('profiles')
             .select('*')
-            .eq('employee_id', matched.employee_id)
-            .eq('status', 'active')
-            .maybeSingle();
-          if (activeByEmp) {
-            return activeByEmp as Profile;
+            .eq('auth_user_id', authUserId);
+          if (Array.isArray(rows) && rows.length > 0) {
+            const activeRow = rows.find((r: Profile) => r.status === 'active') || rows[0];
+            return activeRow as Profile;
           }
         } catch {
           // Ignore fallback error
         }
       }
 
-      return matched;
-    }
-
-    // If multiple rows matched (PGRST116) or auth_user_id wasn't linked yet, fallback safely
-    if (error?.code === 'PGRST116') {
-      try {
-        const { data: rows } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('auth_user_id', authUserId);
-        if (Array.isArray(rows) && rows.length > 0) {
-          const activeRow = rows.find((r: Profile) => r.status === 'active') || rows[0];
-          return activeRow as Profile;
-        }
-      } catch {
-        // Ignore fallback error
-      }
-    }
-
-    if (fallbackEmail && fallbackEmail.trim()) {
-      try {
-        const { data: byEmail } = await supabase
-          .from('profiles')
-          .select('*')
-          .ilike('email', fallbackEmail.trim())
-          .maybeSingle();
-        if (byEmail) {
-          const emailMatched = byEmail as Profile;
-          if (emailMatched.status === 'active') {
+      if (fallbackEmail && fallbackEmail.trim()) {
+        try {
+          const { data: byEmail } = await supabase
+            .from('profiles')
+            .select('*')
+            .ilike('email', fallbackEmail.trim())
+            .maybeSingle();
+          if (byEmail) {
+            const emailMatched = byEmail as Profile;
+            if (emailMatched.status === 'active') {
+              return emailMatched;
+            }
+            if (emailMatched.employee_id) {
+              const { data: activeByEmp } = await supabase
+                .from('profiles')
+                .select('*')
+                .eq('employee_id', emailMatched.employee_id)
+                .eq('status', 'active')
+                .maybeSingle();
+              if (activeByEmp) {
+                return activeByEmp as Profile;
+              }
+            }
             return emailMatched;
           }
-          if (emailMatched.employee_id) {
-            const { data: activeByEmp } = await supabase
-              .from('profiles')
-              .select('*')
-              .eq('employee_id', emailMatched.employee_id)
-              .eq('status', 'active')
-              .maybeSingle();
-            if (activeByEmp) {
-              return activeByEmp as Profile;
-            }
-          }
-          return emailMatched;
+        } catch {
+          // Ignore fallback error
         }
-      } catch {
-        // Ignore fallback error
       }
-    }
 
-    return null;
+      return null;
+    };
+
+    const pendingLookup = runLookup().finally(() => {
+      inFlightProfileByAuthLookups.delete(cacheKey);
+    });
+    inFlightProfileByAuthLookups.set(cacheKey, pendingLookup);
+    return pendingLookup;
   },
 
   /**
@@ -216,7 +270,7 @@ export const authService = {
     const fallbackInstitutions: Institution[] = [
       {
         id: '11111111-1111-1111-1111-111111111111',
-        name: 'Pondok Pesantren At-Tibyan (Ikhwan)',
+        name: 'Ponpes At Tibyan',
         slug: 'tibyan-ikhwan',
         branch_type: 'ikhwan',
         address: 'Jl. Pesantren No. 1, Ikhwan Campus',
@@ -240,18 +294,48 @@ export const authService = {
       return fallbackInstitutions;
     }
 
-    try {
-      const { data, error } = await supabase
-        .from('institutions')
-        .select('*')
-        .eq('active', true)
-        .order('name');
-
-      if (error) return fallbackInstitutions;
-      return (data || fallbackInstitutions) as Institution[];
-    } catch {
-      return fallbackInstitutions;
+    if (
+      !isTestEnvironment() &&
+      cachedInstitutionsEntry &&
+      Date.now() - cachedInstitutionsEntry.fetchedAt < INSTITUTIONS_CACHE_TTL_MS
+    ) {
+      return cachedInstitutionsEntry.data;
     }
+
+    if (inFlightInstitutionsPromise) {
+      return inFlightInstitutionsPromise;
+    }
+
+    const fetchPromise = (async (): Promise<Institution[]> => {
+      try {
+        const { data, error } = await supabase
+          .from('institutions')
+          .select('*')
+          .eq('active', true)
+          .order('name');
+
+        if (error) return fallbackInstitutions;
+        const normalized = ((data || fallbackInstitutions) as Institution[]).map((inst) =>
+          normalizeInstitutionRecord(inst)
+        );
+        if (!isTestEnvironment() && Array.isArray(data) && data.length > 0) {
+          cachedInstitutionsEntry = {
+            fetchedAt: Date.now(),
+            data: normalized,
+          };
+        }
+        return normalized;
+      } catch {
+        return fallbackInstitutions;
+      }
+    })().finally(() => {
+      if (inFlightInstitutionsPromise === fetchPromise) {
+        inFlightInstitutionsPromise = null;
+      }
+    });
+
+    inFlightInstitutionsPromise = fetchPromise;
+    return fetchPromise;
   },
 
   /**

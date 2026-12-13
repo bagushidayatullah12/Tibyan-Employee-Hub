@@ -2,7 +2,13 @@
 // Service layer untuk pengelolaan Key Performance Indicators (KPI) Pegawai Yayasan Ponpes At Tibyan
 // Mendukung isolasi privasi per pegawai, integrasi Supabase, dan cloud sync
 
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  hasAuthenticatedSupabaseSession,
+} from '../lib/supabase';
+import { isValidUuid, resolveLiveEmployeeUuid, isTestEnv } from '../utils/uuid';
+import { isDevProxyCircuitOpen } from '../utils/devLocalNetworkGuard';
 import { cloudSyncService } from './cloudSyncService';
 import type {
   EmployeeKpiRecord,
@@ -14,6 +20,10 @@ import type {
 } from '../types/kpi';
 
 export const KPI_STORAGE_KEY = 'tibyan_employee_kpi_records_v1';
+const LEGACY_MOCK_KPI_IDS = new Set(['kpi-001', 'kpi-002', 'kpi-003']);
+
+const useLiveKpiMode = (): boolean =>
+  !import.meta.env.DEV || (isSupabaseConfigured() && !isTestEnv());
 
 /**
  * Menghitung capaian skor per indikator dan total skor tertimbang
@@ -56,7 +66,7 @@ export function calculateKpiScore(indicators: KpiIndicatorItem[]): {
   };
 }
 
-export const INITIAL_KPI_RECORDS: EmployeeKpiRecord[] = [
+export const INITIAL_KPI_RECORDS: EmployeeKpiRecord[] = import.meta.env.DEV ? [
   {
     id: 'kpi-001',
     institution_id: '11111111-1111-1111-1111-111111111111',
@@ -233,29 +243,52 @@ export const INITIAL_KPI_RECORDS: EmployeeKpiRecord[] = [
     created_at: '2026-07-05T08:00:00Z',
     updated_at: '2026-11-01T09:00:00Z',
   },
-];
+] : [];
 
 class KpiService {
   private getStoredRecords(): EmployeeKpiRecord[] {
+    const liveMode = useLiveKpiMode();
     try {
       const raw = localStorage.getItem(KPI_STORAGE_KEY);
       if (!raw) {
+        if (liveMode || !import.meta.env.DEV) {
+          return [];
+        }
         localStorage.setItem(KPI_STORAGE_KEY, JSON.stringify(INITIAL_KPI_RECORDS));
         return INITIAL_KPI_RECORDS;
       }
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw) as EmployeeKpiRecord[];
+      if (liveMode && Array.isArray(parsed)) {
+        const cleaned = parsed.filter(
+          (r) => r && r.id && !LEGACY_MOCK_KPI_IDS.has(String(r.id).toLowerCase())
+        );
+        if (cleaned.length !== parsed.length) {
+          localStorage.setItem(KPI_STORAGE_KEY, JSON.stringify(cleaned));
+        }
+        return cleaned;
+      }
+      return parsed;
     } catch {
-      return INITIAL_KPI_RECORDS;
+      return liveMode || !import.meta.env.DEV ? [] : INITIAL_KPI_RECORDS;
     }
   }
 
-  private saveStoredRecords(records: EmployeeKpiRecord[]): void {
+  private saveStoredRecords(
+    records: EmployeeKpiRecord[],
+    options?: { skipCloudSync?: boolean }
+  ): void {
     try {
-      localStorage.setItem(KPI_STORAGE_KEY, JSON.stringify(records));
-      window.dispatchEvent(new CustomEvent('tibyan:kpi-updated', { detail: records }));
-      cloudSyncService
-        .setCloudConfig('employee_kpi_records', records, 'Sinkronisasi Master KPI Pegawai')
-        .catch(() => {});
+      const serialized = JSON.stringify(records);
+      const prev = localStorage.getItem(KPI_STORAGE_KEY);
+      if (prev !== serialized) {
+        localStorage.setItem(KPI_STORAGE_KEY, serialized);
+        window.dispatchEvent(new CustomEvent('tibyan:kpi-updated', { detail: records }));
+      }
+      if (!options?.skipCloudSync && !isSupabaseConfigured()) {
+        cloudSyncService
+          .setCloudConfig('employee_kpi_records', records, 'Sinkronisasi Master KPI Pegawai')
+          .catch(() => {});
+      }
     } catch {
       // ignore local storage errors
     }
@@ -268,15 +301,27 @@ class KpiService {
   async getKpiRecords(filters?: KpiFilterOptions): Promise<EmployeeKpiRecord[]> {
     let records = this.getStoredRecords();
 
-    if (isSupabaseConfigured()) {
+    if (
+      isSupabaseConfigured() &&
+      !isDevProxyCircuitOpen() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+      (await hasAuthenticatedSupabaseSession())
+    ) {
       try {
         let query = supabase.from('employee_kpi_records').select('*').order('created_at', { ascending: false });
 
-        if (filters?.institutionId && filters.institutionId !== 'all') {
+        if (
+          filters?.institutionId &&
+          filters.institutionId !== 'all' &&
+          isValidUuid(filters.institutionId)
+        ) {
           query = query.eq('institution_id', filters.institutionId);
         }
         if (filters?.employeeId) {
-          query = query.eq('employee_id', filters.employeeId);
+          const targetUuid = await resolveLiveEmployeeUuid(filters.employeeId);
+          if (targetUuid && isValidUuid(targetUuid)) {
+            query = query.eq('employee_id', targetUuid);
+          }
         }
         if (filters?.grade && filters.grade !== 'all') {
           query = query.eq('grade', filters.grade);
@@ -286,9 +331,18 @@ class KpiService {
         }
 
         const { data, error } = await query;
-        if (!error && data && data.length > 0) {
-          records = data as EmployeeKpiRecord[];
-          this.saveStoredRecords(records);
+        if (!error && Array.isArray(data)) {
+          const isUnfiltered =
+            (!filters?.institutionId || filters.institutionId === 'all') &&
+            !filters?.employeeId &&
+            (!filters?.grade || filters.grade === 'all') &&
+            (!filters?.status || filters.status === 'all');
+          if (data.length > 0 || isUnfiltered) {
+            records = data as EmployeeKpiRecord[];
+            if (isUnfiltered) {
+              this.saveStoredRecords(records, { skipCloudSync: true });
+            }
+          }
         }
       } catch {
         // Fallback to local
@@ -381,7 +435,12 @@ class KpiService {
     const updated = [newRecord, ...current];
     this.saveStoredRecords(updated);
 
-    if (isSupabaseConfigured()) {
+    if (
+      isSupabaseConfigured() &&
+      !isDevProxyCircuitOpen() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+      (await hasAuthenticatedSupabaseSession())
+    ) {
       try {
         await supabase.from('employee_kpi_records').insert([newRecord]);
       } catch {
@@ -416,7 +475,12 @@ class KpiService {
     current[index] = updatedRecord;
     this.saveStoredRecords(current);
 
-    if (isSupabaseConfigured()) {
+    if (
+      isSupabaseConfigured() &&
+      !isDevProxyCircuitOpen() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+      (await hasAuthenticatedSupabaseSession())
+    ) {
       try {
         await supabase.from('employee_kpi_records').update(updatedRecord).eq('id', id);
       } catch {
@@ -435,7 +499,12 @@ class KpiService {
     const filtered = current.filter((r) => r.id !== id);
     this.saveStoredRecords(filtered);
 
-    if (isSupabaseConfigured()) {
+    if (
+      isSupabaseConfigured() &&
+      !isDevProxyCircuitOpen() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+      (await hasAuthenticatedSupabaseSession())
+    ) {
       try {
         await supabase.from('employee_kpi_records').delete().eq('id', id);
       } catch {

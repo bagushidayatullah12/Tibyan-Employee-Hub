@@ -8,6 +8,8 @@ import { userManagementService } from '../services/userManagementService';
 import { notificationService } from '../services/notificationService';
 import { announcementService } from '../services/announcementService';
 import { supabase } from '../lib/supabase';
+import * as supabaseModule from '../lib/supabase';
+import { useAuthStore } from '../stores/useAuthStore';
 
 describe('Offline Resilience & Console Error Noise Suppression', () => {
   let originalOnLine: boolean;
@@ -132,5 +134,29 @@ describe('Offline Resilience & Console Error Noise Suppression', () => {
   it('cloudSyncService setCloudConfig handles fallback gracefully', async () => {
     const success = await cloudSyncService.setCloudConfig('test_key', { foo: 'bar' });
     expect(typeof success).toBe('boolean');
+  });
+
+  it('useAuthStore.initializeAuth skips querying authenticated-only institutions REST endpoint when unauthenticated on /login', async () => {
+    sessionStorage.clear();
+    useAuthStore.setState({
+      profile: null,
+      roles: [],
+      assignedRoles: [],
+      isAuthenticated: false,
+      isDemoSession: false,
+      isLoading: false,
+    });
+
+    vi.spyOn(supabaseModule, 'isSupabaseConfigured').mockReturnValue(true);
+    vi.spyOn(authService, 'getSession').mockResolvedValue(null);
+    const getInstitutionsSpy = vi.spyOn(authService, 'getInstitutions');
+    const fromSpy = vi.spyOn(supabase, 'from');
+
+    await useAuthStore.getState().initializeAuth();
+
+    expect(getInstitutionsSpy).not.toHaveBeenCalled();
+    expect(fromSpy).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(useAuthStore.getState().institutions.length).toBeGreaterThan(0);
   });
 });

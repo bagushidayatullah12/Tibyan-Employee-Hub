@@ -294,6 +294,7 @@ describe('User Management Service Suite', () => {
         institution_id: '11111111-1111-1111-1111-111111111111',
         employee_code: 'TYB-IKH-230008',
         full_name: 'GUSTI PRABOWO, S.Sos.',
+        email: 'gusti.prabowo.008@example.test',
         gender: 'L',
         employment_status: 'permanent',
         joined_date: '2023-01-01',
@@ -315,7 +316,7 @@ describe('User Management Service Suite', () => {
       };
 
       const candidates = userManagementService.generateBulkCandidates(employees, accounts, config);
-      const gustiCand = candidates.find((c) => c.id === 'emp-sim-gusti' || c.employee_id === 'emp-sim-gusti');
+      const gustiCand = candidates.find((c) => c.employee_id === 'emp-sim-gusti');
 
       expect(gustiCand).toBeDefined();
       expect(gustiCand?.suggested_email).toBe('gusti.prabowo.008@attibyan.sch.id');

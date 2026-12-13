@@ -1,4 +1,5 @@
-import { LucideIcon, Sparkles } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { RiApps2Line } from '@remixicon/react';
 
 interface Props {
   title: string;
@@ -13,25 +14,23 @@ export function ModulePlaceholderPage({ title, subtitle, phaseInfo, icon: Icon }
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl md:text-2xl font-bold text-[var(--nx-text)] tracking-tight">
+          <h1 className="nx-display-title text-[var(--nx-ink)]">
             {title}
           </h1>
-          <p className="text-xs text-[var(--nx-text-2)]">{subtitle}</p>
+          <p className="nx-page-subtitle mt-0.5">{subtitle}</p>
         </div>
       </div>
 
-      <div className="bg-[var(--nx-surface)] rounded-[24px] border border-[var(--nx-hairline)] p-12 text-center flex flex-col items-center justify-center space-y-4 max-w-xl mx-auto my-12">
-        <div className="w-16 h-16 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-brand)] flex items-center justify-center">
-          <Icon className="w-8 h-8" />
-        </div>
-        <div className="space-y-2">
-          <h3 className="text-lg font-bold text-[var(--nx-text)]">{title}</h3>
-          <p className="text-xs text-[var(--nx-text-2)] max-w-md leading-relaxed">
+      <div className="bg-[var(--nx-surface)] rounded-[24px] border border-[var(--nx-hairline)] p-10 text-center flex flex-col items-center justify-center space-y-4 max-w-xl mx-auto my-12">
+        <Icon className="w-9 h-9 text-[var(--nx-ink)]" />
+        <div className="space-y-1.5">
+          <h2 className="nx-card-title text-base sm:text-[17px] text-[var(--nx-ink)]">{title}</h2>
+          <p className="text-[13px] sm:text-sm text-[var(--nx-ink)] opacity-80 max-w-md leading-relaxed">
             {subtitle}
           </p>
         </div>
-        <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--nx-brand-soft)] text-[var(--nx-brand)]">
-          <Sparkles className="w-3.5 h-3.5" />
+        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--nx-ink)]">
+          <RiApps2Line className="w-3.5 h-3.5" />
           <span>{phaseInfo}</span>
         </div>
       </div>

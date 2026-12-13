@@ -76,8 +76,8 @@ Perintah di atas mengeksekusi secara sekuensial:
    - Pada sesi **Database Live** (`isDemoSession === false`), otorisasi peran bersumber tunggal dari tabel `public.role_assignments` di PostgreSQL.
    - Mutasi peran dilakukan secara atomik melalui RPC `public.set_profile_roles(p_profile_id, p_role_codes, p_institution_id, p_reason)` yang memverifikasi `auth.uid() IS NOT NULL AND public.is_super_admin()`, mencegah pencabutan Super Admin terakhir, dan mencatat perubahan ke `public.audit_logs`.
 2. **Langkah Operasional Sinkronisasi Localhost ↔ Production**:
-   - Pastikan migrasi `supabase/migrations/019_role_sync_hardening.sql` telah dijalankan di SQL Editor Supabase (`bijibaewmhlbnzgnyuoe`).
-   - Konfigurasikan `VITE_SUPABASE_ANON_KEY` (format JWT `eyJ...`) pada `.env.local` di mesin pengembang atau melalui modal **Koneksi & Anon Key** di halaman `/users`.
+   - Pastikan migrasi `supabase/migrations/019_role_sync_hardening.sql` hingga `059_comprehensive_security_audit_hardening.sql` telah dijalankan di SQL Editor Supabase (`gclbfgszstthdsbtwsjg`).
+   - Konfigurasikan `VITE_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_...`) atau `VITE_SUPABASE_ANON_KEY` (format JWT `eyJ...`) pada `.env.local` di mesin pengembang atau melalui modal **Koneksi & Publishable/Anon Key** di halaman `/users`.
    - Pastikan sesi login aktif menampilkan indikator **Database Live** (bukan **Demo Fixture (Dev)**) sebelum menyimpan perubahan peran.
    - Setiap perubahan peran pada `public.role_assignments` akan langsung dipancarkan melalui **Supabase Realtime** dan saat tab browser kembali fokus (`focus` / `visibilitychange`).
 

@@ -16,7 +16,6 @@ import {
   Download,
   MapPin,
   RotateCcw,
-  Sparkles,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -35,10 +34,12 @@ import {
   Fingerprint,
   Settings2,
 } from 'lucide-react';
+import { RiGitMergeLine } from '@remixicon/react';
 import { StaffMasterConfigModal } from '../../components/organization/StaffMasterConfigModal';
 import { BulkImportModal } from '../../components/employees/BulkImportModal';
 import { EmployeeFormModal, type EmployeeFormTab } from '../../components/employees/EmployeeFormModal';
 import { ModalPortal } from '../../components/common';
+import { TablePaginationFooter } from '../../components/common/TablePaginationFooter';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { isSuperAdmin, hasRole } from '../../modules/auth/scopeResolver';
@@ -60,11 +61,18 @@ import {
   saveStoredEmployees,
 } from '../../modules/employees/initialEmployees';
 import { employeeService } from '../../modules/employees/employeeService';
+import { organizationService } from '../../modules/organization/organizationService';
+import { cloudSyncService } from '../../services/cloudSyncService';
+import { isSupabaseConfigured, isTestEnvironment } from '../../lib/supabase';
 import {
   calculateCategoryCompleteness,
   calculateCompleteness,
 } from '../../modules/employees/employeeCompleteness';
 import { useStaffMasterConfig } from '../../hooks/useStaffMasterConfig';
+import {
+  applyHorizontalWheelScroll,
+  useNonPassiveWheel,
+} from '../../hooks/useTableSideScroll';
 
 export function AdminEmployeesPage() {
   const { roles, activeInstitution } = useAuthStore();
@@ -81,8 +89,19 @@ export function AdminEmployeesPage() {
 
   // Master employees list initialized from excel database (135 records)
   const [employees, setEmployees] = useState<Employee[]>(() => getStoredEmployees());
+  const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
-  const isInternalSaveRef = useRef(false);
+  // Skip redundant localStorage write on initial hydration of already-stored records
+  const isInternalSaveRef = useRef(true);
+
+  const refreshEmployeesState = useCallback((nextList?: Employee[]) => {
+    const resolvedList = nextList || getStoredEmployees();
+    isInternalSaveRef.current = true;
+    setEmployees(resolvedList);
+    setSelectedEmployee((prev) =>
+      prev ? resolvedList.find((e) => e.id === prev.id) || prev : null
+    );
+  }, []);
 
   useEffect(() => {
     if (isInternalSaveRef.current) {
@@ -93,43 +112,121 @@ export function AdminEmployeesPage() {
   }, [employees]);
 
   useEffect(() => {
+    let cancelled = false;
+    const syncFromOrgIfConfigured = (persistRemote = false) => {
+      if (
+        typeof organizationService?.hasConfiguredOrgStorage === 'function' &&
+        (organizationService.hasConfiguredOrgStorage('ikhwan') ||
+          organizationService.hasConfiguredOrgStorage('akhwat'))
+      ) {
+        organizationService.syncOrganizationToEmployees(undefined, {
+          persistRemote: persistRemote && !isTestEnvironment() && isSupabaseConfigured(),
+          overwriteHeadPosition: true,
+        });
+      }
+    };
+
     const handleUpdate = () => {
-      const stored = getStoredEmployees();
-      isInternalSaveRef.current = true;
-      setEmployees(stored);
+      if (!cancelled) {
+        refreshEmployeesState();
+      }
+    };
+    const handleOrgUpdate = () => {
+      if (!cancelled) {
+        syncFromOrgIfConfigured(false);
+        refreshEmployeesState();
+      }
     };
     window.addEventListener('tibyan:employees-updated', handleUpdate);
-    window.addEventListener('tibyan:cloud-sync', handleUpdate);
-    // Background cloud sync on page mount
-    if (typeof employeeService.syncEmployeesFromRemote === 'function') {
-      employeeService
-        .syncEmployeesFromRemote()
-        .then((res) => {
-          if (res?.success && res.updatedCount > 0) {
-            isInternalSaveRef.current = true;
-            setEmployees(getStoredEmployees());
+    window.addEventListener('tibyan:cloud-sync', handleOrgUpdate);
+    window.addEventListener('tibyan:org-divisions-updated', handleOrgUpdate);
+
+    // Pull authoritative cloud org configs FIRST, then reconcile employees & org placement
+    const runInitialCloudSync = async () => {
+      try {
+        if (
+          !isTestEnvironment() &&
+          isSupabaseConfigured() &&
+          typeof cloudSyncService?.pullAllCloudConfigs === 'function'
+        ) {
+          await cloudSyncService.pullAllCloudConfigs(true);
+          if (cancelled) return;
+          syncFromOrgIfConfigured(true);
+          refreshEmployeesState();
+        }
+      } catch {
+        // non-blocking
+      }
+
+      if (cancelled) return;
+      if (typeof employeeService.syncEmployeesFromRemote === 'function') {
+        try {
+          const res = await employeeService.syncEmployeesFromRemote();
+          if (!cancelled && res?.success && res.updatedCount > 0) {
+            syncFromOrgIfConfigured(true);
+            refreshEmployeesState();
           }
-        })
-        .catch(() => {});
-    }
-    return () => {
-      window.removeEventListener('tibyan:employees-updated', handleUpdate);
-      window.removeEventListener('tibyan:cloud-sync', handleUpdate);
+        } catch {
+          // non-blocking
+        }
+      }
     };
-  }, []);
+
+    const startReconciliation = () => {
+      if (cancelled) return;
+      syncFromOrgIfConfigured(true);
+      refreshEmployeesState();
+      void runInitialCloudSync();
+    };
+
+    let deferTimerId: number | null = null;
+    if (isTestEnvironment() || typeof window === 'undefined') {
+      startReconciliation();
+    } else {
+      // Defer heavy org/cloud reconciliation past the 240ms GPU route transition so navigation stays 60fps
+      deferTimerId = window.setTimeout(startReconciliation, 200);
+    }
+
+    return () => {
+      cancelled = true;
+      if (deferTimerId !== null) {
+        window.clearTimeout(deferTimerId);
+      }
+      window.removeEventListener('tibyan:employees-updated', handleUpdate);
+      window.removeEventListener('tibyan:cloud-sync', handleOrgUpdate);
+      window.removeEventListener('tibyan:org-divisions-updated', handleOrgUpdate);
+    };
+  }, [refreshEmployeesState]);
 
   const handleSyncSupabase = async () => {
     setIsSyncing(true);
     try {
-      const res = await employeeService.syncEmployeesFromRemote();
+      if (
+        !isTestEnvironment() &&
+        isSupabaseConfigured() &&
+        typeof cloudSyncService?.pullAllCloudConfigs === 'function'
+      ) {
+        await cloudSyncService.pullAllCloudConfigs(true);
+      }
+      const res = await employeeService.syncEmployeesFromRemote({ force: true });
+      if (
+        typeof organizationService?.hasConfiguredOrgStorage === 'function' &&
+        (organizationService.hasConfiguredOrgStorage('ikhwan') ||
+          organizationService.hasConfiguredOrgStorage('akhwat'))
+      ) {
+        organizationService.syncOrganizationToEmployees(undefined, {
+          persistRemote: !isTestEnvironment() && isSupabaseConfigured(),
+          overwriteHeadPosition: true,
+        });
+      }
       if (res.success) {
-        isInternalSaveRef.current = true;
-        setEmployees(getStoredEmployees());
+        refreshEmployeesState();
         showNativeAlert(
           `Alhamdulillah, penyelarasan data pegawai berhasil!\n\nSebanyak ${res.remoteCount} data pegawai telah diperbarui.`,
           { title: 'Sinkronisasi Data Berhasil', type: 'success' }
         );
       } else {
+        refreshEmployeesState();
         showNativeAlert(
           `Pemberitahuan sinkronisasi: ${res.error || 'Tidak ada data baru dari cloud.'}`,
           { title: 'Status Sinkronisasi', type: 'info' }
@@ -158,12 +255,19 @@ export function AdminEmployeesPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [revealedNiks, setRevealedNiks] = useState<Record<string, boolean>>({});
 
+  const activeFilterCount =
+    (branchFilter !== 'all' ? 1 : 0) +
+    (unitFilter !== 'all' ? 1 : 0) +
+    (positionFilter !== 'all' ? 1 : 0) +
+    (employmentStatusFilter !== 'all' ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0);
+  const isWilayahActive = searchTerm.toLowerCase().includes('deli serdang');
+
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
   // Selected Employee Detail View (null = table view, Employee = rich detail view)
-  const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
   const [activeTab, setActiveTab] = useState<'ringkasan' | EmployeeFormTab>('ringkasan');
   const [modalInitialTab, setModalInitialTab] = useState<EmployeeFormTab>('identitas');
 
@@ -188,8 +292,8 @@ export function AdminEmployeesPage() {
   // Filtered employees list
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
-      // Branch scoping for Admin HR (tenant isolation): jika Admin HR biasa, batasi hanya pada cabang wewenangnya
-      if (!isSuper && activeInstitution?.id && emp.institution_id !== activeInstitution.id) {
+      // Only restrict non-HR/non-Super roles by home branch; Admin HR & Super Admin have cross-branch Yayasan access
+      if (!isSuper && !isHr && activeInstitution?.id && emp.institution_id !== activeInstitution.id) {
         return false;
       }
 
@@ -279,6 +383,11 @@ export function AdminEmployeesPage() {
 
   // Paginated records
   const totalPages = Math.ceil(filteredEmployees.length / pageSize) || 1;
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
   const paginatedEmployees = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
     return filteredEmployees.slice(start, start + pageSize);
@@ -418,6 +527,22 @@ export function AdminEmployeesPage() {
     }
   }, [syncScrollStateFromPosition]);
 
+  const lockSliderSync = useCallback(() => {
+    scrollSyncLockRef.current = 'slider';
+  }, []);
+
+  const scheduleUnlockSliderSync = useCallback(() => {
+    if (scrollRafRef.current !== null) {
+      cancelAnimationFrame(scrollRafRef.current);
+    }
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      if (scrollSyncLockRef.current === 'slider') {
+        scrollSyncLockRef.current = null;
+      }
+    });
+  }, []);
+
   const handleSliderChange = useCallback(
     (val: number) => {
       const el = tableContainerRef.current;
@@ -428,7 +553,7 @@ export function AdminEmployeesPage() {
       const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
       const targetScroll = (clampedVal / 100) * maxScroll;
 
-      scrollSyncLockRef.current = 'slider';
+      lockSliderSync();
       el.scrollLeft = targetScroll;
       if (topScrollRef.current) {
         topScrollRef.current.scrollLeft = targetScroll;
@@ -438,17 +563,9 @@ export function AdminEmployeesPage() {
       setCanScrollLeft(targetScroll > 2);
       setCanScrollRight(maxScroll > 2 && targetScroll < maxScroll - 2);
 
-      if (scrollRafRef.current !== null) {
-        cancelAnimationFrame(scrollRafRef.current);
-      }
-      scrollRafRef.current = requestAnimationFrame(() => {
-        scrollRafRef.current = null;
-        if (scrollSyncLockRef.current === 'slider') {
-          scrollSyncLockRef.current = null;
-        }
-      });
+      scheduleUnlockSliderSync();
     },
-    [stopScrollAnimation]
+    [stopScrollAnimation, lockSliderSync, scheduleUnlockSliderSync]
   );
 
   const animateTableScrollTo = useCallback(
@@ -533,53 +650,44 @@ export function AdminEmployeesPage() {
   }, [animateTableScrollTo]);
 
   const handleSliderBarWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
-      const el = tableContainerRef.current;
-      if (!el) return;
-      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-      if (maxScroll <= 0) return;
-
-      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      if (delta === 0) return;
-
-      e.preventDefault();
-      stopScrollAnimation();
-      const nextScroll = Math.min(maxScroll, Math.max(0, el.scrollLeft + delta));
-      scrollSyncLockRef.current = 'slider';
-      el.scrollLeft = nextScroll;
-      if (topScrollRef.current) {
-        topScrollRef.current.scrollLeft = nextScroll;
-      }
-      syncScrollStateFromPosition(nextScroll, maxScroll);
-      requestAnimationFrame(() => {
-        if (scrollSyncLockRef.current === 'slider') {
-          scrollSyncLockRef.current = null;
-        }
+    (e: WheelEvent) => {
+      applyHorizontalWheelScroll({
+        event: e,
+        container: tableContainerRef.current,
+        secondaryContainer: topScrollRef.current,
+        stopScrollAnimation,
+        lockSliderSync,
+        scheduleUnlockSliderSync,
+        syncScrollStateFromPosition,
       });
     },
-    [stopScrollAnimation, syncScrollStateFromPosition]
+    [stopScrollAnimation, lockSliderSync, scheduleUnlockSliderSync, syncScrollStateFromPosition]
   );
+
+  // Separate non-passive wheel refs keep top and bottom slider bars independent.
+  const topSliderWheelRef = useNonPassiveWheel<HTMLDivElement>(handleSliderBarWheel);
+  const bottomSliderWheelRef = useNonPassiveWheel<HTMLDivElement>(handleSliderBarWheel);
 
   const renderTableSlider = (position: 'top' | 'bottom') => {
     const displayPercent = Math.round(scrollPercent);
     return (
       <div
-        onWheel={handleSliderBarWheel}
+        ref={position === 'top' ? topSliderWheelRef : bottomSliderWheelRef}
         data-testid={`employee-table-slider-bar-${position}`}
-        className={`px-4 py-2.5 bg-[var(--nx-field)] border-[var(--nx-hairline)] flex flex-wrap items-center justify-between gap-3 text-xs select-none ${
+        className={`px-3 sm:px-4 py-2.5 bg-[var(--nx-field)] border-[var(--nx-hairline)] flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 text-xs select-none ${
           position === 'top' ? 'border-b rounded-t-[22px]' : 'border-t'
         }`}
       >
         {/* Label & Status Pill */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 font-bold text-[var(--nx-text)]">
-            <MoveHorizontal className="w-4 h-4 text-[var(--nx-brand)] shrink-0" />
-            <span className="text-[11px] uppercase tracking-wider font-bold text-[var(--nx-brand)]">
+        <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 font-bold text-[var(--nx-ink)]">
+            <MoveHorizontal className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
+            <span className="text-[11px] uppercase tracking-wider font-bold text-[var(--nx-ink)]">
               {position === 'top' ? 'Side-Scroll Atas' : 'Side-Scroll Bawah'}:
             </span>
           </div>
 
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium font-mono border border-[var(--nx-hairline)] bg-[var(--nx-surface)] text-[var(--nx-text-2)] transition-colors nx-tabular">
+          <span className="text-[11px] font-medium font-mono text-[var(--nx-ink)] transition-colors nx-tabular">
             {displayPercent <= 2 ? (
               <span className="inline-flex items-center gap-1">
                 <MapPin className="w-3 h-3 shrink-0" />
@@ -600,13 +708,13 @@ export function AdminEmployeesPage() {
         </div>
 
         {/* Controls: Prev, Range Slider, Next, Jump to End */}
-        <div className="flex items-center gap-2 flex-1 max-w-lg min-w-[260px]">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-1 max-w-lg min-w-0 w-full sm:w-auto">
           {/* Jump to start */}
           <button
             type="button"
             onClick={handleScrollToStart}
             disabled={!canScrollLeft}
-            className="p-1.5 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] disabled:opacity-30 disabled:cursor-not-allowed hover:border-[var(--nx-brand)] hover:text-[var(--nx-brand)] cursor-pointer transition-colors"
+            className="p-1.5 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] disabled:opacity-30 disabled:cursor-not-allowed hover:border-[var(--nx-ink)] cursor-pointer transition-colors"
             title="Geser ke Awal (Paling Kiri)"
             aria-label="Geser ke Awal"
           >
@@ -618,7 +726,7 @@ export function AdminEmployeesPage() {
             type="button"
             onClick={handleScrollLeft}
             disabled={!canScrollLeft}
-            className="px-2.5 py-1 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] disabled:opacity-30 disabled:cursor-not-allowed hover:border-[var(--nx-brand)] hover:text-[var(--nx-brand)] cursor-pointer flex items-center gap-1 text-[11px] font-bold transition-colors"
+            className="px-2.5 py-1 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] disabled:opacity-30 disabled:cursor-not-allowed hover:border-[var(--nx-ink)] cursor-pointer flex items-center gap-1 text-[11px] font-bold transition-colors"
             title="Geser Kiri (-300px)"
             aria-label="Geser Kiri"
           >
@@ -649,7 +757,7 @@ export function AdminEmployeesPage() {
             type="button"
             onClick={handleScrollRight}
             disabled={!canScrollRight}
-            className="px-2.5 py-1 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] disabled:opacity-30 disabled:cursor-not-allowed hover:border-[var(--nx-brand)] hover:text-[var(--nx-brand)] cursor-pointer flex items-center gap-1 text-[11px] font-bold transition-colors"
+            className="px-2.5 py-1 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] disabled:opacity-30 disabled:cursor-not-allowed hover:border-[var(--nx-ink)] cursor-pointer flex items-center gap-1 text-[11px] font-bold transition-colors"
             title="Geser Kanan (+300px)"
             aria-label="Geser Kanan"
           >
@@ -842,14 +950,12 @@ export function AdminEmployeesPage() {
     return (
       <div className="min-h-[50vh] flex items-center justify-center p-6" data-testid="scope-guard-denied">
         <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] rounded-[24px] p-8 max-w-md w-full text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] flex items-center justify-center mx-auto">
-            <ShieldAlert className="w-7 h-7" />
-          </div>
+          <ShieldAlert className="w-8 h-8 text-[var(--nx-ink)] mx-auto" />
           <div className="space-y-1">
-            <h2 className="text-base font-bold text-[var(--nx-text)]">
+            <h2 className="text-base font-bold text-[var(--nx-ink)]">
               Akses Dibatasi
             </h2>
-            <p className="text-xs text-[var(--nx-text-2)] leading-relaxed">
+            <p className="text-xs text-[var(--nx-ink)] leading-relaxed">
               Role akun Anda tidak memiliki kewenangan untuk mengakses Data Master Pegawai. Hanya Admin HR dan Super Admin yang berhak melihat data pegawai secara keseluruhan.
             </p>
           </div>
@@ -910,9 +1016,9 @@ export function AdminEmployeesPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <button
             onClick={() => setSelectedEmployee(null)}
-            className="flex items-center gap-2 text-xs font-bold text-[var(--nx-text)] hover:text-[var(--nx-brand)] hover:border-[var(--nx-brand)] transition-colors cursor-pointer bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-4 py-2.5 rounded-[14px] self-start"
+            className="flex items-center gap-2 text-xs font-bold text-[var(--nx-ink)] hover:border-[var(--nx-ink)] transition-colors cursor-pointer bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-4 py-2.5 rounded-[14px] self-start"
           >
-            <ArrowLeft className="w-4 h-4 text-[var(--nx-brand)] rtl:rotate-180" />
+            <ArrowLeft className="w-4 h-4 text-[var(--nx-ink)] rtl:rotate-180" />
             <span>{isAr ? '← العودة إلى قائمة الموظفين' : '← Kembali ke Daftar Pegawai'}</span>
           </button>
 
@@ -920,9 +1026,9 @@ export function AdminEmployeesPage() {
             {/* Ubah Status */}
             <button
               onClick={() => handleToggleEmployeeStatus(selectedEmployee)}
-              className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] hover:border-[var(--nx-brand)] rounded-[14px] text-xs font-semibold px-3.5 py-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] hover:border-[var(--nx-ink)] rounded-[14px] text-xs font-semibold px-3.5 py-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
               <span>{isAr ? 'تغيير الحالة' : 'Ubah Status'}</span>
             </button>
 
@@ -934,18 +1040,18 @@ export function AdminEmployeesPage() {
                   activeTab === 'ringkasan' ? 'identitas' : activeTab
                 )
               }
-              className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] hover:border-[var(--nx-brand)] rounded-[14px] text-xs font-semibold px-3.5 py-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] hover:border-[var(--nx-ink)] rounded-[14px] text-xs font-semibold px-3.5 py-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Edit3 className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+              <Edit3 className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
               <span>{isAr ? 'تعديل البيانات' : 'Edit Formulir'}</span>
             </button>
 
             {/* Buat Surat */}
             <button
               onClick={() => setIsSuratModalOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-[14px] text-xs font-semibold bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] hover:border-[var(--nx-brand)] transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-[14px] text-xs font-semibold bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] hover:border-[var(--nx-ink)] transition-colors cursor-pointer"
             >
-              <FileText className="w-3.5 h-3.5 text-[var(--nx-text-2)]" />
+              <FileText className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
               <span>{isAr ? 'إنشاء خطاب' : 'Buat Surat'}</span>
             </button>
 
@@ -961,93 +1067,93 @@ export function AdminEmployeesPage() {
             {/* Cetak */}
             <button
               onClick={() => window.print()}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-[14px] text-xs font-semibold bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] hover:border-[var(--nx-brand)] transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-[14px] text-xs font-semibold bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] hover:border-[var(--nx-ink)] transition-colors cursor-pointer"
             >
-              <Printer className="w-3.5 h-3.5" />
+              <Printer className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
               <span>{isAr ? 'طباعة' : 'Cetak'}</span>
             </button>
           </div>
         </div>
 
         {/* Institution Kop Surat Card */}
-        <div className="bg-[var(--nx-surface)] p-5 sm:p-6 rounded-[24px] space-y-4 border border-[var(--nx-hairline)]">
+        <div className="bg-[var(--nx-surface)] p-5 sm:p-6 rounded-[24px] space-y-4 border border-[var(--nx-hairline)] text-[var(--nx-ink)]">
           <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-start">
-            <div className="w-16 h-16 rounded-2xl bg-[var(--nx-brand)] text-white flex items-center justify-center font-bold text-xl tracking-tight shrink-0">
+            <div className="w-16 h-16 rounded-2xl bg-[var(--nx-ink)] text-[var(--nx-on-ink)] flex items-center justify-center font-bold text-xl tracking-tight shrink-0">
               AT
             </div>
             <div className="flex-1 min-w-0">
-              <h2 className="text-base sm:text-lg font-bold tracking-wide text-[var(--nx-text)] uppercase">
+              <h2 className="text-base sm:text-lg font-bold tracking-wide text-[var(--nx-ink)] uppercase">
                 YAYASAN PONDOK PESANTREN AT-TIBYAN
               </h2>
-              <p className="text-xs font-bold text-[var(--nx-brand)] uppercase tracking-wider">
+              <p className="text-xs font-bold text-[var(--nx-ink)] uppercase tracking-wider">
                 MADRASAH TSANAWIYAH & MADRASAH ALIYAH — HR HUB
               </p>
-              <p className="text-[11px] text-[var(--nx-text-2)] mt-1">
+              <p className="text-[11px] text-[var(--nx-ink)] mt-1">
                 Jl. Pesantren No. 01, Kompleks Ponpes At-Tibyan, Deli Serdang, Sumatera Utara • Telp: (021) 8790-XXXX / 0812-XXXX-XXXX
               </p>
-              <p className="text-[10px] text-[var(--nx-text-3)] font-mono mt-0.5">
+              <p className="text-[10px] text-[var(--nx-ink)] font-mono mt-0.5">
                 NSM MTs: 121232010001 | NSM MA: 131232010002 | NPSN: 20270001
               </p>
             </div>
           </div>
-          <div className="h-[2px] bg-[var(--nx-brand)] rounded-full w-full" />
+          <div className="h-[2px] bg-[var(--nx-ink)] rounded-full w-full" />
         </div>
 
         {/* Profile Header Card */}
-        <div className="bg-[var(--nx-surface)] p-5 sm:p-6 rounded-[24px] border border-[var(--nx-hairline)]">
+        <div className="bg-[var(--nx-surface)] p-5 sm:p-6 rounded-[24px] border border-[var(--nx-hairline)] text-[var(--nx-ink)]">
           <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6">
             {/* Pas Foto Frame */}
-            <div className="w-28 h-36 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex flex-col items-center justify-center text-[var(--nx-text-3)] p-2 shrink-0">
-              <User className="w-12 h-12 stroke-[1.25] text-[var(--nx-text-3)]" />
-              <span className="text-[10px] font-bold uppercase tracking-wider mt-2 text-[var(--nx-text-3)]">
+            <div className="w-28 h-36 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex flex-col items-center justify-center text-[var(--nx-ink)] p-2 shrink-0">
+              <User className="w-12 h-12 stroke-[1.25] text-[var(--nx-ink)]" />
+              <span className="text-[11px] font-bold uppercase tracking-wider mt-2 text-[var(--nx-ink)]">
                 PAS FOTO
               </span>
             </div>
 
             {/* Profile Info */}
             <div className="flex-1 text-center sm:text-start space-y-2 min-w-0">
-              <h1 className="text-2xl sm:text-3xl font-bold text-[var(--nx-text)] tracking-tight">
+              <h1 className="nx-display-title text-[var(--nx-ink)]">
                 {displayFullNameWithTitles}
               </h1>
 
               {/* Identification details */}
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1 text-xs font-mono text-[var(--nx-text-2)]">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1 text-xs font-mono text-[var(--nx-ink)]">
                 <span>
-                  <strong className="text-[var(--nx-text)]">NIP:</strong>{' '}
+                  <strong className="text-[var(--nx-ink)]">NIP:</strong>{' '}
                   {selectedEmployee.nip || '-'}
                 </span>
                 <span>
-                  <strong className="text-[var(--nx-text)]">KODE:</strong>{' '}
+                  <strong className="text-[var(--nx-ink)]">KODE:</strong>{' '}
                   {selectedEmployee.employee_code}
                 </span>
                 <span>
-                  <strong className="text-[var(--nx-text)]">NIK:</strong>{' '}
+                  <strong className="text-[var(--nx-ink)]">NIK:</strong>{' '}
                   {selectedEmployee.nik}
                 </span>
               </div>
 
               {/* Status and Unit Badges */}
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-1">
                 {selectedEmployee.primary_assignment?.unit?.name || selectedEmployee.primary_assignment?.position?.name ? (
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-[var(--nx-brand)] text-white">
+                  <span className="text-xs font-bold text-[var(--nx-ink)]">
                     {selectedEmployee.primary_assignment?.unit?.name && selectedEmployee.primary_assignment?.position?.name
                       ? `${selectedEmployee.primary_assignment.unit.name} — ${selectedEmployee.primary_assignment.position.name}`
                       : selectedEmployee.primary_assignment?.unit?.name || selectedEmployee.primary_assignment?.position?.name}
                   </span>
                 ) : (
-                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
+                  <span className="text-xs font-semibold text-[var(--nx-ink)]">
                     Belum Ada Unit & Jabatan
                   </span>
                 )}
 
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
-                  {isFemale ? 'Putri (Akhwat)' : 'Putra (Ikhwan)'}
+                <span className="text-[11px] font-medium text-[var(--nx-ink)]">
+                  • {isFemale ? 'Putri (Akhwat)' : 'Putra (Ikhwan)'}
                 </span>
 
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--nx-ink)]">
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      selectedEmployee.active ? 'bg-emerald-600' : 'bg-rose-600'
+                      selectedEmployee.active ? 'bg-[var(--nx-ink)]' : 'border border-[var(--nx-ink)] bg-transparent'
                     }`}
                   />
                   <span>Status: {selectedEmployee.active ? 'Aktif' : 'Nonaktif'}</span>
@@ -1061,7 +1167,7 @@ export function AdminEmployeesPage() {
         <div
           role="tablist"
           aria-label="Kategori Data Pegawai"
-          className="flex flex-wrap items-center gap-1.5 p-1.5 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] rounded-[20px] overflow-x-auto"
+          className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 p-1.5 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] rounded-[20px] w-full sm:w-fit max-w-full"
         >
           {[
             { id: 'ringkasan', label: 'Ringkasan', icon: Building2 },
@@ -1079,14 +1185,14 @@ export function AdminEmployeesPage() {
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setActiveTab(tab.id as typeof activeTab)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] min-w-0 w-full sm:w-auto flex items-center justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 rounded-[14px] text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                   isActive
-                    ? 'bg-[var(--nx-brand)] text-white'
-                    : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-field)] border border-transparent'
+                    ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                    : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)] border border-transparent'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{tab.label}</span>
               </button>
             );
           })}
@@ -1098,22 +1204,22 @@ export function AdminEmployeesPage() {
             {/* 4 Metric Cards */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
               {/* Status */}
-              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 rounded-[20px] space-y-1">
-                <span className="text-[10px] uppercase font-bold text-[var(--nx-text-3)] tracking-wider">
+              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 rounded-[20px] space-y-1 text-[var(--nx-ink)]">
+                <span className="text-[10px] uppercase font-bold text-[var(--nx-ink)] tracking-wider">
                   STATUS PEGAWAI
                 </span>
                 <div className="flex items-center justify-between pt-1">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--nx-ink)]">
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${
-                        selectedEmployee.active ? 'bg-emerald-600' : 'bg-rose-600'
+                        selectedEmployee.active ? 'bg-[var(--nx-ink)]' : 'border border-[var(--nx-ink)] bg-transparent'
                       }`}
                     />
                     <span>{selectedEmployee.active ? 'Aktif' : 'Nonaktif'}</span>
                   </span>
                   <button
                     onClick={() => handleToggleEmployeeStatus(selectedEmployee)}
-                    className="text-xs text-[var(--nx-brand)] font-bold hover:underline cursor-pointer"
+                    className="text-xs text-[var(--nx-ink)] font-bold hover:underline cursor-pointer"
                   >
                     Ubah
                   </button>
@@ -1121,39 +1227,39 @@ export function AdminEmployeesPage() {
               </div>
 
               {/* Jabatan & Unit */}
-              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 rounded-[20px] space-y-1">
-                <span className="text-[10px] uppercase font-bold text-[var(--nx-text-3)] tracking-wider">
+              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 rounded-[20px] space-y-1 text-[var(--nx-ink)]">
+                <span className="text-[10px] uppercase font-bold text-[var(--nx-ink)] tracking-wider">
                   JABATAN & UNIT
                 </span>
-                <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[var(--nx-text)] truncate pt-1">
-                  <GraduationCap className="w-4 h-4 text-[var(--nx-brand)] shrink-0" />
-                  <span className={selectedEmployee.primary_assignment?.position?.name ? '' : 'text-[var(--nx-text-3)] font-normal'}>
+                <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[var(--nx-ink)] truncate pt-1">
+                  <GraduationCap className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
+                  <span className={selectedEmployee.primary_assignment?.position?.name ? '' : 'text-[var(--nx-ink)] font-normal'}>
                     {selectedEmployee.primary_assignment?.position?.name || 'Belum Dikonfigurasi'}
                   </span>
                 </div>
               </div>
 
               {/* Kualitas Data */}
-              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 rounded-[20px] space-y-1">
-                <span className="text-[10px] uppercase font-bold text-[var(--nx-text-3)] tracking-wider">
+              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 rounded-[20px] space-y-1 text-[var(--nx-ink)]">
+                <span className="text-[10px] uppercase font-bold text-[var(--nx-ink)] tracking-wider">
                   KUALITAS DATA
                 </span>
-                <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[var(--nx-success)] pt-1">
-                  <CheckCircle2 className="w-4 h-4" />
+                <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[var(--nx-ink)] pt-1">
+                  <CheckCircle2 className="w-4 h-4 text-[var(--nx-ink)]" />
                   <span>Valid (Terverifikasi)</span>
                 </div>
               </div>
 
               {/* Kelengkapan Profil */}
-              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 rounded-[20px] space-y-1">
-                <span className="text-[10px] uppercase font-bold text-[var(--nx-text-3)] tracking-wider">
+              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 sm:p-5 rounded-[20px] space-y-1 text-[var(--nx-ink)]">
+                <span className="text-[10px] uppercase font-bold text-[var(--nx-ink)] tracking-wider">
                   KELENGKAPAN PROFIL
                 </span>
                 <div className="flex items-center justify-between pt-1">
-                  <span className="text-lg font-bold text-[var(--nx-brand)] nx-tabular">
+                  <span className="text-lg font-bold text-[var(--nx-ink)] nx-tabular">
                     {completeness.percentage}%
                   </span>
-                  <span className="text-[10px] text-[var(--nx-text-3)] font-mono nx-tabular">
+                  <span className="text-[10px] text-[var(--nx-ink)] font-mono nx-tabular">
                     {completeness.filled}/{completeness.total} field
                   </span>
                 </div>
@@ -1161,14 +1267,14 @@ export function AdminEmployeesPage() {
             </div>
 
             {/* Indikator Kelengkapan per Kategori (Sesuai 5 Tab Modal Edit Data Pegawai) */}
-            <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 sm:p-6 rounded-[24px] space-y-4">
+            <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 sm:p-6 rounded-[24px] space-y-4 text-[var(--nx-ink)]">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-xs sm:text-sm font-bold text-[var(--nx-text)] uppercase tracking-wider flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[var(--nx-brand)]" />
+                  <h3 className="text-xs sm:text-sm font-bold text-[var(--nx-ink)] uppercase tracking-wider flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[var(--nx-ink)]" />
                     <span>INDIKATOR KELENGKAPAN PER KATEGORI</span>
                   </h3>
-                  <p className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+                  <p className="text-[11px] text-[var(--nx-ink)] mt-0.5">
                     Klik kategori untuk melihat atau melengkapi data sesuai kolom formulir pegawai
                   </p>
                 </div>
@@ -1179,23 +1285,23 @@ export function AdminEmployeesPage() {
                   <button
                     key={cat.tab}
                     onClick={() => setActiveTab(cat.tab)}
-                    className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl text-start space-y-2 hover:border-[var(--nx-brand)] transition-colors cursor-pointer group"
+                    className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl text-start space-y-2 hover:border-[var(--nx-ink)] transition-colors cursor-pointer group text-[var(--nx-ink)]"
                   >
-                    <div className="flex items-center justify-between text-xs font-bold text-[var(--nx-text)]">
+                    <div className="flex items-center justify-between text-xs font-bold text-[var(--nx-ink)]">
                       <span>{cat.title}</span>
-                      <span className="text-[var(--nx-brand)] font-mono nx-tabular">
+                      <span className="text-[var(--nx-ink)] font-mono nx-tabular">
                         {cat.pct}%
                       </span>
                     </div>
                     <div className="w-full bg-[var(--nx-hairline)] h-2 rounded-full overflow-hidden">
                       <div
-                        className="bg-[var(--nx-brand)] h-full rounded-full transition-all duration-500"
+                        className="bg-[var(--nx-ink)] h-full rounded-full transition-all duration-500"
                         style={{ width: `${cat.pct}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[10px] text-[var(--nx-text-2)]">
+                    <div className="flex items-center justify-between text-[10px] text-[var(--nx-ink)]">
                       <span>{cat.count}</span>
-                      <span className="text-[var(--nx-brand)] inline-block group-hover:translate-x-0.5 rtl:rotate-180 transition-transform">→</span>
+                      <span className="text-[var(--nx-ink)] inline-block group-hover:translate-x-0.5 rtl:rotate-180 transition-transform">→</span>
                     </div>
                   </button>
                 ))}
@@ -1205,61 +1311,61 @@ export function AdminEmployeesPage() {
             {/* Key Data 2-Column Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Left: Data Identitas Kunci */}
-              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 sm:p-6 rounded-[24px] space-y-3">
-                <h3 className="text-xs sm:text-sm font-bold text-[var(--nx-text)] uppercase tracking-wider flex items-center gap-2 border-b border-[var(--nx-hairline)] pb-2.5">
-                  <User className="w-4 h-4 text-[var(--nx-brand)]" />
+              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 sm:p-6 rounded-[24px] space-y-3 text-[var(--nx-ink)]">
+                <h3 className="text-xs sm:text-sm font-bold text-[var(--nx-ink)] uppercase tracking-wider flex items-center gap-2 border-b border-[var(--nx-hairline)] pb-2.5">
+                  <User className="w-4 h-4 text-[var(--nx-ink)]" />
                   <span>Data Identitas Kunci</span>
                 </h3>
 
                 <div className="space-y-2.5 text-xs">
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">NIP / NIPTY</span>
-                    <span className="font-mono font-bold text-[var(--nx-text)]">
+                    <span className="text-[var(--nx-ink)]">NIP / NIPTY</span>
+                    <span className="font-mono font-bold text-[var(--nx-ink)]">
                       {selectedEmployee.nip || '-'}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Nomor Induk Kependudukan (NIK)</span>
-                    <span className="font-mono font-bold text-[var(--nx-text)]">
+                    <span className="text-[var(--nx-ink)]">Nomor Induk Kependudukan (NIK)</span>
+                    <span className="font-mono font-bold text-[var(--nx-ink)]">
                       {selectedEmployee.nik || '-'}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Jenis Kelamin</span>
-                    <span className="font-semibold text-[var(--nx-text)]">
+                    <span className="text-[var(--nx-ink)]">Jenis Kelamin</span>
+                    <span className="font-semibold text-[var(--nx-ink)]">
                       {selectedEmployee.gender === 'P'
                         ? 'Perempuan (Akhwat / Putri)'
                         : 'Laki-laki (Ikhwan / Putra)'}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Tempat, Tanggal Lahir</span>
-                    <span className="font-semibold text-[var(--nx-text)]">
+                    <span className="text-[var(--nx-ink)]">Tempat, Tanggal Lahir</span>
+                    <span className="font-semibold text-[var(--nx-ink)]">
                       {selectedEmployee.birth_place || '-'}, {selectedEmployee.birth_date || '-'}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Agama & Golongan Darah</span>
-                    <span className="font-semibold text-[var(--nx-text)]">
+                    <span className="text-[var(--nx-ink)]">Agama & Golongan Darah</span>
+                    <span className="font-semibold text-[var(--nx-ink)]">
                       {selectedEmployee.religion || 'Islam'} (Golongan Darah:{' '}
                       {selectedEmployee.blood_type || '-'})
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Riwayat Pendidikan</span>
-                    <span className="font-bold text-[var(--nx-brand)] text-end max-w-[220px]">
+                    <span className="text-[var(--nx-ink)]">Riwayat Pendidikan</span>
+                    <span className="font-bold text-[var(--nx-ink)] text-end max-w-[220px]">
                       {eduText || 'Belum Tercatat'}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Status Pernikahan</span>
-                    <span className="font-semibold text-[var(--nx-text)]">
+                    <span className="text-[var(--nx-ink)]">Status Pernikahan</span>
+                    <span className="font-semibold text-[var(--nx-ink)]">
                       {maritalStatusLabel}
                     </span>
                   </div>
                   <div className="flex justify-between py-1">
-                    <span className="text-[var(--nx-text-2)]">Masa Kerja</span>
-                    <span className="font-semibold text-[var(--nx-brand)]">
+                    <span className="text-[var(--nx-ink)]">Masa Kerja</span>
+                    <span className="font-semibold text-[var(--nx-ink)]">
                       {selectedEmployee.tenure_text || 'Aktif Sejak ' + selectedEmployee.joined_date}
                     </span>
                   </div>
@@ -1267,62 +1373,62 @@ export function AdminEmployeesPage() {
               </div>
 
               {/* Right: Domisili & Kontak Utama */}
-              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 sm:p-6 rounded-[24px] space-y-3">
-                <h3 className="text-xs sm:text-sm font-bold text-[var(--nx-text)] uppercase tracking-wider flex items-center gap-2 border-b border-[var(--nx-hairline)] pb-2.5">
-                  <MapPin className="w-4 h-4 text-[var(--nx-brand)]" />
+              <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-5 sm:p-6 rounded-[24px] space-y-3 text-[var(--nx-ink)]">
+                <h3 className="text-xs sm:text-sm font-bold text-[var(--nx-ink)] uppercase tracking-wider flex items-center gap-2 border-b border-[var(--nx-hairline)] pb-2.5">
+                  <MapPin className="w-4 h-4 text-[var(--nx-ink)]" />
                   <span>Domisili, Kontak & Rekening Utama</span>
                 </h3>
 
                 <div className="space-y-2.5 text-xs">
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Nomor WhatsApp / Handphone</span>
-                    <span className="font-mono font-bold text-[var(--nx-brand)]">
+                    <span className="text-[var(--nx-ink)]">Nomor WhatsApp / Handphone</span>
+                    <span className="font-mono font-bold text-[var(--nx-ink)]">
                       {selectedEmployee.phone ? (
                         <a
-                          href={`https://wa.me/${selectedEmployee.phone.replace(/^0/, '62')}`}
+                          href={`https://wa.me/${selectedEmployee.phone.replace(/[^0-9]/g, '').replace(/^0/, '62')}`}
                           target="_blank"
                           rel="noreferrer"
                           className="hover:underline flex items-center gap-1.5"
                         >
-                          <Phone className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />
+                          <Phone className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
                           <span>{selectedEmployee.phone}</span>
                         </a>
                       ) : (
-                        <span className="text-[var(--nx-danger)] italic">Belum diisi</span>
+                        <span className="text-[var(--nx-ink)] italic">Belum diisi</span>
                       )}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Alamat Email Resmi / Internal</span>
-                    <span className="font-mono text-[var(--nx-text)]">
+                    <span className="text-[var(--nx-ink)]">Alamat Email Resmi / Internal</span>
+                    <span className="font-mono text-[var(--nx-ink)]">
                       {selectedEmployee.email || '-'}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Alamat Domisili Lengkap Saat Ini</span>
-                    <span className="font-semibold text-[var(--nx-text)] text-end max-w-[220px]">
+                    <span className="text-[var(--nx-ink)]">Alamat Domisili Lengkap Saat Ini</span>
+                    <span className="font-semibold text-[var(--nx-ink)] text-end max-w-[220px]">
                       {selectedEmployee.address || '-'}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Kontak Darurat</span>
-                    <span className="font-semibold text-[var(--nx-text)] text-end">
+                    <span className="text-[var(--nx-ink)]">Kontak Darurat</span>
+                    <span className="font-semibold text-[var(--nx-ink)] text-end">
                       {selectedEmployee.emergency_contact?.name
                         ? `${selectedEmployee.emergency_contact.name} (${selectedEmployee.emergency_contact.phone || '-'})`
                         : 'Belum diisi'}
                     </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-[var(--nx-hairline)]">
-                    <span className="text-[var(--nx-text-2)]">Rekening Bank Penggajian</span>
-                    <span className="font-mono font-semibold text-[var(--nx-text)] text-end">
+                    <span className="text-[var(--nx-ink)]">Rekening Bank Penggajian</span>
+                    <span className="font-mono font-semibold text-[var(--nx-ink)] text-end">
                       {selectedEmployee.bank_account?.account_number
                         ? `${selectedEmployee.bank_account.bank_name || 'Bank'} • ${selectedEmployee.bank_account.account_number}`
                         : 'Belum diisi'}
                     </span>
                   </div>
                   <div className="flex justify-between py-1">
-                    <span className="text-[var(--nx-text-2)]">Nomor SK Pengangkatan</span>
-                    <span className="font-mono font-semibold text-[var(--nx-text)] text-end">
+                    <span className="text-[var(--nx-ink)]">Nomor SK Pengangkatan</span>
+                    <span className="font-mono font-semibold text-[var(--nx-ink)] text-end">
                       {selectedEmployee.sk_number || 'Belum diisi'}
                     </span>
                   </div>
@@ -1334,10 +1440,10 @@ export function AdminEmployeesPage() {
 
         {/* Tab 1: 1. Identitas Pokok (Sesuai Tab 1 Modal Edit Data Pegawai) */}
         {activeTab === 'identitas' && (
-          <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-6 rounded-[24px] space-y-4">
+          <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-6 rounded-[24px] space-y-4 text-[var(--nx-ink)]">
             <div className="flex items-center justify-between border-b border-[var(--nx-hairline)] pb-3">
-              <h3 className="text-sm font-bold text-[var(--nx-text)] uppercase tracking-wider flex items-center gap-2">
-                <User className="w-4 h-4 text-[var(--nx-brand)]" />
+              <h3 className="text-sm font-bold text-[var(--nx-ink)] uppercase tracking-wider flex items-center gap-2">
+                <User className="w-4 h-4 text-[var(--nx-ink)]" />
                 <span>1. Identitas Pokok Pegawai</span>
               </h3>
               <button
@@ -1352,78 +1458,78 @@ export function AdminEmployeesPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Gelar Depan</span>
-                <div className="font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Gelar Depan</span>
+                <div className="font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.title_prefix || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Nama Lengkap (Sesuai KTP / Ijazah)
                 </span>
-                <div className="font-bold text-[var(--nx-text)] text-sm">
+                <div className="font-bold text-[var(--nx-ink)] text-sm">
                   {selectedEmployee.full_name}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Gelar Belakang</span>
-                <div className="font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Gelar Belakang</span>
+                <div className="font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.title_suffix || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">NIK (16 Digit)</span>
-                <div className="font-mono font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">NIK (16 Digit)</span>
+                <div className="font-mono font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.nik || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">NIP / NIPTY</span>
-                <div className="font-mono font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">NIP / NIPTY</span>
+                <div className="font-mono font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.nip || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Kode Pegawai</span>
-                <div className="font-mono font-bold text-[var(--nx-brand)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Kode Pegawai</span>
+                <div className="font-mono font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.employee_code || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Jenis Kelamin</span>
-                <div className="font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Jenis Kelamin</span>
+                <div className="font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.gender === 'P'
                     ? 'Perempuan (Akhwat / Putri)'
                     : 'Laki-laki (Ikhwan / Putra)'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Status Pernikahan</span>
-                <div className="font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Status Pernikahan</span>
+                <div className="font-bold text-[var(--nx-ink)]">
                   {maritalStatusLabel}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Golongan Darah</span>
-                <div className="font-mono font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Golongan Darah</span>
+                <div className="font-mono font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.blood_type ? `Golongan ${selectedEmployee.blood_type}` : 'Belum Tercatat'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Tempat Lahir</span>
-                <div className="font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Tempat Lahir</span>
+                <div className="font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.birth_place || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Tanggal Lahir</span>
-                <div className="font-mono font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Tanggal Lahir</span>
+                <div className="font-mono font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.birth_date || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Agama</span>
-                <div className="font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Agama</span>
+                <div className="font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.religion || 'Islam'}
                 </div>
               </div>
@@ -1433,10 +1539,10 @@ export function AdminEmployeesPage() {
 
         {/* Tab 2: 2. Kepegawaian & SK (Sesuai Tab 2 Modal Edit Data Pegawai) */}
         {activeTab === 'kepegawaian' && (
-          <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-6 rounded-[24px] space-y-4">
+          <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-6 rounded-[24px] space-y-4 text-[var(--nx-ink)]">
             <div className="flex items-center justify-between border-b border-[var(--nx-hairline)] pb-3">
-              <h3 className="text-sm font-bold text-[var(--nx-text)] uppercase tracking-wider flex items-center gap-2">
-                <Award className="w-4 h-4 text-[var(--nx-brand)]" />
+              <h3 className="text-sm font-bold text-[var(--nx-ink)] uppercase tracking-wider flex items-center gap-2">
+                <Award className="w-4 h-4 text-[var(--nx-ink)]" />
                 <span>2. Kepegawaian & SK Pengangkatan</span>
               </h3>
               <button
@@ -1451,98 +1557,98 @@ export function AdminEmployeesPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Divisi Induk</span>
-                <div className="font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Divisi Induk</span>
+                <div className="font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.primary_assignment?.division?.name || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">Unit Kerja</span>
-                <div className="font-bold text-[var(--nx-text)]">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">Unit Kerja</span>
+                <div className="font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.primary_assignment?.unit?.name || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Jabatan Utama (Jabatan 1)
                 </span>
-                <div className="font-bold text-[var(--nx-text)]">
+                <div className="font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.primary_assignment?.position?.name || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Status Personel (Excel)
                 </span>
-                <div className={`font-bold ${selectedEmployee.personnel_status ? 'text-[var(--nx-brand)]' : 'text-[var(--nx-text-3)]'}`}>
+                <div className="font-bold text-[var(--nx-ink)]">
                   {staffConfig.getPersonnelStatusLabel(selectedEmployee.personnel_status)}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Status Kepegawaian
                 </span>
-                <div className="font-bold text-[var(--nx-brand)]">
+                <div className="font-bold text-[var(--nx-ink)]">
                   {employmentStatusLabel}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold flex items-center gap-1">
-                  <Fingerprint className="w-3 h-3 text-[var(--nx-brand)]" />
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold flex items-center gap-1">
+                  <Fingerprint className="w-3 h-3 text-[var(--nx-ink)]" />
                   <span>PIN Fingerprint Solution P208</span>
                 </span>
-                <div className="font-mono font-bold text-[var(--nx-brand)]">
+                <div className="font-mono font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.device_user_id
                     ? `PIN: ${selectedEmployee.device_user_id}`
                     : 'Belum Terpetakan'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Tanggal Mulai Kerja
                 </span>
-                <div className="font-mono font-bold text-[var(--nx-text)]">
+                <div className="font-mono font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.joined_date || '-'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Lama Kerja / Masa Kerja
                 </span>
-                <div className="font-bold text-[var(--nx-brand)]">
+                <div className="font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.tenure_text || 'Aktif'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Tanggal SK Pengangkatan
                 </span>
-                <div className="font-mono font-bold text-[var(--nx-text)]">
+                <div className="font-mono font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.sk_date || 'Belum Diisi'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-3.5 rounded-2xl space-y-1 sm:col-span-2 lg:col-span-3">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Nomor SK Pengangkatan Pegawai Terbaru
                 </span>
-                <div className="font-mono font-bold text-[var(--nx-text)]">
+                <div className="font-mono font-bold text-[var(--nx-ink)]">
                   {selectedEmployee.sk_number || 'Belum Diisi'}
                 </div>
               </div>
             </div>
 
             <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-4 rounded-2xl space-y-2">
-              <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+              <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                 Tugas Tambahan / Jabatan Sekunder (Jabatan 2, 3, 4)
               </span>
               {selectedEmployee.secondary_positions && selectedEmployee.secondary_positions.length > 0 ? (
-                <ul className="list-disc list-inside space-y-1 text-xs text-[var(--nx-text)] font-semibold">
+                <ul className="list-disc list-inside space-y-1 text-xs text-[var(--nx-ink)] font-semibold">
                   {selectedEmployee.secondary_positions.map((pos, i) => (
                     <li key={i}>{pos}</li>
                   ))}
                 </ul>
               ) : (
-                <div className="text-xs text-[var(--nx-text-2)] italic">
+                <div className="text-xs text-[var(--nx-ink)] italic">
                   Tidak ada tugas tambahan / jabatan sekunder tercatat
                 </div>
               )}
@@ -1552,10 +1658,10 @@ export function AdminEmployeesPage() {
 
         {/* Tab 3: 3. Kontak & Domisili (Sesuai Tab 3 Modal Edit Data Pegawai) */}
         {activeTab === 'kontak' && (
-          <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-6 rounded-[24px] space-y-4">
+          <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-6 rounded-[24px] space-y-4 text-[var(--nx-ink)]">
             <div className="flex items-center justify-between border-b border-[var(--nx-hairline)] pb-3">
-              <h3 className="text-sm font-bold text-[var(--nx-text)] uppercase tracking-wider flex items-center gap-2">
-                <Phone className="w-4 h-4 text-[var(--nx-brand)]" />
+              <h3 className="text-sm font-bold text-[var(--nx-ink)] uppercase tracking-wider flex items-center gap-2">
+                <Phone className="w-4 h-4 text-[var(--nx-ink)]" />
                 <span>3. Kontak & Domisili</span>
               </h3>
               <button
@@ -1570,26 +1676,26 @@ export function AdminEmployeesPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-4 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Nomor WhatsApp / Handphone
                 </span>
-                <div className="font-mono font-bold text-[var(--nx-brand)] text-sm">
+                <div className="font-mono font-bold text-[var(--nx-ink)] text-sm">
                   {selectedEmployee.phone || 'Belum Diisi'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-4 rounded-2xl space-y-1">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Alamat Email Resmi / Internal
                 </span>
-                <div className="font-mono font-bold text-[var(--nx-text)] text-sm">
+                <div className="font-mono font-bold text-[var(--nx-ink)] text-sm">
                   {selectedEmployee.email || 'Belum Diisi'}
                 </div>
               </div>
               <div className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] p-4 rounded-2xl space-y-1 sm:col-span-2">
-                <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold">
+                <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold">
                   Alamat Domisili Lengkap Saat Ini
                 </span>
-                <div className="font-bold text-[var(--nx-text)] text-sm">
+                <div className="font-bold text-[var(--nx-ink)] text-sm">
                   {selectedEmployee.address || 'Belum Diisi'}
                 </div>
               </div>
@@ -1597,32 +1703,32 @@ export function AdminEmployeesPage() {
 
             {/* Kontak Darurat (Emergency Contact) */}
             <div className="p-4 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-2">
-              <span className="font-bold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                 <Phone className="w-3.5 h-3.5" />
                 <span>Kontak Darurat (Emergency Contact)</span>
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs pt-1">
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Nama Kontak Darurat
                   </span>
-                  <span className="font-bold text-[var(--nx-text)]">
+                  <span className="font-bold text-[var(--nx-ink)]">
                     {selectedEmployee.emergency_contact?.name || 'Belum Diisi'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Hubungan Keluarga
                   </span>
-                  <span className="font-bold text-[var(--nx-text)]">
+                  <span className="font-bold text-[var(--nx-ink)]">
                     {selectedEmployee.emergency_contact?.relationship || 'Belum Diisi'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     No. Telepon Darurat
                   </span>
-                  <span className="font-mono font-bold text-[var(--nx-brand)]">
+                  <span className="font-mono font-bold text-[var(--nx-ink)]">
                     {selectedEmployee.emergency_contact?.phone || 'Belum Diisi'}
                   </span>
                 </div>
@@ -1633,10 +1739,10 @@ export function AdminEmployeesPage() {
 
         {/* Tab 4: 4. Keluarga & Bank (Sesuai Tab 4 Modal Edit Data Pegawai) */}
         {activeTab === 'keluarga_bank' && (
-          <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-6 rounded-[24px] space-y-4">
+          <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-6 rounded-[24px] space-y-4 text-[var(--nx-ink)]">
             <div className="flex items-center justify-between border-b border-[var(--nx-hairline)] pb-3">
-              <h3 className="text-sm font-bold text-[var(--nx-text)] uppercase tracking-wider flex items-center gap-2">
-                <Users className="w-4 h-4 text-[var(--nx-brand)]" />
+              <h3 className="text-sm font-bold text-[var(--nx-ink)] uppercase tracking-wider flex items-center gap-2">
+                <Users className="w-4 h-4 text-[var(--nx-ink)]" />
                 <span>4. Keluarga & Bank</span>
               </h3>
               <button
@@ -1651,32 +1757,32 @@ export function AdminEmployeesPage() {
 
             {/* Susunan Anggota Keluarga */}
             <div className="p-4 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-2">
-              <span className="font-bold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                 <Users className="w-3.5 h-3.5" />
                 <span>Susunan Anggota Keluarga</span>
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs pt-1">
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Status Pernikahan
                   </span>
-                  <span className="font-bold text-[var(--nx-text)] text-sm">
+                  <span className="font-bold text-[var(--nx-ink)] text-sm">
                     {maritalStatusLabel}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Nama Pasangan (Suami / Istri)
                   </span>
-                  <span className="font-bold text-[var(--nx-text)] text-sm">
+                  <span className="font-bold text-[var(--nx-ink)] text-sm">
                     {selectedEmployee.family_members?.spouse || 'Belum Diisi'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Jml. Tanggungan Anak
                   </span>
-                  <span className="font-bold text-[var(--nx-text)] text-sm">
+                  <span className="font-bold text-[var(--nx-ink)] text-sm">
                     {selectedEmployee.family_members?.children_count !== undefined
                       ? `${selectedEmployee.family_members.children_count} Anak`
                       : '0 Anak'}
@@ -1687,32 +1793,32 @@ export function AdminEmployeesPage() {
 
             {/* Rekening Bank Penggajian (Payroll) */}
             <div className="p-4 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-2">
-              <span className="font-bold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                 <CreditCard className="w-3.5 h-3.5" />
                 <span>Rekening Bank Penggajian (Payroll)</span>
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs pt-1">
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Nama Bank
                   </span>
-                  <span className="font-bold text-[var(--nx-text)]">
+                  <span className="font-bold text-[var(--nx-ink)]">
                     {selectedEmployee.bank_account?.bank_name || 'Belum Diisi'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Nomor Rekening
                   </span>
-                  <span className="font-mono font-bold text-[var(--nx-brand)]">
+                  <span className="font-mono font-bold text-[var(--nx-ink)]">
                     {selectedEmployee.bank_account?.account_number || 'Belum Diisi'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Atas Nama Rekening
                   </span>
-                  <span className="font-bold text-[var(--nx-text)]">
+                  <span className="font-bold text-[var(--nx-ink)]">
                     {selectedEmployee.bank_account?.account_holder || 'Belum Diisi'}
                   </span>
                 </div>
@@ -1723,10 +1829,10 @@ export function AdminEmployeesPage() {
 
         {/* Tab 5: 5. Riwayat Pendidikan (Sesuai Tab 5 Modal Edit Data Pegawai) */}
         {activeTab === 'pendidikan' && (
-          <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-6 rounded-[24px] space-y-4">
+          <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-6 rounded-[24px] space-y-4 text-[var(--nx-ink)]">
             <div className="flex items-center justify-between border-b border-[var(--nx-hairline)] pb-3">
-              <h3 className="text-sm font-bold text-[var(--nx-text)] uppercase tracking-wider flex items-center gap-2">
-                <GraduationCap className="w-4 h-4 text-[var(--nx-brand)]" />
+              <h3 className="text-sm font-bold text-[var(--nx-ink)] uppercase tracking-wider flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-[var(--nx-ink)]" />
                 <span>5. Riwayat Pendidikan & Kualifikasi Akademik</span>
               </h3>
               <button
@@ -1741,40 +1847,40 @@ export function AdminEmployeesPage() {
 
             {/* Kualifikasi Pendidikan Formal / Pesantren Terakhir */}
             <div className="p-4 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-3">
-              <span className="font-bold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                 <GraduationCap className="w-3.5 h-3.5" />
                 <span>Kualifikasi Pendidikan Formal / Pesantren Terakhir</span>
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Jenjang Pendidikan Terakhir
                   </span>
-                  <span className="font-bold text-[var(--nx-brand)] text-sm">
+                  <span className="font-bold text-[var(--nx-ink)] text-sm">
                     {detectedEduLevel}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Nama Sekolah / Kampus / Ma&apos;had
                   </span>
-                  <span className="font-bold text-[var(--nx-text)]">
+                  <span className="font-bold text-[var(--nx-ink)]">
                     {highestEdu?.institution_name || 'Belum Diisi'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Jurusan / Program Studi / Peminatan
                   </span>
-                  <span className="font-bold text-[var(--nx-text)]">
+                  <span className="font-bold text-[var(--nx-ink)]">
                     {highestEdu?.major || 'Belum Diisi'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-[var(--nx-text-3)] uppercase font-bold block">
+                  <span className="text-[10px] text-[var(--nx-ink)] uppercase font-bold block">
                     Tahun Kelulusan
                   </span>
-                  <span className="font-mono font-bold text-[var(--nx-text)]">
+                  <span className="font-mono font-bold text-[var(--nx-ink)]">
                     {highestEdu?.graduation_year || 'Belum Diisi'}
                   </span>
                 </div>
@@ -1784,12 +1890,12 @@ export function AdminEmployeesPage() {
             {/* Riwayat Pendidikan Per-Jenjang (Lengkap) */}
             <div className="p-4 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-2.5">
               <div className="flex items-center justify-between gap-2 border-b border-[var(--nx-hairline)] pb-1.5">
-                <span className="font-bold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+                <span className="font-bold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                   <GraduationCap className="w-3.5 h-3.5" />
                   <span>Riwayat Pendidikan Per-Jenjang (Lengkap)</span>
                 </span>
                 {selectedEmployee.education_records && selectedEmployee.education_records.length > 0 && (
-                  <span className="text-[10px] text-[var(--nx-brand)] font-bold">
+                  <span className="text-[10px] text-[var(--nx-ink)] font-bold">
                     {selectedEmployee.education_records.length} Jenjang Tercatat
                   </span>
                 )}
@@ -1800,29 +1906,29 @@ export function AdminEmployeesPage() {
                   {selectedEmployee.education_records.map((rec, idx) => (
                     <div
                       key={rec.id || idx}
-                      className="p-3 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                      className="p-3 rounded-xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[var(--nx-ink)]"
                     >
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="px-2 py-0.5 rounded-md bg-[var(--nx-field)] text-[var(--nx-text)] font-medium text-[11px] border border-[var(--nx-hairline)]">
-                            Jenjang: {rec.level}
+                          <span className="text-[var(--nx-ink)] font-semibold text-[11px]">
+                            Jenjang {rec.level} •
                           </span>
                           {rec.is_highest && (
-                            <span className="px-1.5 py-0.5 rounded-md bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] text-[10px] font-medium border border-[var(--nx-hairline)]">
-                              Pendidikan Terakhir
+                            <span className="text-[var(--nx-ink)] text-[11px] font-semibold">
+                              Pendidikan Terakhir •
                             </span>
                           )}
-                          <span className="font-bold text-[var(--nx-text)]">
+                          <span className="font-bold text-[var(--nx-ink)]">
                             {rec.institution_name || '-'}
                           </span>
                         </div>
-                        <div className="text-[11px] text-[var(--nx-text-2)] flex items-center gap-2 flex-wrap">
+                        <div className="text-[11px] text-[var(--nx-ink)] flex items-center gap-2 flex-wrap">
                           {rec.major && <span>Jurusan / Peminatan: {rec.major}</span>}
                           {rec.notes && <span className="italic">({rec.notes})</span>}
                         </div>
                       </div>
                       {rec.graduation_year && (
-                        <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-[var(--nx-field)] text-[var(--nx-text-2)] shrink-0 nx-tabular">
+                        <span className="font-mono text-[11px] font-semibold text-[var(--nx-ink)] shrink-0 nx-tabular">
                           Tahun Lulus: {rec.graduation_year}
                         </span>
                       )}
@@ -1830,7 +1936,7 @@ export function AdminEmployeesPage() {
                   ))}
                 </div>
               ) : (
-                <div className="text-xs text-[var(--nx-text-2)] italic">
+                <div className="text-xs text-[var(--nx-ink)] italic">
                   Belum ada rincian riwayat pendidikan per-jenjang yang ditambahkan.
                 </div>
               )}
@@ -1838,11 +1944,11 @@ export function AdminEmployeesPage() {
 
             {/* Sanad Keilmuan & Rincian Ringkas Riwayat Pendidikan */}
             <div className="p-4 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-1.5">
-              <span className="font-bold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+              <span className="font-bold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                 <GraduationCap className="w-3.5 h-3.5" />
                 <span>Sanad Keilmuan & Rincian Ringkas Riwayat Pendidikan</span>
               </span>
-              <div className="font-bold text-[var(--nx-text)] text-sm">
+              <div className="font-bold text-[var(--nx-ink)] text-sm">
                 {eduText || 'Belum Diisi'}
               </div>
             </div>
@@ -1850,7 +1956,7 @@ export function AdminEmployeesPage() {
         )}
 
         {/* Watermark Footer */}
-        <div className="flex flex-col sm:flex-row items-center justify-between text-[11px] text-[var(--nx-text-3)] pt-4 border-t border-[var(--nx-hairline)]">
+        <div className="flex flex-col sm:flex-row items-center justify-between text-[11px] text-[var(--nx-ink)] pt-4 border-t border-[var(--nx-hairline)]">
           <span>PWA Database Pegawai Ponpes At-Tibyan — Sumber Tunggal Master Data</span>
           <span className="font-mono">Dokumen ID: {selectedEmployee.id}</span>
         </div>
@@ -1877,25 +1983,25 @@ export function AdminEmployeesPage() {
               <div
                 role="dialog"
                 aria-modal="true"
-                className="w-full max-w-lg rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] p-5 sm:p-6 space-y-4 overflow-hidden"
+                className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] p-5 sm:p-6 space-y-4"
               >
                 <div className="w-10 h-1 rounded-full bg-[var(--nx-hairline-strong)] mx-auto mb-1 md:hidden" aria-hidden="true" />
                 <div className="flex items-center justify-between border-b border-[var(--nx-hairline)] pb-3">
-                  <h3 className="font-bold text-sm text-[var(--nx-text)] flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-[var(--nx-brand)]" />
+                  <h3 className="font-bold text-sm text-[var(--nx-ink)] flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-[var(--nx-ink)]" />
                     <span>Penerbitan Surat Resmi Pegawai</span>
                   </h3>
                   <button
                     onClick={() => setIsSuratModalOpen(false)}
-                    className="p-2 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] transition-colors cursor-pointer"
+                    className="p-2 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] transition-colors cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
                 <div className="space-y-3 text-xs">
-                  <p className="text-[var(--nx-text-2)]">
-                    Pilih jenis surat yang ingin diterbitkan untuk <strong className="text-[var(--nx-text)]">{selectedEmployee.full_name}</strong>:
+                  <p className="text-[var(--nx-ink)]">
+                    Pilih jenis surat yang ingin diterbitkan untuk <strong className="text-[var(--nx-ink)]">{selectedEmployee.full_name}</strong>:
                   </p>
                   <div className="space-y-2">
                     <button
@@ -1903,12 +2009,12 @@ export function AdminEmployeesPage() {
                         setIsSuratModalOpen(false);
                         window.print();
                       }}
-                      className="w-full text-start p-3 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] hover:border-[var(--nx-brand)] transition-colors cursor-pointer"
+                      className="w-full text-start p-3 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] hover:border-[var(--nx-ink)] transition-colors cursor-pointer"
                     >
-                      <div className="font-bold text-[var(--nx-text)]">
+                      <div className="font-bold text-[var(--nx-ink)]">
                         1. Surat Keputusan (SK) Pengangkatan / Penugasan
                       </div>
-                      <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+                      <div className="text-[11px] text-[var(--nx-ink)] mt-0.5">
                         Format resmi yayasan untuk SK jabatan {selectedEmployee.primary_assignment?.position?.name ? selectedEmployee.primary_assignment.position.name : 'Penugasan Pegawai'}
                       </div>
                     </button>
@@ -1918,12 +2024,12 @@ export function AdminEmployeesPage() {
                         setIsSuratModalOpen(false);
                         window.print();
                       }}
-                      className="w-full text-start p-3 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] hover:border-[var(--nx-brand)] transition-colors cursor-pointer"
+                      className="w-full text-start p-3 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] hover:border-[var(--nx-ink)] transition-colors cursor-pointer"
                     >
-                      <div className="font-bold text-[var(--nx-text)]">
+                      <div className="font-bold text-[var(--nx-ink)]">
                         2. Surat Keterangan Aktif Bekerja
                       </div>
-                      <div className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+                      <div className="text-[11px] text-[var(--nx-ink)] mt-0.5">
                         Untuk keperluan perbankan, visa, atau administrasi eksternal
                       </div>
                     </button>
@@ -1933,7 +2039,7 @@ export function AdminEmployeesPage() {
                 <div className="flex justify-end pt-2">
                   <button
                     onClick={() => setIsSuratModalOpen(false)}
-                    className="bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] hover:border-[var(--nx-hairline-strong)] px-4 py-2 text-xs font-semibold rounded-full transition-colors cursor-pointer"
+                    className="bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] px-4 py-2 text-xs font-semibold rounded-full transition-colors cursor-pointer"
                   >
                     Tutup
                   </button>
@@ -1950,89 +2056,101 @@ export function AdminEmployeesPage() {
   // VIEW 1: DATA MASTER PEGAWAI TABLE VIEW (MATCHING ATTACHED IMAGE 1)
   // =========================================================================
   return (
-    <div className="space-y-6">
-      {/* Top Header Section matching Image 1 */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[var(--nx-text)] tracking-tight">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
+      {/* Top Header Section */}
+      <div
+        className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3.5 sm:gap-4"
+        data-testid="employees-header"
+      >
+        <div className="min-w-0 2xl:flex-1">
+          <h1 className="nx-display-title [font-weight:var(--nx-display-weight,700)] text-[var(--nx-ink)] leading-tight">
             Data Master Pegawai
           </h1>
-          <p className="text-xs text-[var(--nx-text-2)] font-medium mt-0.5">
+          <p className="nx-page-subtitle mt-0.5 text-xs sm:text-sm leading-relaxed">
             Database terpusat dengan pencarian nama & unit/posisi terindeks ({filteredEmployees.length} total pegawai)
           </p>
         </div>
 
-        {/* Action Buttons matching Image 1 */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        {/* Action Buttons (Symmetric 2-col + full-width primary CTA on mobile; clean inline row on tablet/desktop) */}
+        <div
+          className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 w-full 2xl:w-auto shrink-0"
+          data-testid="employees-header-actions"
+        >
           {/* Segarkan Data */}
           <button
+            type="button"
             onClick={handleSyncSupabase}
             disabled={isSyncing}
-            className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-3.5 py-2 text-xs font-semibold rounded-[14px] flex items-center gap-1.5 text-[var(--nx-text)] hover:border-[var(--nx-brand)] transition-colors cursor-pointer disabled:opacity-50"
+            className="h-9 px-3 sm:px-3.5 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-xs sm:text-[13px] font-semibold rounded-full flex items-center justify-center gap-1.5 text-[var(--nx-ink)] hover:border-[var(--nx-ink)] whitespace-nowrap transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-50"
             title="Segarkan dan selaraskan data pegawai terbaru"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[var(--nx-brand)] ${isSyncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
             <span>{isSyncing ? 'Menyinkronkan...' : 'Segarkan Data'}</span>
           </button>
 
           {/* Import Excel */}
           <button
+            type="button"
             onClick={() => setIsImportModalOpen(true)}
-            className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-3.5 py-2 text-xs font-semibold rounded-[14px] flex items-center gap-1.5 text-[var(--nx-text)] hover:border-[var(--nx-brand)] transition-colors cursor-pointer"
+            className="h-9 px-3 sm:px-3.5 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-xs sm:text-[13px] font-semibold rounded-full flex items-center justify-center gap-1.5 text-[var(--nx-ink)] hover:border-[var(--nx-ink)] whitespace-nowrap transition-colors cursor-pointer active:scale-[0.98]"
           >
-            <Upload className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+            <Upload className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
             <span>Import Excel</span>
           </button>
 
           {/* Perbaiki Duplikat */}
           <button
+            type="button"
             onClick={handleDeduplicate}
-            className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] hover:border-[var(--nx-brand)] rounded-[14px] px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-9 px-3 sm:px-3.5 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] hover:border-[var(--nx-ink)] rounded-full text-xs sm:text-[13px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer active:scale-[0.98]"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[var(--nx-gold-2)]" />
+            <RiGitMergeLine className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
             <span>Perbaiki Duplikat</span>
           </button>
 
           {/* Master 5 Kolom Kepegawaian */}
           <button
+            type="button"
             onClick={() => setIsStaffConfigModalOpen(true)}
-            className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-3.5 py-2 text-xs font-semibold rounded-[14px] flex items-center gap-1.5 text-[var(--nx-text)] hover:border-[var(--nx-brand)] hover:text-[var(--nx-brand)] transition-colors cursor-pointer"
+            className="h-9 px-3 sm:px-3.5 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-xs sm:text-[13px] font-semibold rounded-full flex items-center justify-center gap-1.5 text-[var(--nx-ink)] hover:border-[var(--nx-ink)] whitespace-nowrap transition-colors cursor-pointer active:scale-[0.98]"
             title="Konfigurasi isi 5 kolom: Divisi, Unit, Jabatan Utama, Status Personel, Status Kepegawaian"
           >
-            <Settings2 className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+            <Settings2 className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
             <span>Master 5 Kolom</span>
           </button>
 
           {/* Tambah Pegawai */}
           <button
+            type="button"
             onClick={() => {
               setEditingEmployee(null);
               setIsCreateModalOpen(true);
             }}
-            className="px-4 py-2 text-xs font-bold rounded-full flex items-center gap-1.5 bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 transition-opacity cursor-pointer"
+            className="col-span-2 sm:col-span-1 h-9 px-4 text-xs sm:text-[13px] font-semibold rounded-full flex items-center justify-center gap-1.5 bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 whitespace-nowrap transition-all cursor-pointer active:scale-[0.98]"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5 shrink-0" />
             <span>Tambah Pegawai</span>
           </button>
         </div>
       </div>
 
-      {/* Full-width Search Bar matching Image 1 */}
-      <div className="space-y-3">
+      {/* Search Bar & Sub-Filter Panel */}
+      <div className="space-y-3 min-w-0">
         <div className="relative w-full">
-          <Search className="w-4 h-4 absolute start-4 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+          <Search className="w-4 h-4 absolute start-4 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Cari nama pegawai, NIK, NIP, atau wilayah..."
-            className="neuo-search-input w-full ps-11 pe-9 py-2.5 text-xs sm:text-sm h-11 placeholder:text-[var(--nx-text-3)] font-medium"
+            className="neuo-search-input w-full ps-11 pe-9 py-2.5 text-xs sm:text-sm h-11 placeholder:text-[var(--nx-ink)] placeholder:opacity-50 font-medium"
             aria-label="Cari data pegawai"
           />
           {searchTerm && (
             <button
+              type="button"
               onClick={() => setSearchTerm('')}
-              className="absolute end-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-text-2)] hover:text-[var(--nx-text)] text-xs cursor-pointer p-0.5 rounded"
+              className="absolute end-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] hover:opacity-80 text-xs cursor-pointer p-0.5 rounded"
               title="Hapus pencarian"
               aria-label="Hapus pencarian"
             >
@@ -2041,15 +2159,32 @@ export function AdminEmployeesPage() {
           )}
         </div>
 
-        {/* Sub-Filter Row matching Image 1 */}
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-xs font-bold uppercase tracking-wider text-[var(--nx-text)] me-1">
+        {/* Sub-Filter Panel (Structured 2-col grid on mobile, symmetric 5-col toolbar on laptop/desktop, single inline row on 2xl+) */}
+        <div
+          className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-2.5 sm:p-3.5 2xl:p-0 2xl:bg-transparent 2xl:border-0 2xl:rounded-none flex flex-col md:grid md:grid-cols-[1fr_auto] md:items-center 2xl:flex 2xl:flex-row 2xl:items-center 2xl:justify-between gap-2.5 md:gap-x-3 md:gap-y-2.5 text-xs min-w-0"
+          data-testid="employee-filters-panel"
+        >
+          <div
+            className="flex items-center justify-between md:justify-start gap-2 shrink-0 px-0.5 md:px-0 md:col-start-1 md:row-start-1"
+            data-testid="employee-filters-header"
+          >
+            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-[var(--nx-ink)] 2xl:me-1">
               FILTER:
             </span>
+            {activeFilterCount > 0 && (
+              <span className="2xl:hidden inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] text-[10px] font-semibold nx-tabular">
+                {activeFilterCount} Aktif
+              </span>
+            )}
+          </div>
 
+          <div
+            className="grid grid-cols-2 sm:grid-cols-6 lg:grid-cols-5 2xl:flex 2xl:items-center gap-2 w-full md:col-span-2 md:row-start-2 2xl:w-auto 2xl:flex-1 min-w-0"
+            data-testid="employee-filters-grid"
+          >
             {/* Cabang Selector */}
             <NativeSelect
+              aria-label="Filter Cabang"
               value={branchFilter}
               onValueChange={setBranchFilter}
               options={[
@@ -2058,11 +2193,14 @@ export function AdminEmployeesPage() {
                 { value: '22222222-2222-2222-2222-222222222222', label: 'Ponpes At Tibyan Akhwat' },
               ]}
               size="sm"
-              className="w-44"
+              fullWidth
+              labelClassName="text-[11px] sm:text-xs"
+              className="col-span-2 sm:col-span-2 lg:col-span-1 2xl:w-40 2xl:shrink-0 min-w-0"
             />
 
             {/* Unit Kerja Selector from Master Config */}
             <NativeSelect
+              aria-label="Filter Unit Kerja"
               value={unitFilter}
               onValueChange={setUnitFilter}
               options={[
@@ -2073,11 +2211,17 @@ export function AdminEmployeesPage() {
                 })),
               ]}
               size="sm"
-              className="w-48"
+              fullWidth
+              searchable
+              searchPlaceholder="Cari unit kerja..."
+              triggerClassName="px-2 sm:px-2.5 gap-1 sm:gap-1.5 [&_svg]:ms-0.5 sm:[&_svg]:ms-1.5"
+              labelClassName="text-[10.5px] sm:text-xs"
+              className="sm:col-span-2 lg:col-span-1 2xl:w-44 2xl:shrink-0 min-w-0"
             />
 
             {/* Jabatan Selector from Master Config */}
             <NativeSelect
+              aria-label="Filter Jabatan"
               value={positionFilter}
               onValueChange={setPositionFilter}
               options={[
@@ -2088,11 +2232,17 @@ export function AdminEmployeesPage() {
                 })),
               ]}
               size="sm"
-              className="w-48"
+              fullWidth
+              searchable
+              searchPlaceholder="Cari jabatan..."
+              triggerClassName="px-2 sm:px-2.5 gap-1 sm:gap-1.5 [&_svg]:ms-0.5 sm:[&_svg]:ms-1.5"
+              labelClassName="text-[10.5px] sm:text-xs"
+              className="sm:col-span-2 lg:col-span-1 2xl:w-44 2xl:shrink-0 min-w-0"
             />
 
             {/* Status Kepegawaian Selector from Master Config */}
             <NativeSelect
+              aria-label="Filter Status Kerja"
               value={employmentStatusFilter}
               onValueChange={setEmploymentStatusFilter}
               options={[
@@ -2100,11 +2250,15 @@ export function AdminEmployeesPage() {
                 ...staffConfig.employmentStatusOptions,
               ]}
               size="sm"
-              className="w-44"
+              fullWidth
+              triggerClassName="px-2 sm:px-2.5 gap-1 sm:gap-1.5 [&_svg]:ms-0.5 sm:[&_svg]:ms-1.5"
+              labelClassName="text-[10.5px] sm:text-xs"
+              className="sm:col-span-3 lg:col-span-1 2xl:w-40 2xl:shrink-0 min-w-0"
             />
 
             {/* Status Aktif Selector */}
             <NativeSelect
+              aria-label="Filter Status Aktif"
               value={statusFilter}
               onValueChange={setStatusFilter}
               options={[
@@ -2113,33 +2267,46 @@ export function AdminEmployeesPage() {
                 { value: 'inactive', label: 'Nonaktif' },
               ]}
               size="sm"
-              className="w-36"
+              fullWidth
+              triggerClassName="px-2 sm:px-2.5 gap-1 sm:gap-1.5 [&_svg]:ms-0.5 sm:[&_svg]:ms-1.5"
+              labelClassName="text-[10.5px] sm:text-xs"
+              className="sm:col-span-3 lg:col-span-1 2xl:w-32 2xl:shrink-0 min-w-0"
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div
+            className="grid grid-cols-2 md:flex md:items-center md:col-start-2 md:row-start-1 md:justify-self-end md:border-t-0 md:pt-0 2xl:order-last gap-2 pt-2 border-t border-[var(--nx-hairline)] shrink-0"
+            data-testid="employee-filters-actions"
+          >
             {/* Wilayah Button */}
             <button
+              type="button"
               onClick={() => {
-                if (searchTerm.includes('Deli Serdang')) {
+                if (isWilayahActive) {
                   setSearchTerm('');
                 } else {
                   setSearchTerm('Deli Serdang');
                 }
               }}
-              className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-3 py-1.5 rounded-[12px] text-xs font-bold flex items-center gap-1.5 text-[var(--nx-text)] hover:text-[var(--nx-brand)] hover:border-[var(--nx-brand)] transition-colors cursor-pointer"
+              aria-pressed={isWilayahActive}
+              className={`h-9 md:h-8 px-3 rounded-full md:rounded-[12px] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap border transition-colors cursor-pointer active:scale-[0.98] ${
+                isWilayahActive
+                  ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)] border-[var(--nx-ink)]'
+                  : 'bg-[var(--nx-field)] md:bg-[var(--nx-surface)] border-[var(--nx-hairline)] text-[var(--nx-ink)] hover:border-[var(--nx-ink)]'
+              }`}
             >
-              <MapPin className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
               <span>Wilayah</span>
             </button>
 
             {/* Reset Button */}
             <button
+              type="button"
               onClick={handleResetFilters}
-              className="bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-3 py-1.5 rounded-[12px] text-xs font-bold flex items-center gap-1.5 text-[var(--nx-text-2)] hover:text-[var(--nx-brand)] hover:border-[var(--nx-brand)] transition-colors cursor-pointer"
+              className="h-9 md:h-8 bg-[var(--nx-field)] md:bg-[var(--nx-surface)] border border-[var(--nx-hairline)] px-3 rounded-full md:rounded-[12px] text-xs font-bold flex items-center justify-center gap-1.5 text-[var(--nx-ink)] hover:border-[var(--nx-ink)] whitespace-nowrap transition-colors cursor-pointer active:scale-[0.98]"
               title="Reset Filter"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
               <span>Reset</span>
             </button>
           </div>
@@ -2200,7 +2367,7 @@ export function AdminEmployeesPage() {
           <TableBody className="divide-y divide-[var(--nx-hairline)]">
             {paginatedEmployees.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="py-12 text-center text-[var(--nx-text-2)] font-bold">
+                <TableCell colSpan={8} className="py-12 text-center text-[var(--nx-ink)] font-bold">
                   Tidak ada pegawai yang sesuai dengan filter pencarian.
                 </TableCell>
               </TableRow>
@@ -2210,13 +2377,8 @@ export function AdminEmployeesPage() {
                 const completeness = calculateCompleteness(emp);
                 const isFemale = emp.gender === 'P';
 
-                // Kelengkapan color threshold
-                const barColor =
-                  completeness.percentage >= 75
-                    ? 'bg-emerald-600 dark:bg-emerald-500'
-                    : completeness.percentage >= 50
-                    ? 'bg-amber-600 dark:bg-amber-500'
-                    : 'bg-rose-600 dark:bg-rose-500';
+                // Kelengkapan monochrome bar
+                const barColor = 'bg-[var(--nx-ink)]';
 
                 return (
                   <TableRow
@@ -2225,17 +2387,17 @@ export function AdminEmployeesPage() {
                     className="hover:bg-[var(--nx-field)] transition-colors cursor-pointer group"
                   >
                     {/* NO */}
-                    <TableCell className="py-3.5 px-3.5 text-center font-mono text-xs font-bold text-[var(--nx-text)] nx-tabular">
+                    <TableCell className="py-3.5 px-3.5 text-center font-mono text-xs font-bold text-[var(--nx-ink)] nx-tabular">
                       {rowNumber}
                     </TableCell>
 
                     {/* NAMA PEGAWAI */}
                     <TableCell className="py-3.5 px-4">
-                      <div className="font-bold text-[var(--nx-text)] text-sm group-hover:text-[var(--nx-brand)] transition-colors">
+                      <div className="font-bold text-[var(--nx-ink)] text-sm transition-colors">
                         {formatEmployeeNameWithTitles(emp)}
                       </div>
-                      <div className="flex items-center gap-1.5 text-xs text-[var(--nx-text-2)] font-medium mt-0.5">
-                        <MapPin className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />
+                      <div className="flex items-center gap-1.5 text-xs text-[var(--nx-ink)] font-medium mt-0.5">
+                        <MapPin className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
                         <span className="truncate max-w-[220px]">
                           {emp.birth_place || emp.address}
                         </span>
@@ -2248,29 +2410,29 @@ export function AdminEmployeesPage() {
                         <>
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {emp.personnel_status && (
-                              <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
-                                {emp.personnel_status}
+                              <span className="text-[11px] font-semibold text-[var(--nx-ink)]">
+                                {emp.personnel_status} •
                               </span>
                             )}
                             {emp.primary_assignment?.position?.name && (
-                              <span className="font-bold text-[var(--nx-text)] text-xs truncate max-w-[160px]">
+                              <span className="font-bold text-[var(--nx-ink)] text-xs truncate max-w-[160px]">
                                 {emp.primary_assignment.position.name}
                               </span>
                             )}
                           </div>
                           {emp.primary_assignment?.unit?.name && (
-                            <div className="text-[11px] font-medium text-[var(--nx-text-2)] mt-1 truncate max-w-[220px]">
+                            <div className="text-[11px] font-medium text-[var(--nx-ink)] mt-1 truncate max-w-[220px]">
                               {emp.primary_assignment.unit.name}
                             </div>
                           )}
                         </>
                       ) : (
-                        <div className="text-xs text-[var(--nx-text-3)] italic">
+                        <div className="text-xs text-[var(--nx-ink)] italic">
                           Belum Dikonfigurasi
                         </div>
                       )}
                       {emp.education && (
-                        <div className="text-[10px] font-medium text-[var(--nx-brand)] mt-0.5 truncate max-w-[220px] flex items-center gap-1">
+                        <div className="text-[10px] font-medium text-[var(--nx-ink)] mt-0.5 truncate max-w-[220px] flex items-center gap-1">
                           <GraduationCap className="w-3 h-3 shrink-0" />
                           <span>{emp.education}</span>
                         </div>
@@ -2279,7 +2441,7 @@ export function AdminEmployeesPage() {
 
                     {/* GENDER */}
                     <TableCell className="py-3.5 px-3 text-center">
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-medium inline-block bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
+                      <span className="text-xs font-medium text-[var(--nx-ink)]">
                         {isFemale ? 'Putri' : 'Putra'}
                       </span>
                     </TableCell>
@@ -2287,23 +2449,23 @@ export function AdminEmployeesPage() {
                     {/* NIP / NIK */}
                     <TableCell className="py-3.5 px-4 font-mono text-xs nx-tabular">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-mono font-medium text-[var(--nx-text-2)] bg-[var(--nx-field)] px-1.5 py-0.5 rounded border border-[var(--nx-hairline)]">
-                          NIP
+                        <span className="text-[10px] font-mono font-semibold text-[var(--nx-ink)]">
+                          NIP:
                         </span>
-                        <span className="font-mono font-bold text-[var(--nx-text)]">
+                        <span className="font-mono font-bold text-[var(--nx-ink)]">
                           {emp.nip || '-'}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 mt-1">
-                        <span className="text-[10px] font-mono font-medium text-[var(--nx-text-2)] bg-[var(--nx-field)] px-1.5 py-0.5 rounded border border-[var(--nx-hairline)]">
-                          NIK
+                        <span className="text-[10px] font-mono font-semibold text-[var(--nx-ink)]">
+                          NIK:
                         </span>
-                        <span className="font-mono font-bold text-[var(--nx-text)]">
+                        <span className="font-mono font-bold text-[var(--nx-ink)]">
                           {formatNik(emp.nik || '', emp.id)}
                         </span>
                         <button
                           onClick={(e) => toggleNikReveal(emp.id, e)}
-                          className="p-1 rounded hover:bg-[var(--nx-surface-pressed)] text-[var(--nx-text-2)] cursor-pointer"
+                          className="p-1 rounded hover:bg-[var(--nx-surface-pressed)] text-[var(--nx-ink)] cursor-pointer"
                           title="Buka / Tutup NIK"
                         >
                           {revealedNiks[emp.id] ? (
@@ -2324,19 +2486,19 @@ export function AdminEmployeesPage() {
                             style={{ width: `${completeness.percentage}%` }}
                           />
                         </div>
-                        <span className="font-mono font-bold text-xs text-[var(--nx-text)] min-w-[36px] nx-tabular">
+                        <span className="font-mono font-bold text-xs text-[var(--nx-ink)] min-w-[36px] nx-tabular">
                           {completeness.percentage}%
                         </span>
                       </div>
-                      <div className="text-[10px] font-medium text-[var(--nx-text-2)] mt-0.5 nx-tabular">
+                      <div className="text-[10px] font-medium text-[var(--nx-ink)] mt-0.5 nx-tabular">
                         {completeness.filled} dari {completeness.total} data terisi
                       </div>
                     </TableCell>
 
                     {/* STATUS */}
                     <TableCell className="py-3.5 px-3.5 text-center">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
-                        <span className={`w-1.5 h-1.5 rounded-full ${emp.active ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-rose-600 dark:bg-rose-400'}`} />
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--nx-ink)]">
+                        <span className={`w-1.5 h-1.5 rounded-full ${emp.active ? 'bg-[var(--nx-ink)]' : 'border border-[var(--nx-ink)] bg-transparent'}`} />
                         <span>{emp.active ? 'Aktif' : 'Nonaktif'}</span>
                       </span>
                     </TableCell>
@@ -2348,7 +2510,7 @@ export function AdminEmployeesPage() {
                           e.stopPropagation();
                           setSelectedEmployee(emp);
                         }}
-                        className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold text-white bg-[#064e3b] hover:bg-[#065f46] transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1 h-8 px-3.5 rounded-full text-xs font-bold text-white bg-[#064e3b] hover:bg-[#065f46] transition-colors cursor-pointer"
                         title={`Buka detail data ${formatEmployeeNameWithTitles(emp)}`}
                       >
                         <span>Detail</span>
@@ -2365,68 +2527,19 @@ export function AdminEmployeesPage() {
         {/* BOTTOM SLIDER / SIDE-SCROLL */}
         {renderTableSlider('bottom')}
 
-        {/* Table Footer matching Image 1 */}
-        <div className="p-4 border-t border-[var(--nx-hairline)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--nx-text-2)] font-medium">
-          <div>
-            Menampilkan baris{' '}
-            <strong className="text-[var(--nx-text)] font-mono font-bold nx-tabular">
-              {filteredEmployees.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}
-            </strong>{' '}
-            sampai{' '}
-            <strong className="text-[var(--nx-text)] font-mono font-bold nx-tabular">
-              {Math.min(currentPage * pageSize, filteredEmployees.length)}
-            </strong>{' '}
-            dari{' '}
-            <strong className="text-[var(--nx-text)] font-mono font-bold nx-tabular">
-              {filteredEmployees.length}
-            </strong>{' '}
-            total pegawai
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1.5">
-              <span>Baris per halaman:</span>
-              <NativeSelect
-                value={String(pageSize)}
-                onValueChange={(val) => setPageSize(Number(val))}
-                options={[
-                  { value: '10', label: '10' },
-                  { value: '20', label: '20' },
-                  { value: '50', label: '50' },
-                  { value: '100', label: '100' },
-                  { value: '200', label: 'Semua' },
-                ]}
-                size="sm"
-                className="w-24"
-              />
-            </div>
-
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage <= 1}
-                className="p-1.5 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[var(--nx-brand)] transition-colors cursor-pointer"
-                title="Halaman Sebelumnya"
-              >
-                <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
-              </button>
-
-              <span className="px-2 font-medium nx-tabular">
-                Halaman <strong className="text-[var(--nx-text)] font-mono">{currentPage}</strong> dari{' '}
-                <strong className="text-[var(--nx-text)] font-mono">{totalPages}</strong>
-              </span>
-
-              <button
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage >= totalPages}
-                className="p-1.5 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[var(--nx-brand)] transition-colors cursor-pointer"
-                title="Halaman Selanjutnya"
-              >
-                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
-              </button>
-            </div>
-          </div>
-        </div>
+        {/* Table Footer matching Image 1 (auto-scrolls back to top on pagination changes) */}
+        <TablePaginationFooter
+          totalItems={filteredEmployees.length}
+          currentPage={currentPage}
+          totalPages={totalPages}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+          itemLabelId="total pegawai"
+          itemLabelAr="موظف"
+          isAr={isAr}
+          testIdPrefix="employees-pagination"
+        />
       </div>
 
       {/* Bulk Import Modal */}

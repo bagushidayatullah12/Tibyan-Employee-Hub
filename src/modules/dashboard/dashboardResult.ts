@@ -84,3 +84,27 @@ export async function executeCountQuery(
   }
   return result.count ?? 0;
 }
+
+/**
+ * Coalesces simultaneous in-flight dashboard metric requests for the same scope key
+ * (e.g. React StrictMode double mounts) without serving stale cached results later.
+ */
+export function coalesceDashboardRequest<T>(
+  inFlightMap: Map<string, Promise<DashboardEnvelope<T>>>,
+  key: string,
+  factory: () => Promise<DashboardEnvelope<T>>
+): Promise<DashboardEnvelope<T>> {
+  const existing = inFlightMap.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = factory().finally(() => {
+    if (inFlightMap.get(key) === promise) {
+      inFlightMap.delete(key);
+    }
+  });
+
+  inFlightMap.set(key, promise);
+  return promise;
+}

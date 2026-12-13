@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useState, useRef, type ChangeEvent } from 'react';
 import {
   X,
   Upload,
@@ -17,6 +17,7 @@ import type { EmployeeImportRow, ImportDryRunResult } from '../../types/employee
 import { showNativeAlert } from '../../stores/useNativeModalStore';
 import { ModalPortal } from '../common/ModalPortal';
 import { staffMasterConfigService } from '../../services/staffMasterConfigService';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 
 interface Props {
   isOpen: boolean;
@@ -28,6 +29,13 @@ export function BulkImportModal({ isOpen, onClose, onImportSuccess }: Props) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [dryRunResult, setDryRunResult] = useState<ImportDryRunResult | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+
+  useDialogAccessibility({
+    isOpen,
+    onClose,
+    containerRef: dialogCardRef,
+  });
 
   if (!isOpen) return null;
 
@@ -150,26 +158,28 @@ export function BulkImportModal({ isOpen, onClose, onImportSuccess }: Props) {
         aria-modal="true"
         className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/45 overflow-y-auto animate-fade-in"
       >
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] p-5 sm:p-6 space-y-5 overflow-hidden">
+      <div
+        ref={dialogCardRef}
+        tabIndex={-1}
+        className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] p-5 sm:p-6 space-y-5 overflow-y-auto focus:outline-none"
+      >
         <div className="md:hidden w-9 h-1 rounded-full bg-[var(--nx-hairline-strong)] mx-auto -mt-1 shrink-0" />
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--nx-hairline)] pb-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="p-2.5 rounded-[14px] bg-[var(--nx-brand-soft)] text-[var(--nx-brand)]">
-              <FileSpreadsheet className="w-5 h-5" />
-            </div>
+            <FileSpreadsheet className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
             <div>
-              <h2 className="text-sm font-semibold text-[var(--nx-text)]">
+              <h2 className="text-sm font-semibold text-[var(--nx-ink)]">
                 Import Massal & Migrasi Data Pegawai
               </h2>
-              <p className="text-[11px] text-[var(--nx-text-2)]">
+              <p className="text-[11px] text-[var(--nx-ink)]">
                 Dukungan file XLSX / CSV dengan pemeriksaan kelayakan data & deduplikasi
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] transition-colors cursor-pointer"
+            className="p-1.5 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] transition-colors cursor-pointer"
             aria-label="Tutup"
           >
             <X className="w-4 h-4" />
@@ -178,12 +188,12 @@ export function BulkImportModal({ isOpen, onClose, onImportSuccess }: Props) {
 
         {/* Action: Download template */}
         <div className="flex items-center justify-between p-3.5 rounded-[16px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-xs gap-2 flex-wrap">
-          <span className="text-[var(--nx-text-2)]">
+          <span className="text-[var(--nx-ink)]">
             Gunakan format kolom resmi agar data terpetakan sempurna.
           </span>
           <button
             onClick={handleDownloadSample}
-            className="inline-flex items-center gap-1.5 text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[var(--nx-ink)] font-semibold hover:underline cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Unduh Template XLSX</span>
@@ -191,7 +201,7 @@ export function BulkImportModal({ isOpen, onClose, onImportSuccess }: Props) {
         </div>
 
         {/* Upload Zone */}
-        <div className="bg-[var(--nx-field)] rounded-[20px] p-6 text-center space-y-3 border-2 border-dashed border-[var(--nx-hairline-strong)] hover:border-[var(--nx-brand)] transition-colors">
+        <div className="bg-[var(--nx-field)] rounded-[20px] p-6 text-center space-y-3 border-2 border-dashed border-[var(--nx-hairline-strong)] hover:border-[var(--nx-ink)] transition-colors">
           <input
             type="file"
             id="file-upload"
@@ -200,18 +210,16 @@ export function BulkImportModal({ isOpen, onClose, onImportSuccess }: Props) {
             className="hidden"
           />
           <label htmlFor="file-upload" className="cursor-pointer space-y-2 block">
-            <div className="w-12 h-12 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-brand)] flex items-center justify-center mx-auto">
-              <Upload className="w-6 h-6" />
-            </div>
+            <Upload className="w-7 h-7 text-[var(--nx-ink)] mx-auto" />
             <div>
-              <span className="text-xs font-semibold text-[var(--nx-brand)]">Klik untuk memilih file</span>
-              <span className="text-xs text-[var(--nx-text-2)]"> atau tarik file ke sini</span>
+              <span className="text-xs font-semibold text-[var(--nx-ink)]">Klik untuk memilih file</span>
+              <span className="text-xs text-[var(--nx-ink)]"> atau tarik file ke sini</span>
             </div>
-            <p className="text-[10px] text-[var(--nx-text-3)]">Mendukung format .XLSX dan .CSV</p>
+            <p className="text-[10px] text-[var(--nx-ink)]">Mendukung format .XLSX dan .CSV</p>
           </label>
           {fileName && (
-            <div className="text-xs font-semibold text-[var(--nx-text)]">
-              File Terpilih: <span className="text-[var(--nx-brand)]">{fileName}</span>
+            <div className="text-xs font-semibold text-[var(--nx-ink)]">
+              File Terpilih: <span className="text-[var(--nx-ink)]">{fileName}</span>
             </div>
           )}
         </div>
@@ -220,21 +228,21 @@ export function BulkImportModal({ isOpen, onClose, onImportSuccess }: Props) {
         {dryRunResult && (
           <div className="space-y-3 flex-1 overflow-y-auto">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-              <div className="p-2.5 rounded-[14px] bg-[var(--nx-field)] border border-[var(--nx-hairline)]">
-                <span className="text-[10px] text-[var(--nx-text-2)]">Total Baris</span>
-                <div className="text-base font-semibold text-[var(--nx-text)] nx-tabular">
+              <div className="p-2.5 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)]">
+                <span className="text-[10px] text-[var(--nx-ink)]">Total Baris</span>
+                <div className="text-base font-semibold text-[var(--nx-ink)] nx-tabular">
                   {dryRunResult.totalRows}
                 </div>
               </div>
-              <div className="p-2.5 rounded-[14px] bg-[var(--nx-success-bg)] border border-[var(--nx-hairline)] text-[var(--nx-success)]">
+              <div className="p-2.5 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)]">
                 <span className="text-[10px]">Baris Valid</span>
                 <div className="text-base font-semibold nx-tabular">{dryRunResult.validRows}</div>
               </div>
-              <div className="p-2.5 rounded-[14px] bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline)] text-[var(--nx-danger)]">
+              <div className="p-2.5 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)]">
                 <span className="text-[10px]">Error Blocking</span>
                 <div className="text-base font-semibold nx-tabular">{dryRunResult.errorRows}</div>
               </div>
-              <div className="p-2.5 rounded-[14px] bg-[var(--nx-warning-bg)] border border-[var(--nx-hairline)] text-[var(--nx-warning)]">
+              <div className="p-2.5 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)]">
                 <span className="text-[10px]">Peringatan</span>
                 <div className="text-base font-semibold nx-tabular">{dryRunResult.warningRows}</div>
               </div>
@@ -243,18 +251,14 @@ export function BulkImportModal({ isOpen, onClose, onImportSuccess }: Props) {
             {/* Validation Issues Table */}
             {dryRunResult.issues.length > 0 ? (
               <div className="space-y-1.5">
-                <h4 className="text-xs font-semibold text-[var(--nx-text)]">
+                <h4 className="text-xs font-semibold text-[var(--nx-ink)]">
                   Laporan Hasil Pemeriksaan Awal Data:
                 </h4>
                 <div className="max-h-40 overflow-y-auto space-y-1.5 text-xs">
                   {dryRunResult.issues.map((issue, idx) => (
                     <div
                       key={idx}
-                      className={`p-2.5 rounded-[12px] flex items-start gap-2 text-[11px] border border-[var(--nx-hairline)] ${
-                        issue.type === 'error'
-                          ? 'bg-[var(--nx-danger-bg)] text-[var(--nx-danger)]'
-                          : 'bg-[var(--nx-warning-bg)] text-[var(--nx-warning)]'
-                      }`}
+                      className="p-2.5 rounded-[12px] flex items-start gap-2 text-[11px] border bg-[var(--nx-surface)] border-[var(--nx-hairline-strong)] text-[var(--nx-ink)]"
                     >
                       {issue.type === 'error' ? (
                         <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -269,7 +273,7 @@ export function BulkImportModal({ isOpen, onClose, onImportSuccess }: Props) {
                 </div>
               </div>
             ) : (
-              <div className="p-3.5 rounded-[16px] bg-[var(--nx-success-bg)] border border-[var(--nx-hairline)] text-[var(--nx-success)] flex items-center gap-2 text-xs font-semibold">
+              <div className="p-3.5 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] flex items-center gap-2 text-xs font-semibold">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>Seluruh data valid dan siap untuk diimpor ke sistem.</span>
               </div>
@@ -281,7 +285,7 @@ export function BulkImportModal({ isOpen, onClose, onImportSuccess }: Props) {
         <div className="flex items-center justify-between pt-3.5 border-t border-[var(--nx-hairline)]">
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-full bg-[var(--nx-surface-pressed)] text-[var(--nx-text)] border border-[var(--nx-hairline)] text-xs font-semibold hover:bg-[var(--nx-field)] transition-colors cursor-pointer"
+            className="px-4 py-2 rounded-full bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] text-xs font-semibold hover:bg-[var(--nx-field)] transition-colors cursor-pointer"
           >
             Batal
           </button>

@@ -50,8 +50,8 @@ export function sanitizeCsvFormula(val: unknown): string {
   if (val === null || val === undefined) return '';
   const str = String(val);
 
-  // If starts with dangerous spreadsheet formula character, neutralize with prepended single quote
-  if (/^[=+\-@\t\r]/.test(str)) {
+  // Neutralize formula triggers even when preceded by whitespace or non-breaking space (CWE-1236)
+  if (/^[\s\u00A0]*[=+\-@\t\r]/.test(str)) {
     return `'${str}`;
   }
 

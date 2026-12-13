@@ -170,7 +170,11 @@ export class GatewayService {
         local_identifier: this.config.localIdentifier,
         gateway_token: this.config.gatewaySecret,
         cursor: this.outbox.getCursor() || '',
-        idempotency_key: `batch-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+        idempotency_key: `batch-${Date.now()}-${
+          typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function'
+            ? globalThis.crypto.randomUUID().slice(0, 12)
+            : Math.random().toString(36).slice(2, 9)
+        }`,
         events: batch.map((item) => ({
           transaction_id: item.transactionId,
           device_user_id: item.deviceUserId,

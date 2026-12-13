@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
 android {
     namespace = "id.sch.attibyan.employeehub"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +13,8 @@ android {
         applicationId "id.sch.attibyan.employeehub"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 8
-        versionName "1.7"
+        versionCode 18
+        versionName "1.17"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -19,10 +25,14 @@ android {
     signingConfigs {
         release {
             storeFile file('tibyan-release.keystore')
-            storePassword 'tibyanhub_release_2026'
-            keyAlias 'tibyan_release_key'
-            keyPassword 'tibyanhub_release_2026'
-            v1SigningEnabled true
+            def customStoreFile = System.getenv('TIBYAN_KEYSTORE_FILE') ?: keystoreProperties['storeFile']
+            if (customStoreFile && customStoreFile != 'tibyan-release.keystore') {
+                storeFile file(customStoreFile)
+            }
+            storePassword System.getenv('TIBYAN_KEYSTORE_PASSWORD') ?: keystoreProperties['storePassword']
+            keyAlias System.getenv('TIBYAN_KEYSTORE_ALIAS') ?: keystoreProperties['keyAlias']
+            keyPassword System.getenv('TIBYAN_KEY_PASSWORD') ?: keystoreProperties['keyPassword']
+            v1SigningEnabled false
             v2SigningEnabled true
             enableV3Signing true
             enableV4Signing true

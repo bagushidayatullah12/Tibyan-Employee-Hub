@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Plus, Trash2, CheckCircle2, BookOpen } from 'lucide-react';
 import { ModalPortal } from '../common/ModalPortal';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import { Button } from '../ui';
 import { NativeSelect } from '../ui/NativeSelect';
 import { getStoredEmployees } from '../../modules/employees/initialEmployees';
@@ -24,7 +25,7 @@ interface Props {
 }
 
 const INPUT_CLASS =
-  'w-full px-3.5 py-2.5 rounded-[14px] text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]';
+  'w-full px-3.5 py-2.5 rounded-[14px] text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]';
 
 export function SopFormModal({ isOpen, onClose, onSave, initialData, institutionId }: Props) {
   const employees = getStoredEmployees();
@@ -67,6 +68,13 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+
+  useDialogAccessibility({
+    isOpen,
+    onClose,
+    containerRef: dialogCardRef,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -183,8 +191,16 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
 
   return (
     <ModalPortal>
-      <div className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn">
-        <div className="w-full max-w-3xl rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden flex flex-col max-h-[92dvh]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn"
+      >
+        <div
+          ref={dialogCardRef}
+          tabIndex={-1}
+          className="w-full max-w-3xl rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden flex flex-col max-h-[92dvh] focus:outline-none"
+        >
           {/* Mobile drag handle */}
           <div
             className="mx-auto mt-3 mb-1 h-1 w-10 rounded-full bg-[var(--nx-hairline-strong)] md:hidden shrink-0"
@@ -194,14 +210,12 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
           {/* Header */}
           <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-[var(--nx-hairline)] shrink-0 gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-                <BookOpen className="w-5 h-5" />
-              </div>
+              <BookOpen className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-semibold text-[var(--nx-text)]">
+                <h2 className="text-base sm:text-lg font-semibold text-[var(--nx-ink)]">
                   {initialData ? 'Edit Dokumen SOP Kerja' : 'Terbitkan SOP Kerja Baru'}
                 </h2>
-                <p className="text-xs text-[var(--nx-text-2)]">
+                <p className="text-xs text-[var(--nx-ink)]">
                   Standar Prosedur Kerja transparan yang dapat diakses oleh seluruh pegawai
                 </p>
               </div>
@@ -210,7 +224,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
               type="button"
               onClick={onClose}
               aria-label="Tutup"
-              className="w-9 h-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="w-9 h-9 rounded-full bg-transparent border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -219,7 +233,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
           {/* Form Content */}
           <form onSubmit={handleSubmit} className="overflow-y-auto p-5 sm:p-6 space-y-5 flex-1">
             {errorMsg && (
-              <div className="p-3.5 rounded-[16px] bg-[var(--nx-danger-bg)] border border-[var(--nx-danger)]/30 text-[var(--nx-danger)] text-xs font-medium">
+              <div className="p-3.5 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs font-medium">
                 {errorMsg}
               </div>
             )}
@@ -227,7 +241,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
             {/* Kode & Judul */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                   Nomor / Kode SOP *
                 </label>
                 <input
@@ -241,7 +255,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                   Judul Standar Operasional Prosedur *
                 </label>
                 <input
@@ -258,7 +272,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
             {/* Kategori, Cakupan, dan Status */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                   Kategori SOP
                 </label>
                 <NativeSelect
@@ -275,7 +289,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                   Cakupan Sasaran Prosedur
                 </label>
                 <NativeSelect
@@ -292,7 +306,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                   Status Publikasi
                 </label>
                 <NativeSelect
@@ -310,7 +324,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
             {/* Field kondisional berdasarkan targetScope */}
             {targetScope === 'division' && (
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                   Nama Divisi Terkait
                 </label>
                 <input
@@ -325,7 +339,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
 
             {targetScope === 'position' && (
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                   Nama Jabatan Spesifik
                 </label>
                 <input
@@ -340,7 +354,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
 
             {targetScope === 'employee' && (
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                   Pilih Pegawai Tertentu
                 </label>
                 <NativeSelect
@@ -361,7 +375,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
             {/* Versi & Tanggal Efektif */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                   Versi Dokumen
                 </label>
                 <input
@@ -375,7 +389,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                   Tanggal Efektif Berlaku *
                 </label>
                 <input
@@ -390,7 +404,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
 
             {/* Ringkasan SOP */}
             <div>
-              <label className="block text-xs font-medium text-[var(--nx-text)] mb-1.5">
+              <label className="block text-xs font-medium text-[var(--nx-ink)] mb-1.5">
                 Ringkasan / Tujuan Prosedur Kerja *
               </label>
               <textarea
@@ -406,7 +420,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
             {/* Step-by-Step Builder */}
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-[var(--nx-text)] uppercase tracking-wider">
+                <label className="text-xs font-semibold text-[var(--nx-ink)] uppercase tracking-wider">
                   Langkah-Langkah Kerja Prosedur
                 </label>
                 <Button
@@ -428,21 +442,21 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded-full bg-[var(--nx-brand)] text-white text-[11px] font-medium nx-tabular flex items-center justify-center shrink-0">
-                          {st.step_number}
+                        <span className="text-xs font-bold text-[var(--nx-ink)] nx-tabular shrink-0">
+                          {st.step_number}.
                         </span>
-                        <span className="text-xs font-semibold text-[var(--nx-text)]">
+                        <span className="text-xs font-semibold text-[var(--nx-ink)]">
                           Langkah Kerja #{st.step_number}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-2.5">
-                        <label className="flex items-center gap-1.5 text-xs text-[var(--nx-text-2)] cursor-pointer">
+                        <label className="flex items-center gap-1.5 text-xs text-[var(--nx-ink)] cursor-pointer">
                           <input
                             type="checkbox"
                             checked={st.is_mandatory}
                             onChange={(e) => handleStepChange(idx, 'is_mandatory', e.target.checked)}
-                            className="rounded accent-[var(--nx-brand)]"
+                            className="rounded accent-[var(--nx-ink)]"
                           />
                           <span>Wajib Dilakukan</span>
                         </label>
@@ -450,7 +464,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
                           <button
                             type="button"
                             onClick={() => handleRemoveStep(idx)}
-                            className="p-1.5 rounded-full text-[var(--nx-danger)] hover:bg-[var(--nx-danger-bg)] transition-colors cursor-pointer"
+                            className="p-1.5 rounded-full text-[var(--nx-ink)] border border-transparent hover:border-[var(--nx-hairline-strong)] transition-colors cursor-pointer"
                             title="Hapus Langkah"
                             aria-label="Hapus Langkah"
                           >
@@ -468,7 +482,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
                           onChange={(e) => handleStepChange(idx, 'title', e.target.value)}
                           placeholder="Judul langkah (e.g. Absensi Kehadiran Santri)"
                           required
-                          className="w-full px-3 py-2 rounded-[12px] text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                          className="w-full px-3 py-2 rounded-[12px] text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
                         />
                       </div>
                       <div>
@@ -477,7 +491,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
                           value={st.pic_role || ''}
                           onChange={(e) => handleStepChange(idx, 'pic_role', e.target.value)}
                           placeholder="PIC / Pelaksana"
-                          className="w-full px-3 py-2 rounded-[12px] text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                          className="w-full px-3 py-2 rounded-[12px] text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
                         />
                       </div>
                     </div>
@@ -489,7 +503,7 @@ export function SopFormModal({ isOpen, onClose, onSave, initialData, institution
                         placeholder="Rincian petunjuk teknis instruksi pelaksanaan langkah kerja..."
                         rows={2}
                         required
-                        className="w-full px-3 py-2 rounded-[12px] text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)] resize-none"
+                        className="w-full px-3 py-2 rounded-[12px] text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)] resize-none"
                       />
                     </div>
                   </div>

@@ -22,7 +22,8 @@ Aplikasi mendukung desktop, laptop, tablet, Android, dan iPhone. Admin memakai d
 ## 2. Identitas Visual
 
 - Nama: Tibyan Employee Hub.
-- Font Latin: Plus Jakarta Sans.
+- Font Heading: Plus Jakarta Sans (700).
+- Font Body & Numerik: Inter (400).
 - Font Arab: Cairo.
 - Bahasa: Indonesia dan Arab.
 - Tidak ada perbedaan warna wajib antara Ikhwan dan Akhwat.

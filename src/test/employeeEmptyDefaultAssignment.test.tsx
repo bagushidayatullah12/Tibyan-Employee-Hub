@@ -75,27 +75,27 @@ describe('Employee Empty Default Assignment & Clean Unconfigured State', () => {
     expect(withPersonnelStatus.length).toBe(0);
     expect(withSecondaryPositions.length).toBe(0);
 
-    // Verify Bagus Hidayatullah specifically
-    const bagus = stored.find((e) => e.full_name.includes('BAGUS HIDAYATULLAH'));
-    expect(bagus).toBeDefined();
-    expect(bagus?.primary_assignment).toBeUndefined();
-    expect(bagus?.personnel_status).toBeUndefined();
+    // Verify emp-095 synthetic fixture specifically
+    const emp095 = stored.find((e) => e.id === 'emp-095');
+    expect(emp095).toBeDefined();
+    expect(emp095?.primary_assignment).toBeUndefined();
+    expect(emp095?.personnel_status).toBeUndefined();
   });
 
   it('renders "Belum Ada Unit & Jabatan" and "Belum Dikonfigurasi" on AdminEmployeesPage for unconfigured employees', () => {
     render(<AdminEmployeesPage />);
 
-    // Search for Bagus Hidayatullah to bring him into view
+    // Search for Rayhan Pratama (emp-095) to bring into view
     const searchInput = screen.getByPlaceholderText(/Cari nama pegawai/i);
-    fireEvent.change(searchInput, { target: { value: 'BAGUS HIDAYATULLAH' } });
+    fireEvent.change(searchInput, { target: { value: 'RAYHAN PRATAMA' } });
 
-    // In the table, Bagus Hidayatullah should show "Belum Dikonfigurasi" in the Jabatan & Unit column
-    const bagusName = screen.getByText(/BAGUS HIDAYATULLAH/i);
-    expect(bagusName).toBeInTheDocument();
+    // In the table, Rayhan Pratama should show "Belum Dikonfigurasi" in the Jabatan & Unit column
+    const emp095Name = screen.getByText(/RAYHAN PRATAMA/i);
+    expect(emp095Name).toBeInTheDocument();
     expect(screen.getByText('Belum Dikonfigurasi')).toBeInTheDocument();
 
-    // Click to open detail view for Bagus Hidayatullah
-    fireEvent.click(bagusName);
+    // Click to open detail view
+    fireEvent.click(emp095Name);
 
     // Detail view header badge should NOT display "Sub Bagian Administrasi & Persuratan — Pegawai"
     expect(screen.queryByText(/Sub Bagian Administrasi & Persuratan — Pegawai/i)).not.toBeInTheDocument();
@@ -125,14 +125,14 @@ describe('Employee Empty Default Assignment & Clean Unconfigured State', () => {
   it('defaults form fields to empty strings with "-- Belum Dikonfigurasi --" in EmployeeFormModal and saves when configured', async () => {
     const handleSuccess = vi.fn();
     const handleClose = vi.fn();
-    const bagus = INITIAL_EMPLOYEES.find((e) => e.full_name.includes('BAGUS HIDAYATULLAH'))!;
+    const emp095 = INITIAL_EMPLOYEES.find((e) => e.id === 'emp-095')!;
 
     render(
       <EmployeeFormModal
         isOpen={true}
         onClose={handleClose}
         onSuccess={handleSuccess}
-        initialEmployee={bagus}
+        initialEmployee={emp095}
         initialTab="kepegawaian"
       />
     );

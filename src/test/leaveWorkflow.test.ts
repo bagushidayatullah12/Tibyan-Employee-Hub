@@ -108,56 +108,84 @@ describe('Leave & Approval Workflow Engine', () => {
     });
   });
 
-  describe('resolveApprovalChain (Configurable Hierarchy Rules)', () => {
-    it('resolves standard 2-step flow for regular employee leave <= 3 days (Kepala Unit -> Admin HR)', () => {
-      const steps = resolveApprovalChain({
-        durationDays: 2,
-        leaveTypeCode: 'cuti_tahunan',
-      });
-      expect(steps.length).toBe(2);
-      expect(steps[0].approver_role).toBe('kepala_unit');
-      expect(steps[1].approver_role).toBe('admin_hr');
+  describe('resolveApprovalChain (Ponpes Hierarchical Tier Rules)', () => {
+    it('resolves strict 4-step bottom-up flow for regular staff regardless of duration (Kepala Unit -> Kepala Divisi -> Pimpinan Pesantren -> Admin HR)', () => {
+      for (const durationDays of [2, 5, 20]) {
+        const steps = resolveApprovalChain({
+          durationDays,
+          leaveTypeCode: 'cuti_tahunan',
+        });
+        expect(steps.map((s) => s.approver_role)).toEqual([
+          'kepala_unit',
+          'kepala_divisi',
+          'pimpinan_pesantren',
+          'admin_hr',
+        ]);
+      }
     });
 
-    it('inserts Kepala Divisi step when leave duration > 3 days (Kepala Unit -> Kepala Divisi -> Admin HR)', () => {
-      const steps = resolveApprovalChain({
-        durationDays: 5,
-        leaveTypeCode: 'cuti_tahunan',
-      });
-      expect(steps.length).toBe(3);
-      expect(steps[0].approver_role).toBe('kepala_unit');
-      expect(steps[1].approver_role).toBe('kepala_divisi');
-      expect(steps[2].approver_role).toBe('admin_hr');
-    });
-
-    it('routes Unit Head leave directly to Kepala Divisi -> Admin HR', () => {
+    it('routes Kepala Unit leave through Kepala Divisi -> Pimpinan Pesantren -> Admin HR', () => {
       const steps = resolveApprovalChain({
         applicantIsUnitHead: true,
         durationDays: 2,
         leaveTypeCode: 'cuti_tahunan',
       });
-      expect(steps.length).toBe(2);
-      expect(steps[0].approver_role).toBe('kepala_divisi');
-      expect(steps[1].approver_role).toBe('admin_hr');
+      expect(steps.map((s) => s.approver_role)).toEqual([
+        'kepala_divisi',
+        'pimpinan_pesantren',
+        'admin_hr',
+      ]);
     });
 
-    it('escalates long leaves (> 14 days) or Umrah/Haji to Pembina Yayasan', () => {
+    it('routes Kepala Divisi leave through Pimpinan Pesantren -> Admin HR', () => {
       const steps = resolveApprovalChain({
-        durationDays: 20,
-        leaveTypeCode: 'cuti_ibadah_umrah_haji',
+        applicantIsDivisionHead: true,
+        durationDays: 4,
+        leaveTypeCode: 'cuti_tahunan',
       });
-      const lastStep = steps[steps.length - 1];
-      expect(lastStep.approver_role).toBe('pembina_yayasan');
+      expect(steps.map((s) => s.approver_role)).toEqual([
+        'pimpinan_pesantren',
+        'admin_hr',
+      ]);
     });
 
-    it('routes Branch Head / Mudir leave directly to Pembina Yayasan', () => {
+    it('routes Admin HR who also serves as Kepala Unit through Kepala Divisi -> Pimpinan Pesantren -> Admin HR', () => {
+      const steps = resolveApprovalChain({
+        applicantIsAdminHR: true,
+        applicantIsUnitHead: true,
+        durationDays: 3,
+        leaveTypeCode: 'cuti_tahunan',
+      });
+      expect(steps.map((s) => s.approver_role)).toEqual([
+        'kepala_divisi',
+        'pimpinan_pesantren',
+        'admin_hr',
+      ]);
+    });
+
+    it('routes Admin HR (non-Kepala Unit) through Pimpinan Pesantren -> Admin HR', () => {
+      const steps = resolveApprovalChain({
+        applicantIsAdminHR: true,
+        applicantIsUnitHead: false,
+        durationDays: 3,
+        leaveTypeCode: 'cuti_tahunan',
+      });
+      expect(steps.map((s) => s.approver_role)).toEqual([
+        'pimpinan_pesantren',
+        'admin_hr',
+      ]);
+    });
+
+    it('routes Pimpinan Pesantren / Branch Head leave through Pembina Yayasan -> Admin HR', () => {
       const steps = resolveApprovalChain({
         applicantIsBranchHead: true,
         durationDays: 5,
         leaveTypeCode: 'cuti_tahunan',
       });
-      expect(steps.length).toBe(1);
-      expect(steps[0].approver_role).toBe('pembina_yayasan');
+      expect(steps.map((s) => s.approver_role)).toEqual([
+        'pembina_yayasan',
+        'admin_hr',
+      ]);
     });
   });
 

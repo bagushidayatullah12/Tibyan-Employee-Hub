@@ -1,13 +1,48 @@
-import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  hasAuthenticatedSupabaseSession,
+} from '../../lib/supabase';
 import {
   resolveLiveEmployeeUuid,
   getDeterministicEmployeeUuid,
+  registerLiveEmployeeUuidAliases,
   isValidUuid,
   isTestEnv,
 } from '../../utils/uuid';
-import { getStoredEmployees, saveStoredEmployees } from './initialEmployees';
+import {
+  getStoredEmployees,
+  saveStoredEmployees,
+  isDummyEmployeeRecord,
+} from './initialEmployees';
 import { organizationService } from '../organization/organizationService';
 import { cloudSyncService } from '../../services/cloudSyncService';
+import {
+  isAuthPermissionError,
+  isCloudTransportCircuitOpen,
+  isDevProxyCircuitOpen,
+  isSchemaRelationshipError,
+  isTransientCloudTransportError,
+  shouldLogRateLimitedWarning,
+} from '../../utils/devLocalNetworkGuard';
+
+const EMPLOYEES_SYNC_TTL_MS = 15_000;
+const EMPLOYEES_SYNC_BASE_BACKOFF_MS = 15_000;
+const EMPLOYEES_SYNC_MAX_BACKOFF_MS = 120_000;
+
+export interface EmployeesSyncResult {
+  success: boolean;
+  remoteCount: number;
+  updatedCount: number;
+  error?: string;
+}
+
+let inFlightEmployeesSyncPromise: Promise<EmployeesSyncResult> | null = null;
+let lastEmployeesSyncSucceededAt = 0;
+let lastEmployeesSyncResult: EmployeesSyncResult | null = null;
+let employeesSyncCooldownUntil = 0;
+let employeesSyncConsecutiveFailures = 0;
+const inFlightEmployeeByIdLookups = new Map<string, Promise<Employee | null>>();
 import type {
   Employee,
   EmployeeAssignment,
@@ -49,6 +84,99 @@ function filterLocalEmployees(options: EmployeeFilterOptions = {}): Employee[] {
     );
   }
   return list;
+}
+
+/**
+ * Extract primary assignment consistently from a Supabase employee row (either direct
+ * primary_assignment, family_members.__primary_assignment backup, or joined employee_assignments).
+ */
+export function extractPrimaryAssignmentFromRow(
+  row: Record<string, unknown>,
+  employeeId: string,
+  institutionId: string,
+  joinedDate?: string,
+  createdAt?: string
+): EmployeeAssignment | null {
+  const direct = row.primary_assignment as EmployeeAssignment | null | undefined;
+  if (
+    direct &&
+    typeof direct === 'object' &&
+    (direct.position_id || direct.unit_id || direct.position || direct.unit)
+  ) {
+    return direct;
+  }
+
+  const famObj = row.family_members as Record<string, unknown> | undefined;
+  if (famObj && typeof famObj === 'object' && '__primary_assignment' in famObj && famObj.__primary_assignment) {
+    return famObj.__primary_assignment as EmployeeAssignment;
+  }
+
+  const rawAssignments = Array.isArray(row.employee_assignments)
+    ? (row.employee_assignments as Array<Record<string, unknown>>)
+    : Array.isArray(row.assignments)
+      ? (row.assignments as Array<Record<string, unknown>>)
+      : [];
+
+  if (rawAssignments.length === 0) return null;
+
+  const rawAsg = rawAssignments.find((a) => Boolean(a.is_primary)) || rawAssignments[0];
+  if (!rawAsg) return null;
+
+  const rawUnit = Array.isArray(rawAsg.units)
+    ? (rawAsg.units[0] as Record<string, unknown> | undefined)
+    : ((rawAsg.units || rawAsg.unit) as Record<string, unknown> | null | undefined);
+  const rawDiv = rawUnit
+    ? Array.isArray(rawUnit.divisions)
+      ? (rawUnit.divisions[0] as Record<string, unknown> | undefined)
+      : ((rawUnit.divisions || rawAsg.division) as Record<string, unknown> | null | undefined)
+    : ((rawAsg.division as Record<string, unknown> | null | undefined) ?? null);
+  const rawPos = Array.isArray(rawAsg.positions)
+    ? (rawAsg.positions[0] as Record<string, unknown> | undefined)
+    : ((rawAsg.positions || rawAsg.position) as Record<string, unknown> | null | undefined);
+
+  return {
+    id: (rawAsg.id as string) || `asg-${employeeId}`,
+    employee_id: employeeId,
+    institution_id: (rawAsg.institution_id as string) || institutionId,
+    unit_id: (rawAsg.unit_id as string) || (rawUnit?.id as string) || 'u-tu-hr',
+    position_id: (rawAsg.position_id as string) || (rawPos?.id as string) || 'p-staf',
+    manager_id: (rawAsg.manager_id as string | null | undefined) ?? null,
+    position: {
+      id: (rawPos?.id as string) || (rawAsg.position_id as string) || 'p-staf',
+      name: (rawPos?.name as string) || (rawAsg.position_title as string) || 'Pegawai',
+      ...(rawPos?.code ? { code: rawPos.code as string } : {}),
+    },
+    ...(rawUnit
+      ? {
+          unit: {
+            id: rawUnit.id as string,
+            name: rawUnit.name as string,
+          },
+        }
+      : {}),
+    ...(rawDiv
+      ? {
+          division: {
+            id: rawDiv.id as string,
+            name: rawDiv.name as string,
+          },
+        }
+      : {}),
+    is_primary: true,
+    effective_from:
+      (rawAsg.effective_from as string) ||
+      (rawAsg.start_date as string) ||
+      joinedDate ||
+      '',
+    ...(rawAsg.effective_to || rawAsg.end_date
+      ? {
+          effective_to:
+            (rawAsg.effective_to as string | undefined) ||
+            (rawAsg.end_date as string | undefined),
+        }
+      : {}),
+    created_at: (rawAsg.created_at as string) || createdAt || new Date().toISOString(),
+  };
 }
 
 export const CORE_EMPLOYEE_DB_COLUMNS = new Set([
@@ -103,12 +231,81 @@ export function sanitizeEmployeePayload(
   return result;
 }
 
+const PENDING_EMP_MUTATIONS_KEY = 'tibyan_pending_employee_mutations_v1';
+
+function readPendingMutations(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(PENDING_EMP_MUTATIONS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function markPendingEmployeeMutation(identifiers: Array<string | undefined | null>, updatedAt: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const current = readPendingMutations();
+    for (const rawId of identifiers) {
+      const id = (rawId || '').trim().toLowerCase();
+      if (id) current[id] = updatedAt;
+    }
+    localStorage.setItem(PENDING_EMP_MUTATIONS_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearPendingEmployeeMutation(identifiers: Array<string | undefined | null>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const current = readPendingMutations();
+    let changed = false;
+    for (const rawId of identifiers) {
+      const id = (rawId || '').trim().toLowerCase();
+      if (id && id in current) {
+        delete current[id];
+        changed = true;
+      }
+    }
+    if (changed) {
+      localStorage.setItem(PENDING_EMP_MUTATIONS_KEY, JSON.stringify(current));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getPendingEmployeeMutationTime(identifiers: Array<string | undefined | null>): number {
+  const current = readPendingMutations();
+  let latest = 0;
+  for (const rawId of identifiers) {
+    const id = (rawId || '').trim().toLowerCase();
+    if (id && current[id]) {
+      const ts = new Date(current[id]).getTime();
+      if (!Number.isNaN(ts) && ts > latest) latest = ts;
+    }
+  }
+  return latest;
+}
+
 export const employeeService = {
   /**
    * Get employee list with optional filtering and joined primary assignment
    */
   async getEmployees(options: EmployeeFilterOptions = {}): Promise<Employee[]> {
-    if (!isSupabaseConfigured()) {
+    if (
+      !isSupabaseConfigured() ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      isDevProxyCircuitOpen() ||
+      isCloudTransportCircuitOpen('GET:/rest/v1/employees')
+    ) {
+      return filterLocalEmployees(options);
+    }
+
+    if (!(await hasAuthenticatedSupabaseSession())) {
       return filterLocalEmployees(options);
     }
 
@@ -183,6 +380,12 @@ export const employeeService = {
       if (!error && data) {
         rows = data as unknown as RawEmployeeRow[];
       } else {
+        // Only fall back to a plain select('*') on PostgREST schema/relationship errors (e.g. PGRST200).
+        // Never fire redundant secondary queries on 401/RLS/auth or transport/timeout failures.
+        if (error && (isAuthPermissionError(error) || isTransientCloudTransportError(error) || !isSchemaRelationshipError(error))) {
+          return filterLocalEmployees(options);
+        }
+
         // Fallback: fetch employees and employee_assignments separately if embedded FK hint differs
         const { data: plainEmployees, error: plainErr } = await buildFilteredQuery('*');
         if (plainErr || !plainEmployees) {
@@ -250,7 +453,16 @@ export const employeeService = {
             : undefined,
         }));
 
-        const primary = assignments.find((a) => a.is_primary) || assignments[0] || null;
+        const primary =
+          assignments.find((a) => a.is_primary) ||
+          assignments[0] ||
+          extractPrimaryAssignmentFromRow(
+            row as unknown as Record<string, unknown>,
+            row.id,
+            row.institution_id,
+            row.joined_date,
+            row.created_at
+          );
 
         return {
           ...row,
@@ -279,95 +491,134 @@ export const employeeService = {
    * Get full employee detail by ID
    */
   async getEmployeeById(id: string): Promise<Employee | null> {
-    const targetUuid = await resolveLiveEmployeeUuid(id);
-    if (!targetUuid && !isTestEnv()) {
+    if (
+      !isSupabaseConfigured() ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      isDevProxyCircuitOpen() ||
+      isCloudTransportCircuitOpen('GET:/rest/v1/employees')
+    ) {
       return getStoredEmployees().find((e) => e.id === id) || null;
     }
-    const effectiveId = targetUuid || id;
 
-    const { data, error } = await supabase
-      .from('employees')
-      .select('*')
-      .eq('id', effectiveId)
-      .single();
-
-    if (error) {
-      if (error.code === 'PGRST116') return getStoredEmployees().find((e) => e.id === id) || null;
-      throw error;
+    const existingLookup = inFlightEmployeeByIdLookups.get(id);
+    if (existingLookup) {
+      return existingLookup;
     }
 
-    // Load assignments
-    const { data: assignmentsData } = await supabase
-      .from('employee_assignments')
-      .select(`
-        id,
-        employee_id,
-        institution_id,
-        unit_id,
-        position_id,
-        manager_id,
-        is_primary,
-        effective_from,
-        effective_to,
-        notes,
-        created_at,
-        units (id, name, divisions(id, name)),
-        positions (id, name, code)
-      `)
-      .eq('employee_id', effectiveId);
+    const runLookup = async (): Promise<Employee | null> => {
+      if (!(await hasAuthenticatedSupabaseSession())) {
+        return getStoredEmployees().find((e) => e.id === id) || null;
+      }
 
-    interface RawSingleAssignmentRow {
-      id: string;
-      institution_id: string;
-      unit_id: string;
-      position_id: string;
-      manager_id: string | null;
-      is_primary: boolean;
-      effective_from: string;
-      effective_to: string | null;
-      notes?: string | null;
-      created_at: string;
-      units?: {
+      const targetUuid = await resolveLiveEmployeeUuid(id);
+      if (!targetUuid && !isTestEnv()) {
+        return getStoredEmployees().find((e) => e.id === id) || null;
+      }
+      const effectiveId = targetUuid || id;
+
+      const { data, error } = await supabase
+        .from('employees')
+        .select('*')
+        .eq('id', effectiveId)
+        .single();
+
+      if (error) {
+        if (error.code === 'PGRST116') return getStoredEmployees().find((e) => e.id === id) || null;
+        throw error;
+      }
+
+      // Load assignments
+      const { data: assignmentsData } = await supabase
+        .from('employee_assignments')
+        .select(`
+          id,
+          employee_id,
+          institution_id,
+          unit_id,
+          position_id,
+          manager_id,
+          is_primary,
+          effective_from,
+          effective_to,
+          notes,
+          created_at,
+          units (id, name, divisions(id, name)),
+          positions (id, name, code)
+        `)
+        .eq('employee_id', effectiveId);
+
+      interface RawSingleAssignmentRow {
         id: string;
-        name: string;
-        divisions?: { id: string; name: string } | null;
-      } | null;
-      positions?: { id: string; name: string; code?: string } | null;
-    }
+        institution_id: string;
+        unit_id: string;
+        position_id: string;
+        manager_id: string | null;
+        is_primary: boolean;
+        effective_from: string;
+        effective_to: string | null;
+        notes?: string | null;
+        created_at: string;
+        units?: {
+          id: string;
+          name: string;
+          divisions?: { id: string; name: string } | null;
+        } | null;
+        positions?: { id: string; name: string; code?: string } | null;
+      }
 
-    const assignments: EmployeeAssignment[] = (
-      (assignmentsData as unknown as RawSingleAssignmentRow[]) || []
-    ).map((a) => ({
-      id: a.id,
-      employee_id: id,
-      institution_id: a.institution_id,
-      unit_id: a.unit_id,
-      position_id: a.position_id,
-      manager_id: a.manager_id,
-      is_primary: a.is_primary,
-      effective_from: a.effective_from,
-      effective_to: a.effective_to,
-      notes: a.notes,
-      created_at: a.created_at,
-      unit: a.units ? { id: a.units.id, name: a.units.name } : undefined,
-      division: a.units?.divisions ? { id: a.units.divisions.id, name: a.units.divisions.name } : undefined,
-      position: a.positions ? { id: a.positions.id, name: a.positions.name, code: a.positions.code } : undefined,
-    }));
+      const assignments: EmployeeAssignment[] = (
+        (assignmentsData as unknown as RawSingleAssignmentRow[]) || []
+      ).map((a) => ({
+        id: a.id,
+        employee_id: id,
+        institution_id: a.institution_id,
+        unit_id: a.unit_id,
+        position_id: a.position_id,
+        manager_id: a.manager_id,
+        is_primary: a.is_primary,
+        effective_from: a.effective_from,
+        effective_to: a.effective_to,
+        notes: a.notes,
+        created_at: a.created_at,
+        unit: a.units ? { id: a.units.id, name: a.units.name } : undefined,
+        division: a.units?.divisions ? { id: a.units.divisions.id, name: a.units.divisions.name } : undefined,
+        position: a.positions ? { id: a.positions.id, name: a.positions.name, code: a.positions.code } : undefined,
+      }));
 
-    const localFallback = getStoredEmployees().find(
-      (e) =>
-        e.id === id ||
-        (targetUuid && e.id === targetUuid) ||
-        (data?.employee_code && e.employee_code === data.employee_code)
-    );
+      const localFallback = getStoredEmployees().find(
+        (e) =>
+          e.id === id ||
+          (targetUuid && e.id === targetUuid) ||
+          (data?.employee_code && e.employee_code === data.employee_code)
+      );
 
-    return {
-      ...(localFallback || {}),
-      ...data,
-      id: localFallback?.id || id,
-      assignments,
-      primary_assignment: assignments.find((a) => a.is_primary) || assignments[0] || null,
-    } as Employee;
+      const mergedPrimary =
+        assignments.find((a) => a.is_primary) ||
+        assignments[0] ||
+        extractPrimaryAssignmentFromRow(
+          data as unknown as Record<string, unknown>,
+          localFallback?.id || id,
+          (data?.institution_id as string) || localFallback?.institution_id || '',
+          (data?.joined_date as string) || localFallback?.joined_date,
+          (data?.created_at as string) || localFallback?.created_at
+        ) ||
+        localFallback?.primary_assignment ||
+        null;
+
+      return {
+        ...(localFallback || {}),
+        ...data,
+        id: localFallback?.id || id,
+        assignments: assignments.length > 0 ? assignments : localFallback?.assignments || [],
+        primary_assignment: mergedPrimary,
+      } as Employee;
+    };
+
+    const pendingLookup = runLookup().finally(() => {
+      inFlightEmployeeByIdLookups.delete(id);
+    });
+    inFlightEmployeeByIdLookups.set(id, pendingLookup);
+    return pendingLookup;
   },
 
   /**
@@ -426,6 +677,7 @@ export const employeeService = {
 
     // Local fallback creation
     const newId = `emp-${Date.now()}`;
+    const empWithExtras = employeeData as Partial<Employee>;
     const newEmp: Employee = {
       id: newId,
       institution_id: employeeData.institution_id,
@@ -441,15 +693,24 @@ export const employeeService = {
       marital_status: employeeData.marital_status,
       religion: employeeData.religion,
       blood_type: employeeData.blood_type,
+      education: empWithExtras.education,
+      education_history: empWithExtras.education_history,
+      education_records: empWithExtras.education_records,
       phone: employeeData.phone,
       email: employeeData.email,
       address: employeeData.address,
       emergency_contact: employeeData.emergency_contact,
       bank_account: employeeData.bank_account,
+      family_members: empWithExtras.family_members,
       device_user_id: employeeData.device_user_id,
       employment_status: employeeData.employment_status,
       personnel_status: employeeData.personnel_status,
       joined_date: employeeData.joined_date,
+      tenure_text: empWithExtras.tenure_text,
+      sk_number: empWithExtras.sk_number,
+      sk_date: empWithExtras.sk_date,
+      secondary_positions: empWithExtras.secondary_positions,
+      primary_assignment: empWithExtras.primary_assignment,
       resign_date: employeeData.resign_date,
       active: employeeData.active ?? true,
       created_at: new Date().toISOString(),
@@ -476,26 +737,39 @@ export const employeeService = {
     if (!current) throw new Error('Data pegawai tidak ditemukan.');
 
     // 2. Resolve target UUID for PostgreSQL
-    const resolvedUuid =
-      (await resolveLiveEmployeeUuid(id, updates.email || current.email)) ||
-      getDeterministicEmployeeUuid(id) ||
-      (isValidUuid(id) ? id : null);
+    const resolvedUuid = isSupabaseConfigured()
+      ? (await resolveLiveEmployeeUuid(id, updates.email || current.email)) ||
+        getDeterministicEmployeeUuid(id) ||
+        (isValidUuid(id) ? id : null)
+      : null;
 
     const effectiveId = resolvedUuid || (isTestEnv() ? id : null);
 
     let updatedRow: Partial<Employee> | null = null;
+    let handledBySelfRpc = false;
 
     if (isSupabaseConfigured() && effectiveId) {
       const payloadToUpdate = { ...updates };
-      if (updates.primary_assignment) {
-        const baseFam = (updates.family_members || current.family_members || {}) as Record<string, unknown>;
-        payloadToUpdate.family_members = {
-          ...baseFam,
-          __primary_assignment: updates.primary_assignment,
+      if (updates.primary_assignment !== undefined) {
+        const baseFam = {
+          ...((updates.family_members || current.family_members || {}) as Record<string, unknown>),
         };
+        if (updates.primary_assignment) {
+          baseFam.__primary_assignment = updates.primary_assignment;
+        } else {
+          delete baseFam.__primary_assignment;
+        }
+        payloadToUpdate.family_members = baseFam;
+      }
+      if ('personnel_status' in updates) {
+        payloadToUpdate.personnel_status = updates.personnel_status ?? undefined;
       }
       const fullPayload = sanitizeEmployeePayload(
-        { ...payloadToUpdate, updated_at: new Date().toISOString() },
+        {
+          ...payloadToUpdate,
+          ...('personnel_status' in updates && !updates.personnel_status ? { personnel_status: null } : {}),
+          updated_at: new Date().toISOString(),
+        },
         EXTENDED_EMPLOYEE_DB_COLUMNS
       );
 
@@ -521,6 +795,29 @@ export const employeeService = {
           .maybeSingle();
         data = retryResult.data;
         error = retryResult.error;
+      }
+
+      // If direct table RLS denied a self-service employee update, attempt self-update RPC fallback
+      if (
+        error &&
+        typeof (supabase as unknown as { rpc?: unknown }).rpc === 'function'
+      ) {
+        try {
+          const { data: rpcData, error: rpcError } = await supabase.rpc(
+            'update_own_employee_profile',
+            {
+              p_payload: fullPayload,
+              p_reason: reason,
+            }
+          );
+          if (!rpcError && rpcData && typeof rpcData === 'object') {
+            data = rpcData;
+            error = null;
+            handledBySelfRpc = true;
+          }
+        } catch {
+          // RPC not deployed yet; preserve gracefully in localStorage
+        }
       }
 
       // If row did not exist in employees yet, upsert it
@@ -568,8 +865,8 @@ export const employeeService = {
         updatedRow = data as Partial<Employee>;
       }
 
-      // 3. Record in employee_history if available
-      if (effectiveId && isValidUuid(effectiveId)) {
+      // 3. Record in employee_history if available (skip when self-RPC already recorded it or remote failed)
+      if (!error && !handledBySelfRpc && effectiveId && isValidUuid(effectiveId)) {
         try {
           await supabase.from('employee_history').insert([
             {
@@ -593,13 +890,35 @@ export const employeeService = {
 
     // 4. Update local cache (localStorage)
     const stored = getStoredEmployees();
+    const nextUpdatedAt = (updatedRow?.updated_at as string) || new Date().toISOString();
+    const extractedFromRow = updatedRow
+      ? extractPrimaryAssignmentFromRow(
+          updatedRow as Record<string, unknown>,
+          id,
+          current.institution_id,
+          current.joined_date,
+          current.created_at
+        )
+      : null;
+
     const finalMerged: Employee = {
       ...current,
       ...updates,
       ...(updatedRow || {}),
+      primary_assignment:
+        updates.primary_assignment !== undefined
+          ? updates.primary_assignment
+          : extractedFromRow || current.primary_assignment,
       id: current.id && current.id !== effectiveId ? current.id : id, // Preserve consistent local ID
-      updated_at: new Date().toISOString(),
+      updated_at: nextUpdatedAt,
     };
+
+    const empMutationKeys = [finalMerged.id, effectiveId, finalMerged.employee_code, finalMerged.email];
+    if (!updatedRow) {
+      markPendingEmployeeMutation(empMutationKeys, finalMerged.updated_at);
+    } else {
+      clearPendingEmployeeMutation(empMutationKeys);
+    }
 
     const idx = stored.findIndex(
       (e) =>
@@ -629,23 +948,47 @@ export const employeeService = {
     const targetEmp = stored.find((e) => e.id === id);
     const effectiveId = await resolveLiveEmployeeUuid(id);
 
-    // 1. Catat tombstone ke cloud & local
+    // 1. Catat tombstone ke cloud & local (termasuk semua alias identitas)
     const empTombstoneKeys = [
       id,
       effectiveId && effectiveId !== id ? effectiveId : null,
       targetEmp?.employee_code || null,
       targetEmp?.email || null,
+      targetEmp?.nik || null,
     ].filter(Boolean) as string[];
     if (empTombstoneKeys.length > 0) {
       await cloudSyncService.addDeletedEmployeeTombstones(empTombstoneKeys);
     }
 
-    // 2. Hapus dari Supabase bila terkonfigurasi
+    // 2. Hapus dari Supabase bila terkonfigurasi: gunakan SECURITY DEFINER RPC terlebih dahulu
+    //    agar penghapusan aman terhadap RLS & FK, lalu fallback ke direct delete jika RPC belum ada.
     if (isSupabaseConfigured() && effectiveId && isValidUuid(effectiveId)) {
       try {
-        await supabase.from('employees').delete().eq('id', effectiveId);
-      } catch {
-        // ignore
+        const rpcRes = await supabase.rpc('delete_employee_admin', {
+          p_employee_id: effectiveId,
+          p_reason: 'Dihapus melalui Admin Data Pegawai',
+        });
+        if (rpcRes.error) {
+          const msgLower = String(rpcRes.error.message || '').toLowerCase();
+          const code = String((rpcRes.error as { code?: string }).code || '');
+          const rpcMissing =
+            code === 'PGRST202' ||
+            code === '42883' ||
+            msgLower.includes('could not find the function') ||
+            msgLower.includes('does not exist');
+          if (rpcMissing) {
+            const directRes = await supabase.from('employees').delete().eq('id', effectiveId);
+            if (directRes.error && shouldLogRateLimitedWarning('deleteEmployee:direct', 15_000)) {
+              console.warn('deleteEmployee remote warning:', directRes.error.message);
+            }
+          } else if (shouldLogRateLimitedWarning('deleteEmployee:rpc', 15_000)) {
+            console.warn('deleteEmployee RPC warning:', rpcRes.error.message);
+          }
+        }
+      } catch (err) {
+        if (shouldLogRateLimitedWarning('deleteEmployee:catch', 15_000)) {
+          console.warn('deleteEmployee exception:', err instanceof Error ? err.message : String(err));
+        }
       }
     }
 
@@ -664,7 +1007,10 @@ export const employeeService = {
    * Reconciles remote rows from Supabase Cloud with the local employee cache,
    * supporting full two-way propagation of updates, new hires, and deleted tombstones.
    */
-  reconcileRemoteEmployees(remoteRows: Array<Record<string, unknown>>): {
+  reconcileRemoteEmployees(
+    remoteRows: Array<Record<string, unknown>>,
+    options?: { pruneMissingRemote?: boolean; pruneAcrossAllInstitutions?: boolean }
+  ): {
     success: boolean;
     remoteCount: number;
     updatedCount: number;
@@ -672,6 +1018,19 @@ export const employeeService = {
     if (!remoteRows || remoteRows.length === 0) {
       return { success: true, remoteCount: 0, updatedCount: 0 };
     }
+
+    const scrubDummy = !import.meta.env.DEV || !isTestEnv();
+    const validRemoteRows = scrubDummy
+      ? remoteRows.filter(
+          (row) =>
+            !isDummyEmployeeRecord({
+              id: String(row.id || ''),
+              employee_code: String(row.employee_code || ''),
+              email: String(row.email || ''),
+              full_name: String(row.full_name || ''),
+            })
+        )
+      : remoteRows;
 
     const currentStored = getStoredEmployees();
     const mapByCode = new Map<string, Employee>();
@@ -688,12 +1047,23 @@ export const employeeService = {
 
     let updatedCount = 0;
     const mergedList = [...currentStored];
+    const seenRemoteIds = new Set<string>();
+    const seenRemoteCodes = new Set<string>();
 
-    remoteRows.forEach((row) => {
+    validRemoteRows.forEach((row) => {
       const code = String(row.employee_code || '').trim().toLowerCase();
       const email = String(row.email || '').trim().toLowerCase();
       const id = String(row.id || '').trim().toLowerCase();
       const nik = String(row.nik || '').trim().toLowerCase();
+      if (id) seenRemoteIds.add(id);
+      if (code) seenRemoteCodes.add(code);
+
+      if (isValidUuid(id)) {
+        registerLiveEmployeeUuidAliases(id, [
+          String(row.employee_code || ''),
+          String(row.email || ''),
+        ]);
+      }
 
       const matched =
         (code ? mapByCode.get(code) : null) ||
@@ -701,10 +1071,33 @@ export const employeeService = {
         (id ? mapById.get(id) : null) ||
         (nik ? mapByNik.get(nik) : null);
 
+      if (matched && isValidUuid(id)) {
+        registerLiveEmployeeUuidAliases(id, [
+          matched.id,
+          matched.employee_code,
+          matched.email,
+        ]);
+      }
+
       if (matched) {
         const idx = mergedList.findIndex((e) => e.id === matched.id);
         if (idx >= 0) {
           const currentItem = mergedList[idx];
+          const pendingTs = getPendingEmployeeMutationTime([
+            currentItem.id,
+            id,
+            currentItem.employee_code,
+            currentItem.email,
+          ]);
+          const remoteTs = row.updated_at ? new Date(String(row.updated_at)).getTime() : 0;
+          const keepLocalUnsynced = pendingTs > 0 && pendingTs >= remoteTs;
+
+          if (keepLocalUnsynced) {
+            // Skip clobbering newer locally persisted edits when remote write was blocked/offline
+            return;
+          }
+          clearPendingEmployeeMutation([currentItem.id, id, currentItem.employee_code, currentItem.email]);
+
           const updatedItem: Employee = {
             ...currentItem,
             full_name: (row.full_name as string) || currentItem.full_name,
@@ -730,37 +1123,46 @@ export const employeeService = {
             updated_at: (row.updated_at as string) || new Date().toISOString(),
           };
 
-          // Extended fields if present in remote row
-          if (row.education) updatedItem.education = row.education as string;
-          if (row.education_records) updatedItem.education_records = row.education_records as Employee['education_records'];
-          if (row.family_members) updatedItem.family_members = row.family_members as Employee['family_members'];
-          if (row.sk_number) updatedItem.sk_number = row.sk_number as string;
-          if (row.sk_date) updatedItem.sk_date = row.sk_date as string;
-          if (row.personnel_status) updatedItem.personnel_status = row.personnel_status as string;
-          if (row.tenure_text) updatedItem.tenure_text = row.tenure_text as string;
+          // Extended fields if present in remote row (do not overwrite existing local values with remote null unless remote is newer)
+          const localTs = currentItem.updated_at ? new Date(currentItem.updated_at).getTime() : 0;
+          const remoteIsNewer = remoteTs > localTs;
+          if (row.education !== undefined && (row.education !== null || remoteIsNewer)) {
+            updatedItem.education = row.education as string | null;
+          }
+          if (row.education_history !== undefined && (row.education_history !== null || remoteIsNewer)) {
+            updatedItem.education_history = row.education_history as string | null;
+          }
+          if (row.education_records !== undefined && (row.education_records !== null || remoteIsNewer)) {
+            updatedItem.education_records = row.education_records as Employee['education_records'];
+          }
+          if (row.family_members !== undefined && (row.family_members !== null || remoteIsNewer)) {
+            updatedItem.family_members = row.family_members as Employee['family_members'];
+          }
+          if (row.sk_number !== undefined && (row.sk_number !== null || remoteIsNewer)) {
+            updatedItem.sk_number = row.sk_number as string | undefined;
+          }
+          if (row.sk_date !== undefined && (row.sk_date !== null || remoteIsNewer)) {
+            updatedItem.sk_date = row.sk_date as string | undefined;
+          }
+          if (row.personnel_status !== undefined && (row.personnel_status !== null || remoteIsNewer)) {
+            updatedItem.personnel_status = (row.personnel_status as string | null) ?? undefined;
+          }
+          if (row.tenure_text !== undefined && (row.tenure_text !== null || remoteIsNewer)) {
+            updatedItem.tenure_text = row.tenure_text as string | undefined;
+          }
+          if (Array.isArray(row.secondary_positions)) {
+            updatedItem.secondary_positions = row.secondary_positions as string[];
+          }
 
-          // Reconcile primary assignment from family_members backup or joined assignments
-          const famObj = row.family_members as Record<string, unknown> | undefined;
-          if (famObj && typeof famObj === 'object' && '__primary_assignment' in famObj && famObj.__primary_assignment) {
-            updatedItem.primary_assignment = famObj.__primary_assignment as Employee['primary_assignment'];
-          } else if (Array.isArray(row.employee_assignments) && row.employee_assignments.length > 0) {
-            const rawAsg = (row.employee_assignments as Array<Record<string, unknown>>).find((a) => a.is_primary) || row.employee_assignments[0];
-            if (rawAsg) {
-              updatedItem.primary_assignment = {
-                id: (rawAsg.id as string) || `asg-${updatedItem.id}`,
-                employee_id: updatedItem.id,
-                institution_id: (rawAsg.institution_id as string) || updatedItem.institution_id,
-                unit_id: (rawAsg.unit_id as string) || 'u-tu-hr',
-                position_id: (rawAsg.position_id as string) || 'p-staf',
-                position: {
-                  id: (rawAsg.position_id as string) || 'p-staf',
-                  name: (rawAsg.position_title as string) || 'Pegawai',
-                },
-                is_primary: true,
-                effective_from: (rawAsg.start_date as string) || updatedItem.joined_date,
-                created_at: (rawAsg.created_at as string) || updatedItem.created_at,
-              };
-            }
+          const extractedPrimary = extractPrimaryAssignmentFromRow(
+            row,
+            updatedItem.id,
+            updatedItem.institution_id,
+            updatedItem.joined_date,
+            updatedItem.created_at
+          );
+          if (extractedPrimary) {
+            updatedItem.primary_assignment = extractedPrimary;
           }
 
           mergedList[idx] = updatedItem;
@@ -775,46 +1177,70 @@ export const employeeService = {
           (nik && cloudSyncService.isEmployeeDeleted(nik));
 
         if (!isTombstoned && (row.full_name || row.email || row.employee_code)) {
-          const famObj = row.family_members as Record<string, unknown> | undefined;
+          const newEmpId =
+            (row.id as string) || `emp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const newInstId = (row.institution_id as string) || '11111111-1111-1111-1111-111111111111';
+          const newJoinedDate = (row.joined_date as string | undefined) || '';
+          const newCreatedAt = (row.created_at as string) || new Date().toISOString();
+
           const newEmpItem: Employee = {
-            id: (row.id as string) || `emp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            institution_id: (row.institution_id as string) || '11111111-1111-1111-1111-111111111111',
+            id: newEmpId,
+            institution_id: newInstId,
             employee_code: (row.employee_code as string) || '',
-            nik: (row.nik as string) || '',
-            nip: row.nip !== undefined ? (row.nip as string) : undefined,
+            nik: (row.nik as string) || undefined,
+            nip: row.nip !== undefined ? (row.nip as string | null) : undefined,
             full_name: (row.full_name as string) || '',
-            title_prefix: row.title_prefix !== undefined ? (row.title_prefix as string) : undefined,
-            title_suffix: row.title_suffix !== undefined ? (row.title_suffix as string) : undefined,
+            title_prefix: row.title_prefix !== undefined ? (row.title_prefix as string | null) : undefined,
+            title_suffix: row.title_suffix !== undefined ? (row.title_suffix as string | null) : undefined,
             gender: (row.gender as 'L' | 'P') || 'L',
-            birth_place: (row.birth_place as string) || '-',
-            birth_date: (row.birth_date as string) || '1990-01-01',
-            marital_status: (row.marital_status as Employee['marital_status']) || 'single',
-            religion: (row.religion as string) || 'Islam',
-            blood_type: (row.blood_type as Employee['blood_type']),
-            phone: (row.phone as string) || '-',
+            birth_place: (row.birth_place as string | undefined) || undefined,
+            birth_date: (row.birth_date as string | undefined) || undefined,
+            marital_status: (row.marital_status as Employee['marital_status'] | undefined) || undefined,
+            religion: (row.religion as string | undefined) || undefined,
+            blood_type: row.blood_type as Employee['blood_type'],
+            phone: (row.phone as string | undefined) || undefined,
             email: (row.email as string) || '',
-            address: (row.address as string) || '-',
+            address: (row.address as string | undefined) || undefined,
             emergency_contact: row.emergency_contact as Employee['emergency_contact'],
             bank_account: row.bank_account as Employee['bank_account'],
             device_user_id: row.device_user_id as string | undefined,
             employment_status: (row.employment_status as Employee['employment_status']) || 'permanent',
-            joined_date: (row.joined_date as string) || '2020-01-01',
+            joined_date: newJoinedDate,
             resign_date: row.resign_date as string | undefined,
             active: row.active !== undefined ? Boolean(row.active) : true,
-            created_at: (row.created_at as string) || new Date().toISOString(),
+            created_at: newCreatedAt,
             updated_at: (row.updated_at as string) || new Date().toISOString(),
           };
 
-          if (row.education) newEmpItem.education = row.education as string;
-          if (row.education_records) newEmpItem.education_records = row.education_records as Employee['education_records'];
-          if (row.family_members) newEmpItem.family_members = row.family_members as Employee['family_members'];
-          if (row.sk_number) newEmpItem.sk_number = row.sk_number as string;
-          if (row.sk_date) newEmpItem.sk_date = row.sk_date as string;
-          if (row.personnel_status) newEmpItem.personnel_status = row.personnel_status as string;
-          if (row.tenure_text) newEmpItem.tenure_text = row.tenure_text as string;
+          if (row.education !== undefined) newEmpItem.education = row.education as string | null;
+          if (row.education_history !== undefined) {
+            newEmpItem.education_history = row.education_history as string | null;
+          }
+          if (row.education_records !== undefined) {
+            newEmpItem.education_records = row.education_records as Employee['education_records'];
+          }
+          if (row.family_members !== undefined) {
+            newEmpItem.family_members = row.family_members as Employee['family_members'];
+          }
+          if (row.sk_number !== undefined) newEmpItem.sk_number = row.sk_number as string | undefined;
+          if (row.sk_date !== undefined) newEmpItem.sk_date = row.sk_date as string | undefined;
+          if (row.personnel_status !== undefined) {
+            newEmpItem.personnel_status = row.personnel_status as string | undefined;
+          }
+          if (row.tenure_text !== undefined) newEmpItem.tenure_text = row.tenure_text as string | undefined;
+          if (Array.isArray(row.secondary_positions)) {
+            newEmpItem.secondary_positions = row.secondary_positions as string[];
+          }
 
-          if (famObj && typeof famObj === 'object' && '__primary_assignment' in famObj && famObj.__primary_assignment) {
-            newEmpItem.primary_assignment = famObj.__primary_assignment as Employee['primary_assignment'];
+          const extractedPrimary = extractPrimaryAssignmentFromRow(
+            row,
+            newEmpId,
+            newInstId,
+            newJoinedDate,
+            newCreatedAt
+          );
+          if (extractedPrimary) {
+            newEmpItem.primary_assignment = extractedPrimary;
           }
 
           mergedList.push(newEmpItem);
@@ -823,30 +1249,91 @@ export const employeeService = {
       }
     });
 
-    // Prune any deleted employee tombstones
+    // Prune any deleted employee tombstones, dummy records, and (when authoritative) deleted remote rows
     const deletedTombstones = cloudSyncService.getDeletedEmployeeTombstones();
+    const representedInstitutions = new Set(
+      validRemoteRows
+        .map((r) => String(r.institution_id || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const shouldPruneMissingRemote =
+      Boolean(options?.pruneMissingRemote) && validRemoteRows.length >= 10;
+
     const finalFiltered = mergedList.filter((e) => {
+      if (scrubDummy && isDummyEmployeeRecord(e)) {
+        return false;
+      }
       if (
-        deletedTombstones.has(e.id) ||
+        deletedTombstones.has(e.id.toLowerCase()) ||
         (e.employee_code && deletedTombstones.has(e.employee_code.toLowerCase())) ||
         (e.email && deletedTombstones.has(e.email.toLowerCase())) ||
         (e.nik && deletedTombstones.has(e.nik.toLowerCase()))
       ) {
         return false;
       }
+      if (shouldPruneMissingRemote) {
+        const instKey = String(e.institution_id || '').trim().toLowerCase();
+        const isInSyncedInstitution =
+          Boolean(options?.pruneAcrossAllInstitutions) ||
+          representedInstitutions.size === 0 ||
+          (instKey ? representedInstitutions.has(instKey) : false);
+        if (isInSyncedInstitution) {
+          const detUuid = (getDeterministicEmployeeUuid(e.id) || '').toLowerCase();
+          const codeLower = (e.employee_code || '').trim().toLowerCase();
+          const idLower = (e.id || '').trim().toLowerCase();
+          const presentRemotely =
+            seenRemoteIds.has(idLower) ||
+            (detUuid ? seenRemoteIds.has(detUuid) : false) ||
+            (codeLower ? seenRemoteCodes.has(codeLower) : false);
+          if (!presentRemotely && !getPendingEmployeeMutationTime([e.id, e.employee_code, e.email])) {
+            return false;
+          }
+        }
+      }
       return true;
     });
 
-    if (finalFiltered.length !== mergedList.length) {
+    const orgConfigured =
+      typeof organizationService?.hasConfiguredOrgStorage === 'function' &&
+      (organizationService.hasConfiguredOrgStorage('ikhwan') ||
+        organizationService.hasConfiguredOrgStorage('akhwat'));
+
+    const orgAlignedFinal = orgConfigured
+      ? finalFiltered.map((e) => {
+          if (getPendingEmployeeMutationTime([e.id, e.employee_code, e.email])) {
+            return e;
+          }
+          const enriched = organizationService.enrichEmployeeWithOrgPlacement(e, {
+            employeesList: finalFiltered,
+            includeDefaultDivisionHeads: true,
+          });
+          const placementChanged =
+            (enriched.primary_assignment?.division?.name || '') !==
+              (e.primary_assignment?.division?.name || '') ||
+            (enriched.primary_assignment?.unit?.name || '') !==
+              (e.primary_assignment?.unit?.name || '') ||
+            (enriched.primary_assignment?.unit_id || '') !==
+              (e.primary_assignment?.unit_id || '') ||
+            (enriched.primary_assignment?.position?.name || '') !==
+              (e.primary_assignment?.position?.name || '') ||
+            (enriched.personnel_status || '') !== (e.personnel_status || '');
+          if (placementChanged) {
+            updatedCount++;
+          }
+          return placementChanged ? enriched : e;
+        })
+      : finalFiltered;
+
+    if (orgAlignedFinal.length !== mergedList.length || validRemoteRows.length !== remoteRows.length) {
       updatedCount++;
     }
 
     if (updatedCount > 0) {
-      saveStoredEmployees(finalFiltered);
+      saveStoredEmployees(orgAlignedFinal);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent('tibyan:employees-updated', {
-            detail: { employees: finalFiltered },
+            detail: { employees: orgAlignedFinal },
           })
         );
       }
@@ -854,71 +1341,229 @@ export const employeeService = {
 
     return {
       success: true,
-      remoteCount: remoteRows.length,
+      remoteCount: validRemoteRows.length,
       updatedCount,
     };
+  },
+
+  /**
+   * Resets internal employee sync cooldowns and caches (used for tests or forced refresh).
+   */
+  resetSyncGuards(): void {
+    inFlightEmployeesSyncPromise = null;
+    lastEmployeesSyncSucceededAt = 0;
+    lastEmployeesSyncResult = null;
+    employeesSyncCooldownUntil = 0;
+    employeesSyncConsecutiveFailures = 0;
+    inFlightEmployeeByIdLookups.clear();
   },
 
   /**
    * Bidirectional cloud sync: Fetches all remote employees from Supabase Cloud
    * and reconciles them into the local cache (localStorage).
    */
-  async syncEmployeesFromRemote(): Promise<{
-    success: boolean;
-    remoteCount: number;
-    updatedCount: number;
-    error?: string;
-  }> {
+  async syncEmployeesFromRemote(options?: {
+    force?: boolean;
+    pruneAcrossAllInstitutions?: boolean;
+  }): Promise<EmployeesSyncResult> {
     if (!isSupabaseConfigured() && !isTestEnv()) {
       return { success: true, remoteCount: 0, updatedCount: 0 };
     }
 
-    try {
-      let data: Array<Record<string, unknown>> | null = null;
-      let queryError: unknown = null;
+    const force = Boolean(options?.force);
+    const now = Date.now();
 
-      // Try selecting all columns with assignments join
-      const richQuery = await supabase
-        .from('employees')
-        .select(`
-          *,
-          employee_assignments (
-            id,
-            institution_id,
-            division_id,
-            unit_id,
-            position_title,
-            assignment_type,
-            is_primary,
-            start_date,
-            end_date,
-            active
-          )
-        `);
-
-      if (!richQuery.error && richQuery.data) {
-        data = richQuery.data as unknown as Array<Record<string, unknown>>;
-      } else {
-        // Fallback to select *
-        const fallbackQuery = await supabase.from('employees').select('*');
-        data = fallbackQuery.data as unknown as Array<Record<string, unknown>>;
-        queryError = fallbackQuery.error;
-      }
-
-      if (queryError) {
-        throw queryError;
-      }
-
-      if (!data || data.length === 0) {
-        return { success: true, remoteCount: 0, updatedCount: 0 };
-      }
-
-      return this.reconcileRemoteEmployees(data);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal sinkronisasi data pegawai dari cloud.';
-      console.warn('syncEmployeesFromRemote warning:', msg);
-      return { success: false, remoteCount: 0, updatedCount: 0, error: msg };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return {
+        success: false,
+        remoteCount: 0,
+        updatedCount: 0,
+        error: 'Sinkronisasi pegawai ditunda (koneksi offline / cooldown aktif).',
+      };
     }
+
+    if (
+      !force &&
+      (isDevProxyCircuitOpen(now) ||
+        isCloudTransportCircuitOpen('GET:/rest/v1/employees', now))
+    ) {
+      return {
+        success: false,
+        remoteCount: 0,
+        updatedCount: 0,
+        error: 'Sinkronisasi pegawai ditunda (koneksi offline / cooldown aktif).',
+      };
+    }
+
+    if (!force && now < employeesSyncCooldownUntil) {
+      return {
+        success: false,
+        remoteCount: 0,
+        updatedCount: 0,
+        error: 'Sinkronisasi pegawai sedang dalam masa jeda pemulihan.',
+      };
+    }
+
+    if (
+      !isTestEnv() &&
+      !force &&
+      lastEmployeesSyncResult &&
+      lastEmployeesSyncSucceededAt > 0 &&
+      now - lastEmployeesSyncSucceededAt < EMPLOYEES_SYNC_TTL_MS
+    ) {
+      return lastEmployeesSyncResult;
+    }
+
+    if (!force && inFlightEmployeesSyncPromise) {
+      return inFlightEmployeesSyncPromise;
+    }
+
+    const executeSync = async (): Promise<EmployeesSyncResult> => {
+      try {
+        if (!(await hasAuthenticatedSupabaseSession())) {
+          return {
+            success: false,
+            remoteCount: 0,
+            updatedCount: 0,
+            error: 'Sinkronisasi pegawai ditunda (sesi autentikasi belum aktif).',
+          };
+        }
+
+        let data: Array<Record<string, unknown>> | null = null;
+        let queryError: unknown = null;
+        let queryStatus: number | null = null;
+
+        const runEmployeeSelect = async (cols: string) => {
+          const base = supabase.from('employees').select(cols);
+          const ordered =
+            base && typeof (base as unknown as { order?: unknown }).order === 'function'
+              ? (
+                  base as unknown as {
+                    order: (col: string, opts: { ascending: boolean }) => unknown;
+                  }
+                ).order('employee_code', { ascending: true })
+              : base;
+          const ranged =
+            ordered && typeof (ordered as unknown as { range?: unknown }).range === 'function'
+              ? (
+                  ordered as unknown as {
+                    range: (from: number, to: number) => Promise<typeof base>;
+                  }
+                ).range(0, 999)
+              : ordered;
+          return ranged as Promise<{
+            data: unknown;
+            error: unknown;
+            status?: number;
+          }>;
+        };
+
+        // Try selecting all columns with disambiguated employee_id FK and valid schema columns
+        const richQuery = await runEmployeeSelect(`
+            *,
+            employee_assignments!employee_assignments_employee_id_fkey (
+              id,
+              institution_id,
+              unit_id,
+              position_id,
+              manager_id,
+              is_primary,
+              effective_from,
+              effective_to,
+              notes,
+              created_at,
+              units (
+                id,
+                name,
+                division_id,
+                divisions (id, name)
+              ),
+              positions (id, name, code)
+            )
+          `);
+
+        queryStatus = (richQuery as { status?: number } | null)?.status ?? null;
+
+        if (!richQuery.error && richQuery.data) {
+          data = richQuery.data as unknown as Array<Record<string, unknown>>;
+        } else if (isSchemaRelationshipError(richQuery.error, queryStatus)) {
+          // Only fall back to flat select * for PostgREST schema/relation mismatches,
+          // NEVER for network errors, 504 timeouts, or ERR_INSUFFICIENT_RESOURCES.
+          const fallbackQuery = await runEmployeeSelect('*');
+          data = fallbackQuery.data as unknown as Array<Record<string, unknown>>;
+          queryError = fallbackQuery.error;
+          queryStatus = (fallbackQuery as { status?: number } | null)?.status ?? queryStatus;
+        } else {
+          queryError = richQuery.error;
+        }
+
+        if (queryError) {
+          throw Object.assign(
+            new Error(
+              queryError instanceof Error
+                ? queryError.message
+                : typeof (queryError as { message?: unknown })?.message === 'string'
+                ? String((queryError as { message: string }).message)
+                : 'Gagal sinkronisasi data pegawai dari cloud.'
+            ),
+            { cause: queryError, status: queryStatus }
+          );
+        }
+
+        employeesSyncConsecutiveFailures = 0;
+        employeesSyncCooldownUntil = 0;
+        lastEmployeesSyncSucceededAt = Date.now();
+
+        if (!data || data.length === 0) {
+          const emptyRes: EmployeesSyncResult = { success: true, remoteCount: 0, updatedCount: 0 };
+          lastEmployeesSyncResult = emptyRes;
+          return emptyRes;
+        }
+
+        const reconciled = this.reconcileRemoteEmployees(data, {
+          pruneMissingRemote: data.length >= 10,
+          pruneAcrossAllInstitutions: Boolean(options?.pruneAcrossAllInstitutions),
+        });
+        lastEmployeesSyncResult = reconciled;
+        return reconciled;
+      } catch (err) {
+        const errStatus =
+          err &&
+          typeof err === 'object' &&
+          'status' in err &&
+          typeof (err as { status?: unknown }).status === 'number'
+            ? (err as { status: number }).status
+            : null;
+        const isAuthErr =
+          isAuthPermissionError(err, errStatus) ||
+          isAuthPermissionError((err as { cause?: unknown } | null)?.cause, errStatus);
+        employeesSyncConsecutiveFailures += 1;
+        const backoff = Math.min(
+          EMPLOYEES_SYNC_MAX_BACKOFF_MS,
+          EMPLOYEES_SYNC_BASE_BACKOFF_MS *
+            Math.pow(2, Math.max(0, employeesSyncConsecutiveFailures - 1))
+        );
+        employeesSyncCooldownUntil =
+          Date.now() + (isAuthErr ? Math.max(backoff, 60_000) : backoff);
+
+        const msg = err instanceof Error ? err.message : 'Gagal sinkronisasi data pegawai dari cloud.';
+        const logKey = isTransientCloudTransportError(err, errStatus)
+          ? 'syncEmployeesFromRemote:transient'
+          : 'syncEmployeesFromRemote';
+        if (!isAuthErr && shouldLogRateLimitedWarning(logKey, 30_000)) {
+          console.warn('syncEmployeesFromRemote warning:', msg);
+        }
+        return { success: false, remoteCount: 0, updatedCount: 0, error: msg };
+      }
+    };
+
+    const currentPromise = executeSync().finally(() => {
+      if (inFlightEmployeesSyncPromise === currentPromise) {
+        inFlightEmployeesSyncPromise = null;
+      }
+    });
+    inFlightEmployeesSyncPromise = currentPromise;
+    return currentPromise;
   },
 
   /**
@@ -1125,7 +1770,7 @@ export const employeeService = {
    * Get all divisions in an institution
    */
   async getDivisions(institutionId?: string): Promise<Division[]> {
-    if (!isSupabaseConfigured()) {
+    if (!isSupabaseConfigured() || !(await hasAuthenticatedSupabaseSession())) {
       const orgDivs = organizationService.getDivisions();
       const now = new Date().toISOString();
       return orgDivs.map((d, idx) => ({
@@ -1154,7 +1799,7 @@ export const employeeService = {
    * Get units for a division or institution
    */
   async getUnits(divisionId?: string): Promise<Unit[]> {
-    if (!isSupabaseConfigured()) {
+    if (!isSupabaseConfigured() || !(await hasAuthenticatedSupabaseSession())) {
       const orgDivs = organizationService.getDivisions();
       const units: Unit[] = [];
       const now = new Date().toISOString();
@@ -1192,7 +1837,7 @@ export const employeeService = {
    * Get all master positions
    */
   async getPositions(): Promise<Position[]> {
-    if (!isSupabaseConfigured()) {
+    if (!isSupabaseConfigured() || !(await hasAuthenticatedSupabaseSession())) {
       const emps = getStoredEmployees();
       const posMap = new Map<string, Position>();
       const now = new Date().toISOString();

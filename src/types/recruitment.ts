@@ -34,6 +34,26 @@ export interface JobPosting {
   applicant_count?: number;
 }
 
+export interface JobPostingInputPayload {
+  institution_id?: string;
+  division_id?: string | null;
+  unit_id?: string | null;
+  position_id?: string | null;
+  division_name?: string;
+  unit_name?: string;
+  position_name?: string;
+  title: string;
+  branch: RecruitmentBranch;
+  employment_type: EmploymentType;
+  headcount: number;
+  description: string;
+  requirements?: string | null;
+  responsibilities?: string | null;
+  compensation_range?: string | null;
+  deadline: string; // YYYY-MM-DD
+  status: JobPostingStatus;
+}
+
 export type PipelineStage =
   | 'administrasi'
   | 'shortlist'

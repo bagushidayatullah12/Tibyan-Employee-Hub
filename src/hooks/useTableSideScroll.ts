@@ -1,4 +1,91 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import type React from 'react';
+
+export type SliderWheelEvent = WheelEvent | React.WheelEvent<HTMLDivElement>;
+
+export interface ApplyHorizontalWheelScrollOptions {
+  event: SliderWheelEvent;
+  container: HTMLDivElement | null;
+  secondaryContainer?: HTMLDivElement | null;
+  stopScrollAnimation: () => void;
+  lockSliderSync: () => void;
+  scheduleUnlockSliderSync: () => void;
+  syncScrollStateFromPosition: (currentScroll: number, maxScroll: number) => void;
+}
+
+/**
+ * Converts vertical/horizontal wheel movement on a slider bar into horizontal
+ * table scrolling without triggering passive-listener `preventDefault()` errors.
+ */
+export function applyHorizontalWheelScroll({
+  event,
+  container,
+  secondaryContainer,
+  stopScrollAnimation,
+  lockSliderSync,
+  scheduleUnlockSliderSync,
+  syncScrollStateFromPosition,
+}: ApplyHorizontalWheelScrollOptions): void {
+  if (!container) return;
+  const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+  if (maxScroll <= 0) return;
+
+  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+  if (delta === 0) return;
+
+  // Guard cancelable so non-cancelable native events never emit Chrome console errors.
+  if (event.cancelable) {
+    event.preventDefault();
+  }
+  stopScrollAnimation();
+  const nextScroll = Math.min(maxScroll, Math.max(0, container.scrollLeft + delta));
+  lockSliderSync();
+  container.scrollLeft = nextScroll;
+  if (secondaryContainer) {
+    secondaryContainer.scrollLeft = nextScroll;
+  }
+  syncScrollStateFromPosition(nextScroll, maxScroll);
+  scheduleUnlockSliderSync();
+}
+
+/**
+ * Attaches a non-passive native `wheel` listener directly to a DOM node via
+ * callback ref because React delegates JSX `onWheel` passively at the root.
+ */
+export function useNonPassiveWheel<T extends HTMLElement>(
+  onWheel?: (event: WheelEvent) => void
+) {
+  const onWheelRef = useRef(onWheel);
+  onWheelRef.current = onWheel;
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const isEnabled = Boolean(onWheel);
+
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.();
+      cleanupRef.current = null;
+    };
+  }, []);
+
+  return useCallback(
+    (node: T | null) => {
+      cleanupRef.current?.();
+      cleanupRef.current = null;
+
+      if (!node || !isEnabled) return;
+
+      const listener = (event: WheelEvent) => {
+        onWheelRef.current?.(event);
+      };
+
+      node.addEventListener('wheel', listener, { passive: false });
+      cleanupRef.current = () => {
+        node.removeEventListener('wheel', listener);
+      };
+    },
+    [isEnabled]
+  );
+}
 
 export function useTableSideScroll() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -36,20 +123,35 @@ export function useTableSideScroll() {
   }, [syncScrollStateFromPosition]);
 
   useEffect(() => {
-    updateMetrics();
     const el = containerRef.current;
     if (!el) return;
 
-    const handleResize = () => {
-      updateMetrics();
+    let metricsRafId: number | null = null;
+    const scheduleMetricsUpdate = () => {
+      if (typeof requestAnimationFrame !== 'function') {
+        updateMetrics();
+        return;
+      }
+      if (metricsRafId !== null) {
+        cancelAnimationFrame(metricsRafId);
+      }
+      metricsRafId = requestAnimationFrame(() => {
+        metricsRafId = null;
+        updateMetrics();
+      });
     };
 
-    window.addEventListener('resize', handleResize);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
+    scheduleMetricsUpdate();
+
+    window.addEventListener('resize', scheduleMetricsUpdate);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMetricsUpdate) : null;
     ro?.observe(el);
 
     return () => {
-      window.removeEventListener('resize', handleResize);
+      if (metricsRafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(metricsRafId);
+      }
+      window.removeEventListener('resize', scheduleMetricsUpdate);
       ro?.disconnect();
       stopScrollAnimation();
       if (scrollRafRef.current !== null) {
@@ -79,6 +181,22 @@ export function useTableSideScroll() {
     });
   }, [syncScrollStateFromPosition]);
 
+  const lockSliderSync = useCallback(() => {
+    scrollSyncLockRef.current = 'slider';
+  }, []);
+
+  const scheduleUnlockSliderSync = useCallback(() => {
+    if (scrollRafRef.current !== null) {
+      cancelAnimationFrame(scrollRafRef.current);
+    }
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      if (scrollSyncLockRef.current === 'slider') {
+        scrollSyncLockRef.current = null;
+      }
+    });
+  }, []);
+
   const handleSliderChange = useCallback(
     (val: number) => {
       const el = containerRef.current;
@@ -89,24 +207,16 @@ export function useTableSideScroll() {
       const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
       const targetScroll = (clampedVal / 100) * maxScroll;
 
-      scrollSyncLockRef.current = 'slider';
+      lockSliderSync();
       el.scrollLeft = targetScroll;
 
       setScrollPercent(clampedVal);
       setCanScrollLeft(targetScroll > 2);
       setCanScrollRight(maxScroll > 2 && targetScroll < maxScroll - 2);
 
-      if (scrollRafRef.current !== null) {
-        cancelAnimationFrame(scrollRafRef.current);
-      }
-      scrollRafRef.current = requestAnimationFrame(() => {
-        scrollRafRef.current = null;
-        if (scrollSyncLockRef.current === 'slider') {
-          scrollSyncLockRef.current = null;
-        }
-      });
+      scheduleUnlockSliderSync();
     },
-    [stopScrollAnimation]
+    [stopScrollAnimation, lockSliderSync, scheduleUnlockSliderSync]
   );
 
   const animateScrollTo = useCallback(
@@ -183,28 +293,17 @@ export function useTableSideScroll() {
   }, [animateScrollTo]);
 
   const handleSliderBarWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
-      const el = containerRef.current;
-      if (!el) return;
-      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-      if (maxScroll <= 0) return;
-
-      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      if (delta === 0) return;
-
-      e.preventDefault();
-      stopScrollAnimation();
-      const nextScroll = Math.min(maxScroll, Math.max(0, el.scrollLeft + delta));
-      scrollSyncLockRef.current = 'slider';
-      el.scrollLeft = nextScroll;
-      syncScrollStateFromPosition(nextScroll, maxScroll);
-      requestAnimationFrame(() => {
-        if (scrollSyncLockRef.current === 'slider') {
-          scrollSyncLockRef.current = null;
-        }
+    (e: WheelEvent) => {
+      applyHorizontalWheelScroll({
+        event: e,
+        container: containerRef.current,
+        stopScrollAnimation,
+        lockSliderSync,
+        scheduleUnlockSliderSync,
+        syncScrollStateFromPosition,
       });
     },
-    [stopScrollAnimation, syncScrollStateFromPosition]
+    [stopScrollAnimation, lockSliderSync, scheduleUnlockSliderSync, syncScrollStateFromPosition]
   );
 
   return {

@@ -19,7 +19,6 @@ describe('Full Neumorphism Search Boxes Verification', () => {
   });
 
   const searchBoxFiles = [
-    { file: 'src/components/layout/AdminTopbar.tsx', desc: 'Admin Topbar Global Search' },
     { file: 'src/components/common/CommandBar.tsx', desc: 'Reusable CommandBar Search' },
     { file: 'src/components/ui/NativeSelect.tsx', desc: 'NativeSelect Dropdown Search' },
     { file: 'src/pages/admin/AdminContractsPage.tsx', desc: 'Admin Contracts Search' },

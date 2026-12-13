@@ -45,7 +45,7 @@ Dokumen ini merupakan daftar verifikasi mutlak (*mandatory sign-off checklist*) 
 
 | No | Aspek Desain & UX | Kriteria Kepatuhan | Status |
 |---|---|---|---|
-| 1 | **Tipografi Dwibahasa** | Font Plus Jakarta Sans (Latin) & Cairo (Arab) dimuat via Google Fonts | **VERIFIED** |
+| 1 | **Tipografi Dwibahasa** | Font Plus Jakarta Sans 700 (Heading), Inter 400 (Body), dan Cairo (Arab) di-self-host offline | **VERIFIED** |
 | 2 | **Dukungan RTL Arab** | Perataan teks dan tata letak RTL otomatis aktif pada opsi Bahasa Arab | **VERIFIED** |
 | 3 | **Mode Gelap / Terang** | Palet netral berstandar WCAG AA dengan kontras teks yang jelas | **VERIFIED** |
 | 4 | **PWA Service Worker** | File `sw.js` dan `manifest.webmanifest` terpasang dengan banner update aman | **VERIFIED** |

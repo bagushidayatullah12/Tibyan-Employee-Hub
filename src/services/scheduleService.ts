@@ -2,6 +2,8 @@
 // Service layer for work schedules, shifts, assignments, overrides with audit, and daily/monthly reports
 
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { isValidUuid } from '@/utils/uuid';
+import { getStoredEmployeesReadonly } from '@/modules/employees/initialEmployees';
 import {
   ShiftType,
   ScheduleAssignment,
@@ -18,12 +20,13 @@ import {
 } from '@/utils/workScheduleEngine';
 
 const useLiveSupabase = () =>
-  typeof import.meta !== 'undefined' &&
-  import.meta.env?.MODE !== 'test' &&
-  isSupabaseConfigured();
+  !import.meta.env.DEV ||
+  (typeof import.meta !== 'undefined' &&
+    import.meta.env?.MODE !== 'test' &&
+    isSupabaseConfigured());
 
-// Synthetic employees for reporting & simulation
-const SEED_EMPLOYEES = [
+// Synthetic employees for DEV/test reporting simulation ONLY
+const SEED_EMPLOYEES = import.meta.env.DEV ? [
   {
     id: 'emp-uuid-ikhwan-a',
     code: 'TY-IKH-001',
@@ -89,10 +92,10 @@ const SEED_EMPLOYEES = [
     positionId: '30000000-0000-0000-0000-000000000007',
     positionName: 'Musyrif / Pembina Asrama',
   },
-];
+] : [];
 
-// Seed assignments: Musyrif gets SHIFT_MALAM, Guru gets JAM_MENGAJAR, TU gets KANTOR_TETAP
-const MOCK_ASSIGNMENTS: ScheduleAssignment[] = [
+// Seed assignments (DEV/test simulation only)
+const MOCK_ASSIGNMENTS: ScheduleAssignment[] = import.meta.env.DEV ? [
   {
     id: 'assign-01',
     institution_id: '11111111-1111-1111-1111-111111111111',
@@ -115,7 +118,7 @@ const MOCK_ASSIGNMENTS: ScheduleAssignment[] = [
     active: true,
     shift_type: MASTER_SHIFTS.JAM_MENGAJAR,
   },
-];
+] : [];
 
 const MOCK_OVERRIDES: AttendanceOverride[] = [];
 
@@ -127,7 +130,7 @@ interface MockRawPunch {
   occurred_at: string;
 }
 
-const MOCK_PUNCHES: MockRawPunch[] = [
+const MOCK_PUNCHES: MockRawPunch[] = import.meta.env.DEV ? [
   // Ustadz Ahmad Fauzi (Musyrif, Shift Malam 22:00 -> 06:00)
   {
     employeeId: 'emp-uuid-ikhwan-a',
@@ -177,7 +180,7 @@ const MOCK_PUNCHES: MockRawPunch[] = [
     check_type: 'check_out',
     occurred_at: '2026-10-22T13:45:00+07:00',
   },
-];
+] : [];
 
 export const scheduleService = {
   /**
@@ -187,7 +190,7 @@ export const scheduleService = {
     if (useLiveSupabase() && supabase) {
       try {
         let query = supabase.from('shift_types').select('*').eq('active', true).order('name');
-        if (institutionId) {
+        if (institutionId && isValidUuid(institutionId)) {
           query = query.or(`institution_id.is.null,institution_id.eq.${institutionId}`);
         }
         const { data, error } = await query;
@@ -209,17 +212,19 @@ export const scheduleService = {
     if (useLiveSupabase() && supabase) {
       try {
         let query = supabase.from('schedule_assignments').select('*, shift_types(*)').eq('active', true);
-        if (institutionId) {
+        if (institutionId && isValidUuid(institutionId)) {
           query = query.eq('institution_id', institutionId);
         }
         const { data, error } = await query;
-        if (!error && data) {
+        if (!error && Array.isArray(data)) {
           return data as ScheduleAssignment[];
         }
       } catch {
-        // Fallback
+        // Production/live mode never falls back to synthetic assignments
       }
+      return [];
     }
+    if (!import.meta.env.DEV) return [];
 
     if (institutionId) {
       return MOCK_ASSIGNMENTS.filter((a) => a.institution_id === institutionId);
@@ -316,7 +321,25 @@ export const scheduleService = {
     divisionId?: string;
     statusFilter?: AttendanceStatusExpanded | 'all';
   }): Promise<AttendanceDailyReportRow[]> {
-    let employees = [...SEED_EMPLOYEES];
+    const isLive = useLiveSupabase();
+    let employees = isLive
+      ? getStoredEmployeesReadonly()
+          .filter((e) => e.active !== false)
+          .map((e) => ({
+            id: e.id,
+            code: e.employee_code || e.nip || '-',
+            name: e.full_name,
+            branch: (e.institution_id === '22222222-2222-2222-2222-222222222222' ? 'akhwat' : 'ikhwan') as 'ikhwan' | 'akhwat',
+            institutionId: e.institution_id,
+            divisionId: e.primary_assignment?.unit?.division_id || '',
+            divisionName: e.primary_assignment?.division?.name || 'Yayasan At Tibyan',
+            unitId: e.primary_assignment?.unit_id || '',
+            unitName: e.primary_assignment?.unit?.name || 'Umum',
+            positionId: e.primary_assignment?.position_id || '',
+            positionName: e.primary_assignment?.position?.name || 'Pegawai',
+          }))
+      : [...SEED_EMPLOYEES];
+
     if (params.institutionId) {
       employees = employees.filter((e) => e.institutionId === params.institutionId);
     }
@@ -327,7 +350,31 @@ export const scheduleService = {
       employees = employees.filter((e) => e.divisionId === params.divisionId);
     }
 
-    const assignments = await this.getScheduleAssignments();
+    let punchesPool: MockRawPunch[] = isLive ? [] : MOCK_PUNCHES;
+    if (isLive && supabase) {
+      try {
+        let query = supabase
+          .from('attendance_records')
+          .select('employee_id, date, check_type, occurred_at')
+          .eq('date', params.date);
+        if (params.institutionId && isValidUuid(params.institutionId)) {
+          query = query.eq('institution_id', params.institutionId);
+        }
+        const { data } = await query;
+        if (Array.isArray(data)) {
+          punchesPool = data.map((row: Record<string, unknown>) => ({
+            employeeId: String(row.employee_id || ''),
+            date: String(row.date || params.date),
+            check_type: row.check_type === 'check_out' ? 'check_out' : 'check_in',
+            occurred_at: String(row.occurred_at || ''),
+          }));
+        }
+      } catch {
+        punchesPool = [];
+      }
+    }
+
+    const assignments = await this.getScheduleAssignments(params.institutionId);
     const overrides = await this.getAttendanceOverrides({ date: params.date });
 
     const rows: AttendanceDailyReportRow[] = [];
@@ -341,15 +388,14 @@ export const scheduleService = {
         assignments
       );
 
-      const empPunches = MOCK_PUNCHES.filter(
+      const empPunches = punchesPool.filter(
         (p) => p.employeeId === emp.id && p.date === params.date
       );
 
       const empOverride = overrides.find((o) => o.employee_id === emp.id && o.date === params.date);
 
-      // Check if employee has approved leave / izin (sample test check)
       let leaveOrPermit: { type: 'leave' | 'permit' | 'sick' | 'business_trip'; reason: string } | undefined;
-      if (emp.id === 'emp-uuid-akhwat-b' && params.date === '2026-10-22') {
+      if (!isLive && emp.id === 'emp-uuid-akhwat-b' && params.date === '2026-10-22') {
         leaveOrPermit = { type: 'leave', reason: 'Cuti Tahunan Disetujui' };
       }
 
@@ -401,7 +447,25 @@ export const scheduleService = {
     unitId?: string;
     divisionId?: string;
   }): Promise<AttendanceMonthlyReportRow[]> {
-    let employees = [...SEED_EMPLOYEES];
+    const isLive = useLiveSupabase();
+    let employees = isLive
+      ? getStoredEmployeesReadonly()
+          .filter((e) => e.active !== false)
+          .map((e) => ({
+            id: e.id,
+            code: e.employee_code || e.nip || '-',
+            name: e.full_name,
+            branch: (e.institution_id === '22222222-2222-2222-2222-222222222222' ? 'akhwat' : 'ikhwan') as 'ikhwan' | 'akhwat',
+            institutionId: e.institution_id,
+            divisionId: e.primary_assignment?.unit?.division_id || '',
+            divisionName: e.primary_assignment?.division?.name || 'Yayasan At Tibyan',
+            unitId: e.primary_assignment?.unit_id || '',
+            unitName: e.primary_assignment?.unit?.name || 'Umum',
+            positionId: e.primary_assignment?.position_id || '',
+            positionName: e.primary_assignment?.position?.name || 'Pegawai',
+          }))
+      : [...SEED_EMPLOYEES];
+
     if (params.institutionId) {
       employees = employees.filter((e) => e.institutionId === params.institutionId);
     }
@@ -412,14 +476,40 @@ export const scheduleService = {
       employees = employees.filter((e) => e.divisionId === params.divisionId);
     }
 
-    const assignments = await this.getScheduleAssignments();
-    const overrides = await this.getAttendanceOverrides();
-
-    // Construct dates for the month (e.g. 24 working days)
     const [yearStr, monthStr] = params.month.split('-');
     const year = parseInt(yearStr, 10);
     const month = parseInt(monthStr, 10);
     const daysInMonth = new Date(year, month, 0).getDate();
+    const monthStart = `${year}-${String(month).padStart(2, '0')}-01`;
+    const monthEnd = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+
+    let punchesPool: MockRawPunch[] = isLive ? [] : MOCK_PUNCHES;
+    if (isLive && supabase) {
+      try {
+        let query = supabase
+          .from('attendance_records')
+          .select('employee_id, date, check_type, occurred_at')
+          .gte('date', monthStart)
+          .lte('date', monthEnd);
+        if (params.institutionId && isValidUuid(params.institutionId)) {
+          query = query.eq('institution_id', params.institutionId);
+        }
+        const { data } = await query;
+        if (Array.isArray(data)) {
+          punchesPool = data.map((row: Record<string, unknown>) => ({
+            employeeId: String(row.employee_id || ''),
+            date: String(row.date || ''),
+            check_type: row.check_type === 'check_out' ? 'check_out' : 'check_in',
+            occurred_at: String(row.occurred_at || ''),
+          }));
+        }
+      } catch {
+        punchesPool = [];
+      }
+    }
+
+    const assignments = await this.getScheduleAssignments(params.institutionId);
+    const overrides = await this.getAttendanceOverrides();
 
     const resultRows: AttendanceMonthlyReportRow[] = [];
 
@@ -439,14 +529,14 @@ export const scheduleService = {
           assignments
         );
 
-        const empPunches = MOCK_PUNCHES.filter(
+        const empPunches = punchesPool.filter(
           (p) => p.employeeId === emp.id && p.date === dateStr
         );
 
         const empOverride = overrides.find((o) => o.employee_id === emp.id && o.date === dateStr);
 
         let leaveOrPermit: { type: 'leave' | 'permit' | 'sick' | 'business_trip'; reason: string } | undefined;
-        if (emp.id === 'emp-uuid-akhwat-b' && day >= 20 && day <= 22) {
+        if (!isLive && emp.id === 'emp-uuid-akhwat-b' && day >= 20 && day <= 22) {
           leaveOrPermit = { type: 'leave', reason: 'Cuti Tahunan' };
         }
 

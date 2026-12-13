@@ -104,8 +104,8 @@ describe('Admin HR - Data Pelanggaran Pegawai Suite', () => {
       expect(menuTitle).toBeInTheDocument();
       expect(screen.getByText(/Disiplin & SP/i)).toBeInTheDocument();
       expect(
-        screen.getByText(/Pencatatan pelanggaran disiplin pegawai, teguran lisan, dan SP/i)
-      ).toBeInTheDocument();
+        screen.queryByText(/Pencatatan pelanggaran disiplin pegawai, teguran lisan, dan SP/i)
+      ).not.toBeInTheDocument();
     });
   });
 
@@ -200,7 +200,7 @@ describe('Admin HR - Data Pelanggaran Pegawai Suite', () => {
       expect(screen.getByText(/Pusat pencatatan pelanggaran disiplin/i)).toBeInTheDocument();
 
       // Button
-      expect(screen.getByRole('button', { name: /\+ Catat Pelanggaran/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Catat Pelanggaran/i })).toBeInTheDocument();
 
       // Wait for table to load
       await waitFor(() => {
@@ -212,14 +212,14 @@ describe('Admin HR - Data Pelanggaran Pegawai Suite', () => {
       expect(screen.getByText(/Ahmad Fauzan Syafiq/i)).toBeInTheDocument();
     });
 
-    it('opens create modal when clicking "+ Catat Pelanggaran"', async () => {
+    it('opens create modal when clicking "Catat Pelanggaran"', async () => {
       render(
         <MemoryRouter>
           <AdminDisciplinaryPage />
         </MemoryRouter>
       );
 
-      const addBtn = screen.getByRole('button', { name: /\+ Catat Pelanggaran/i });
+      const addBtn = screen.getByRole('button', { name: /Catat Pelanggaran/i });
       fireEvent.click(addBtn);
 
       await waitFor(() => {

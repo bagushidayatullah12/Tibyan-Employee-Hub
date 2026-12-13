@@ -48,7 +48,7 @@ const lines = [];
 lines.push('-- ==============================================================================');
 lines.push('-- TIBYAN EMPLOYEE HUB — IDEMPOTENT MASTER EMPLOYEES SEED (135 RECORDS)');
 lines.push('-- Migration: 020_seed_all_135_master_employees.sql');
-lines.push('-- Target Database: Supabase Cloud (bijibaewmhlbnzgnyuoe)');
+lines.push('-- Target Database: Supabase Cloud (gclbfgszstthdsbtwsjg)');
 lines.push('-- Description: Idempotent upsert of all 135 Ponpes At-Tibyan employees with');
 lines.push('--              canonical deterministic UUIDs, defensive deduplication, and');
 lines.push('--              profile link synchronization.');

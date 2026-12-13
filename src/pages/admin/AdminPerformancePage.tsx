@@ -15,6 +15,7 @@ import { performanceService } from '@/services/performanceService';
 import { PerformanceEvaluationModal } from '@/components/performance/PerformanceEvaluationModal';
 import { getGradeLabel } from '@/utils/performanceEngine';
 import { NativeSelect } from '@/components/ui/NativeSelect';
+import { SectionLoadingState } from '@/components/feedback/LoadingSkeleton';
 import { showNativePrompt } from '@/stores/useNativeModalStore';
 import { useUIStore } from '@/stores/useUIStore';
 import {
@@ -56,26 +57,26 @@ const getReviewStatusBadge = (status: string) => {
     case 'released':
       return {
         label: 'Dirilis',
-        dotColor: 'bg-emerald-600',
-        className: 'bg-black/[0.03] dark:bg-white/[0.04] text-text-primary border-border-subtle',
+        dotColor: 'bg-[var(--nx-ink)]',
+        className: 'text-[var(--nx-ink)] font-semibold',
       };
     case 'approved':
       return {
         label: 'Disetujui',
-        dotColor: 'bg-sky-600',
-        className: 'bg-black/[0.03] dark:bg-white/[0.04] text-text-primary border-border-subtle',
+        dotColor: 'bg-[var(--nx-ink)]',
+        className: 'text-[var(--nx-ink)] font-semibold',
       };
     case 'submitted':
       return {
         label: 'Diajukan',
-        dotColor: 'bg-amber-500',
-        className: 'bg-black/[0.03] dark:bg-white/[0.04] text-text-primary border-border-subtle',
+        dotColor: 'border border-[var(--nx-ink)] bg-transparent',
+        className: 'text-[var(--nx-ink)] font-semibold',
       };
     default:
       return {
         label: 'Draft',
-        dotColor: 'bg-slate-400',
-        className: 'bg-black/[0.03] dark:bg-white/[0.04] text-text-muted border-border-subtle',
+        dotColor: 'border border-[var(--nx-ink)] bg-transparent',
+        className: 'text-[var(--nx-ink)] font-semibold',
       };
   }
 };
@@ -239,14 +240,12 @@ export const AdminPerformancePage: React.FC = () => {
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <span className="p-2.5 bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] rounded-2xl border border-[var(--nx-hairline)] shrink-0">
-              <Award className="w-5 h-5 sm:w-6 sm:h-6" />
-            </span>
+            <Award className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--nx-ink)] shrink-0" />
             <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold text-[var(--nx-text)] truncate">
+              <h1 className="nx-display-title text-[var(--nx-ink)] truncate">
                 Penilaian Kinerja Pegawai
               </h1>
-              <p className="text-xs text-[var(--nx-text-2)] mt-0.5 line-clamp-1 sm:line-clamp-none">
+              <p className="nx-page-subtitle mt-0.5 line-clamp-1 sm:line-clamp-none">
                 Evaluasi rubrik per divisi/jabatan, siklus triwulanan/bulanan, rilis nilai, sanggahan, dan decision support
               </p>
             </div>
@@ -273,14 +272,14 @@ export const AdminPerformancePage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="inline-flex items-center shrink-0 whitespace-nowrap bg-[var(--nx-field)] p-1 rounded-full border border-[var(--nx-hairline)]">
+            <div className="inline-flex items-center shrink-0 whitespace-nowrap bg-[var(--nx-field)] p-1 rounded-full border border-[var(--nx-hairline)] text-xs">
               <button
                 type="button"
                 onClick={() => setSelectedBranch('all')}
-                className={`whitespace-nowrap shrink-0 px-3.5 py-1.5 rounded-full transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                className={`whitespace-nowrap shrink-0 h-8 px-3 rounded-full transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                   selectedBranch === 'all'
                     ? 'bg-[#064e3b] dark:bg-emerald-600 text-white font-semibold'
-                    : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)] font-medium'
+                    : 'text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)] font-medium'
                 }`}
               >
                 Semua Cabang
@@ -288,10 +287,10 @@ export const AdminPerformancePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelectedBranch('ikhwan')}
-                className={`whitespace-nowrap shrink-0 px-3.5 py-1.5 rounded-full transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                className={`whitespace-nowrap shrink-0 h-8 px-3 rounded-full transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                   selectedBranch === 'ikhwan'
                     ? 'bg-emerald-600 dark:bg-emerald-600 text-white font-semibold'
-                    : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)] font-medium'
+                    : 'text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)] font-medium'
                 }`}
               >
                 Ikhwan
@@ -299,10 +298,10 @@ export const AdminPerformancePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelectedBranch('akhwat')}
-                className={`whitespace-nowrap shrink-0 px-3.5 py-1.5 rounded-full transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                className={`whitespace-nowrap shrink-0 h-8 px-3 rounded-full transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                   selectedBranch === 'akhwat'
                     ? 'bg-emerald-600 dark:bg-emerald-600 text-white font-semibold'
-                    : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)] font-medium'
+                    : 'text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)] font-medium'
                 }`}
               >
                 Akhwat
@@ -312,11 +311,11 @@ export const AdminPerformancePage: React.FC = () => {
             <button
               type="button"
               onClick={() => void loadData()}
-              className="p-2 text-[var(--nx-text-2)] hover:text-[var(--nx-brand)] bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] rounded-full border border-[var(--nx-hairline)] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 shrink-0"
+              className="w-9 h-9 text-[var(--nx-ink)] bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] rounded-full border border-[var(--nx-hairline-strong)] inline-flex items-center justify-center transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)] shrink-0"
               title="Muat Ulang Data Kinerja"
               aria-label="Muat Ulang Data"
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[var(--nx-brand)]' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[var(--nx-ink)]' : ''}`} />
             </button>
           </div>
         </div>
@@ -324,8 +323,8 @@ export const AdminPerformancePage: React.FC = () => {
 
       {/* Action Notification Banner */}
       {actionMessage && (
-        <div className="p-4 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] rounded-2xl flex items-center gap-3 text-sm text-[var(--nx-text)] animate-in fade-in duration-200">
-          <CheckCircle2 className="w-5 h-5 text-[var(--nx-success)] shrink-0" />
+        <div className="p-4 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] rounded-2xl flex items-center gap-3 text-sm text-[var(--nx-ink)] animate-in fade-in duration-200">
+          <CheckCircle2 className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
           <span className="font-medium">{actionMessage}</span>
         </div>
       )}
@@ -333,55 +332,47 @@ export const AdminPerformancePage: React.FC = () => {
       {/* Overview KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
         <div className="p-4 sm:p-5 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)] font-bold">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-bold">
             <span>Pegawai Dievaluasi</span>
-            <div className="w-8 h-8 rounded-xl bg-[var(--nx-brand-soft)] flex items-center justify-center text-[var(--nx-brand)] shrink-0 border border-[var(--nx-hairline)]">
-              <UserCheck className="w-4 h-4 text-[var(--nx-brand)]" />
-            </div>
+            <UserCheck className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
           </div>
-          <div className="text-2xl font-bold mt-1.5 text-[var(--nx-text)] nx-tabular">
+          <div className="text-2xl font-bold mt-1.5 text-[var(--nx-ink)] nx-tabular">
             {reviews.length}
           </div>
-          <div className="text-[11px] text-[var(--nx-text-2)] mt-1">Siklus berjalan aktif</div>
+          <div className="text-[11px] text-[var(--nx-ink)] mt-1">Siklus berjalan aktif</div>
         </div>
 
         <div className="p-4 sm:p-5 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)] font-bold">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-bold">
             <span>Rata-Rata Skor</span>
-            <div className="w-8 h-8 rounded-xl bg-[var(--nx-brand-soft)] flex items-center justify-center text-[var(--nx-brand)] shrink-0 border border-[var(--nx-hairline)]">
-              <TrendingUp className="w-4 h-4 text-[var(--nx-brand)]" />
-            </div>
+            <TrendingUp className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
           </div>
-          <div className="text-2xl font-bold mt-1.5 text-[var(--nx-brand)] nx-tabular">
+          <div className="text-2xl font-bold mt-1.5 text-[var(--nx-ink)] nx-tabular">
             {decisionSupport?.averageScore || 0}
           </div>
-          <div className="text-[11px] text-[var(--nx-text-2)] mt-1">Skala penilaian 0 - 100</div>
+          <div className="text-[11px] text-[var(--nx-ink)] mt-1">Skala penilaian 0 - 100</div>
         </div>
 
         <div className="p-4 sm:p-5 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)] font-bold">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-bold">
             <span>Usulan Bonus 6-Bulan</span>
-            <div className="w-8 h-8 rounded-xl bg-[var(--nx-warning-bg)] flex items-center justify-center text-[var(--nx-warning)] shrink-0 border border-[var(--nx-hairline)]">
-              <Award className="w-4 h-4 text-[var(--nx-warning)]" />
-            </div>
+            <Award className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
           </div>
-          <div className="text-2xl font-bold mt-1.5 text-[var(--nx-warning)] nx-tabular">
+          <div className="text-2xl font-bold mt-1.5 text-[var(--nx-ink)] nx-tabular">
             {decisionSupport?.bonusEligibleCount || 0}
           </div>
-          <div className="text-[11px] text-[var(--nx-text-2)] mt-1">Predikat A & B (Istimewa/Baik)</div>
+          <div className="text-[11px] text-[var(--nx-ink)] mt-1">Predikat A & B (Istimewa/Baik)</div>
         </div>
 
         <div className="p-4 sm:p-5 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)] font-bold">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)] font-bold">
             <span>Sanggahan Masuk</span>
-            <div className="w-8 h-8 rounded-xl bg-[var(--nx-danger-bg)] flex items-center justify-center text-[var(--nx-danger)] shrink-0 border border-[var(--nx-hairline)]">
-              <AlertTriangle className="w-4 h-4 text-[var(--nx-danger)]" />
-            </div>
+            <AlertTriangle className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
           </div>
-          <div className="text-2xl font-bold mt-1.5 text-[var(--nx-danger)] nx-tabular">
+          <div className="text-2xl font-bold mt-1.5 text-[var(--nx-ink)] nx-tabular">
             {objections.filter((o) => o.status === 'submitted').length}
           </div>
-          <div className="text-[11px] text-[var(--nx-danger)] mt-1">Perlu musyawarah pimpinan</div>
+          <div className="text-[11px] text-[var(--nx-ink)] mt-1">Perlu musyawarah pimpinan</div>
         </div>
       </div>
 
@@ -393,19 +384,19 @@ export const AdminPerformancePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('reviews')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none ${
+              className={`h-8 px-3.5 rounded-full text-xs font-bold transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none ${
                 activeTab === 'reviews'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)]'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)]'
               }`}
             >
               <Award className="w-4 h-4 shrink-0" />
               <span>Daftar Evaluasi</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold nx-tabular ${
+                className={`text-[11px] font-bold nx-tabular ${
                   activeTab === 'reviews'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--nx-field)] text-[var(--nx-text-3)]'
+                    ? 'text-white'
+                    : 'text-[var(--nx-ink)]'
                 }`}
               >
                 {filteredReviews.length}
@@ -415,10 +406,10 @@ export const AdminPerformancePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('decision_support')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none ${
+              className={`h-8 px-3.5 rounded-full text-xs font-bold transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none ${
                 activeTab === 'decision_support'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)]'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)]'
               }`}
             >
               <TrendingUp className="w-4 h-4 shrink-0" />
@@ -428,19 +419,19 @@ export const AdminPerformancePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('objections')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none ${
+              className={`h-8 px-3.5 rounded-full text-xs font-bold transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none ${
                 activeTab === 'objections'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)]'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)]'
               }`}
             >
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>Sanggahan</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold nx-tabular ${
+                className={`text-[11px] font-bold nx-tabular ${
                   activeTab === 'objections'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--nx-field)] text-[var(--nx-text-3)]'
+                    ? 'text-white'
+                    : 'text-[var(--nx-ink)]'
                 }`}
               >
                 {objections.length}
@@ -450,19 +441,19 @@ export const AdminPerformancePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('rubrics')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none ${
+              className={`h-8 px-3.5 rounded-full text-xs font-bold transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none ${
                 activeTab === 'rubrics'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)]'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)]'
               }`}
             >
               <FileText className="w-4 h-4 shrink-0" />
               <span>Katalog Rubrik</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold nx-tabular ${
+                className={`text-[11px] font-bold nx-tabular ${
                   activeTab === 'rubrics'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--nx-field)] text-[var(--nx-text-3)]'
+                    ? 'text-white'
+                    : 'text-[var(--nx-ink)]'
                 }`}
               >
                 {rubrics.length}
@@ -475,11 +466,11 @@ export const AdminPerformancePage: React.FC = () => {
         {activeTab === 'reviews' && (
           <div className="px-4 sm:px-6 py-3 bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[var(--nx-text)]">
+              <span className="text-xs font-bold text-[var(--nx-ink)]">
                 Daftar Penilaian Pegawai
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--nx-surface)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)] nx-tabular">
-                Menampilkan {filteredReviews.length} dari {reviews.length} pegawai
+              <span className="text-[11px] font-semibold text-[var(--nx-ink)] nx-tabular">
+                · Menampilkan {filteredReviews.length} dari {reviews.length} pegawai
               </span>
             </div>
 
@@ -500,13 +491,13 @@ export const AdminPerformancePage: React.FC = () => {
               </NativeSelect>
 
               <div className="relative w-full sm:w-60">
-                <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+                <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
                 <input
                   type="text"
                   placeholder="Cari nama atau NIP..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full ps-8 pe-3 py-2 text-xs neuo-search-input rounded-full"
+                  className="w-full ps-8 pe-3 py-2 text-xs neuo-search-input rounded-full text-[var(--nx-ink)]"
                   aria-label="Cari nama atau NIP pegawai"
                 />
               </div>
@@ -517,22 +508,25 @@ export const AdminPerformancePage: React.FC = () => {
         {/* TAB 1: REVIEWS TABLE */}
         {activeTab === 'reviews' && (
           <div className="overflow-x-auto no-scrollbar">
-            {filteredReviews.length === 0 ? (
-              <div className="p-12 text-center text-[var(--nx-text-2)] space-y-2">
-                <div className="w-12 h-12 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex items-center justify-center text-[var(--nx-text-2)] mx-auto">
-                  <UserCheck className="w-6 h-6 stroke-1 text-[var(--nx-brand)]" />
-                </div>
-                <p className="text-sm font-bold text-[var(--nx-text)]">
+            {loading ? (
+              <SectionLoadingState
+                label="Memuat data evaluasi kinerja..."
+                className="border-0 rounded-none"
+              />
+            ) : filteredReviews.length === 0 ? (
+              <div className="p-12 text-center text-[var(--nx-ink)] space-y-2">
+                <UserCheck className="w-8 h-8 stroke-1 text-[var(--nx-ink)] mx-auto" />
+                <p className="text-sm font-bold text-[var(--nx-ink)]">
                   Tidak ada data evaluasi yang ditemukan
                 </p>
-                <p className="text-xs text-[var(--nx-text-2)] max-w-sm mx-auto">
+                <p className="text-xs text-[var(--nx-ink)] max-w-sm mx-auto">
                   Coba sesuaikan filter cabang, status evaluasi, atau kata kunci pencarian.
                 </p>
               </div>
             ) : (
               <table className="w-full text-start text-xs min-w-[850px]">
                 <thead>
-                  <tr className="bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] text-[var(--nx-text-2)] uppercase tracking-wider text-[11px] whitespace-nowrap">
+                  <tr className="bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] text-[var(--nx-ink)] uppercase tracking-wider text-[11px] whitespace-nowrap">
                     <th className="py-3 px-4 sm:px-6 font-bold min-w-[200px]">{isAr ? 'الموظف' : 'Pegawai'}</th>
                     <th className="py-3 px-4 font-bold min-w-[140px]">{isAr ? 'الفرع والقسم' : 'Cabang & Divisi'}</th>
                     <th className="py-3 px-4 font-bold min-w-[130px]">{isAr ? 'المقيم' : 'Reviewer'}</th>
@@ -548,27 +542,27 @@ export const AdminPerformancePage: React.FC = () => {
                     const statusBadge = getReviewStatusBadge(r.status);
                     return (
                       <tr key={r.id} className="hover:bg-[var(--nx-surface-soft)] transition-colors">
-                        <td className="py-3.5 px-4 sm:px-6 font-medium text-[var(--nx-text)]">
-                          <div className="font-bold text-[var(--nx-text)]">{r.employee?.full_name}</div>
-                          <div className="text-[11px] text-[var(--nx-text-2)] font-mono nx-tabular mt-0.5">
+                        <td className="py-3.5 px-4 sm:px-6 font-medium text-[var(--nx-ink)]">
+                          <div className="font-bold text-[var(--nx-ink)]">{r.employee?.full_name}</div>
+                          <div className="text-[11px] text-[var(--nx-ink)] font-mono nx-tabular mt-0.5">
                             {r.employee?.employee_code} &bull; {r.employee?.position_name}
                           </div>
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)] me-1.5">
-                            {r.employee?.branch?.toUpperCase()}
+                          <span className="text-[11px] font-bold text-[var(--nx-ink)] me-1.5">
+                            {r.employee?.branch?.toUpperCase()} &bull;
                           </span>
-                          <span className="text-[var(--nx-text-2)] font-medium">{r.employee?.division_name}</span>
+                          <span className="text-[var(--nx-ink)] font-medium">{r.employee?.division_name}</span>
                         </td>
-                        <td className="py-3.5 px-4 text-[var(--nx-text-2)] whitespace-nowrap font-medium">
+                        <td className="py-3.5 px-4 text-[var(--nx-ink)] whitespace-nowrap font-medium">
                           {r.reviewer?.full_name || '-'}
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-[var(--nx-text)] text-sm nx-tabular">
+                            <span className="font-mono font-bold text-[var(--nx-ink)] text-sm nx-tabular">
                               {r.total_score}
                             </span>
-                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${gradeLabel.badgeClass}`}>
+                            <span className="text-xs font-bold text-[var(--nx-ink)]">
                               {r.grade} ({gradeLabel.id.split(' ')[0]})
                             </span>
                           </div>
@@ -579,19 +573,19 @@ export const AdminPerformancePage: React.FC = () => {
                               r.recommendations_json.map((rec) => (
                                 <span
                                   key={rec}
-                                  className="whitespace-nowrap px-2 py-0.5 rounded-md text-[10px] bg-[var(--nx-field)] text-[var(--nx-text)] font-medium border border-[var(--nx-hairline)]"
+                                  className="whitespace-nowrap text-[11px] font-medium text-[var(--nx-ink)]"
                                 >
                                   {getRecommendationLabel(rec)}
                                 </span>
                               ))
                             ) : (
-                              <span className="text-[var(--nx-text-3)] text-[11px]">-</span>
+                              <span className="text-[var(--nx-ink)] text-[11px]">-</span>
                             )}
                           </div>
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium text-[11px] border ${statusBadge.className}`}
+                            className={`inline-flex items-center gap-1.5 text-[11px] ${statusBadge.className}`}
                           >
                             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusBadge.dotColor}`} />
                             <span>{statusBadge.label}</span>
@@ -608,7 +602,7 @@ export const AdminPerformancePage: React.FC = () => {
                                 setSelectedRubric(matchRubric);
                                 setEvalModalOpen(true);
                               }}
-                              className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] px-3 py-1.5 text-xs font-semibold transition cursor-pointer"
+                              className="h-8 px-3 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer"
                             >
                               Beri Nilai / Edit
                             </button>
@@ -618,9 +612,9 @@ export const AdminPerformancePage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => void handleApproveReview(r.id)}
-                                className="rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--nx-info)] bg-[var(--nx-info-bg)] border border-[var(--nx-hairline)] hover:opacity-90 transition flex items-center gap-1 cursor-pointer"
+                                className="h-8 px-3 rounded-full text-xs font-semibold text-[var(--nx-ink)] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-field)] transition inline-flex items-center justify-center gap-1 cursor-pointer"
                               >
-                                <Check className="w-3 h-3" />
+                                <Check className="w-3.5 h-3.5" />
                                 <span>Approve</span>
                               </button>
                             )}
@@ -630,9 +624,9 @@ export const AdminPerformancePage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => void handleReleaseReview(r.id)}
-                                className="rounded-full px-3.5 py-1.5 text-xs font-semibold text-white bg-[#064e3b] hover:bg-[#053f30] dark:bg-emerald-600 dark:hover:bg-emerald-500 transition flex items-center gap-1 cursor-pointer"
+                                className="h-8 px-3.5 rounded-full text-xs font-semibold text-white bg-[#064e3b] hover:bg-[#053f30] dark:bg-emerald-600 dark:hover:bg-emerald-500 transition inline-flex items-center justify-center gap-1 cursor-pointer"
                               >
-                                <Send className="w-3 h-3" />
+                                <Send className="w-3.5 h-3.5" />
                                 <span>Rilis ke Pegawai</span>
                               </button>
                             )}
@@ -651,16 +645,14 @@ export const AdminPerformancePage: React.FC = () => {
         {activeTab === 'decision_support' && decisionSupport && (
           <div className="p-6 space-y-6">
             <div className="p-5 bg-[var(--nx-field)] rounded-2xl border border-[var(--nx-hairline)] space-y-2">
-              <h3 className="font-bold text-[var(--nx-text)] text-sm flex items-center gap-2">
-                <div className="w-6 h-6 rounded-lg bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center shrink-0 border border-[var(--nx-hairline)]">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                </div>
+              <h3 className="font-bold text-[var(--nx-ink)] text-sm flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
                 Executive Decision Support & Managerial Analytics
               </h3>
-              <p className="text-xs text-[var(--nx-text-2)] leading-relaxed">
+              <p className="text-xs text-[var(--nx-ink)] leading-relaxed">
                 Laporan ini menghubungkan hasil evaluasi kinerja dengan rekomendasi manajerial: bonus 6-bulanan, perpanjangan kontrak kerja, promosi, dan program pembinaan santri/pegawai.
               </p>
-              <p className="text-[11px] text-[var(--nx-warning)] font-semibold pt-1">
+              <p className="text-[11px] text-[var(--nx-ink)] font-semibold pt-1">
                 Aturan Kepatuhan: Rekomendasi di bawah merupakan data pendukung keputusan (decision support) dan tidak otomatis mengubah gaji atau status kontrak tanpa alur persetujuan tersendiri.
               </p>
             </div>
@@ -668,46 +660,40 @@ export const AdminPerformancePage: React.FC = () => {
             {/* Decision Cards Grid */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="p-5 bg-[var(--nx-surface)] rounded-2xl border border-[var(--nx-hairline)] space-y-2">
-                <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)]">
+                <div className="flex items-center justify-between text-xs text-[var(--nx-ink)]">
                   <span className="font-semibold">Rekomendasi Bonus 6-Bulan</span>
-                  <div className="w-7 h-7 rounded-xl bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center border border-[var(--nx-hairline)]">
-                    <Award className="w-4 h-4 text-[var(--nx-brand)]" />
-                  </div>
+                  <Award className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
                 </div>
-                <div className="text-3xl font-bold text-[var(--nx-brand)] nx-tabular">
-                  {decisionSupport.bonusEligibleCount} <span className="text-sm font-semibold text-[var(--nx-text-2)]">Pegawai</span>
+                <div className="text-3xl font-bold text-[var(--nx-ink)] nx-tabular">
+                  {decisionSupport.bonusEligibleCount} <span className="text-sm font-semibold text-[var(--nx-ink)]">Pegawai</span>
                 </div>
-                <p className="text-[11px] text-[var(--nx-text-2)] leading-relaxed">
+                <p className="text-[11px] text-[var(--nx-ink)] leading-relaxed">
                   Pegawai berprestasi dengan predikat A (Istimewa) atau B (Baik).
                 </p>
               </div>
 
               <div className="p-5 bg-[var(--nx-surface)] rounded-2xl border border-[var(--nx-hairline)] space-y-2">
-                <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)]">
+                <div className="flex items-center justify-between text-xs text-[var(--nx-ink)]">
                   <span className="font-semibold">Usulan Lanjut Kontrak</span>
-                  <div className="w-7 h-7 rounded-xl bg-[var(--nx-info-bg)] text-[var(--nx-info)] flex items-center justify-center border border-[var(--nx-hairline)]">
-                    <Briefcase className="w-4 h-4 text-[var(--nx-info)]" />
-                  </div>
+                  <Briefcase className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
                 </div>
-                <div className="text-3xl font-bold text-[var(--nx-info)] nx-tabular">
-                  {decisionSupport.renewalRecommendedCount} <span className="text-sm font-semibold text-[var(--nx-text-2)]">Pegawai</span>
+                <div className="text-3xl font-bold text-[var(--nx-ink)] nx-tabular">
+                  {decisionSupport.renewalRecommendedCount} <span className="text-sm font-semibold text-[var(--nx-ink)]">Pegawai</span>
                 </div>
-                <p className="text-[11px] text-[var(--nx-text-2)] leading-relaxed">
+                <p className="text-[11px] text-[var(--nx-ink)] leading-relaxed">
                   Memenuhi standar kinerja minimal Predikat C untuk perpanjangan masa kontrak.
                 </p>
               </div>
 
               <div className="p-5 bg-[var(--nx-surface)] rounded-2xl border border-[var(--nx-hairline)] space-y-2">
-                <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)]">
+                <div className="flex items-center justify-between text-xs text-[var(--nx-ink)]">
                   <span className="font-semibold">Perlu Pembinaan (Coaching)</span>
-                  <div className="w-7 h-7 rounded-xl bg-[var(--nx-warning-bg)] text-[var(--nx-warning)] flex items-center justify-center border border-[var(--nx-hairline)]">
-                    <AlertTriangle className="w-4 h-4 text-[var(--nx-warning)]" />
-                  </div>
+                  <AlertTriangle className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
                 </div>
-                <div className="text-3xl font-bold text-[var(--nx-warning)] nx-tabular">
-                  {decisionSupport.coachingRequiredCount} <span className="text-sm font-semibold text-[var(--nx-text-2)]">Pegawai</span>
+                <div className="text-3xl font-bold text-[var(--nx-ink)] nx-tabular">
+                  {decisionSupport.coachingRequiredCount} <span className="text-sm font-semibold text-[var(--nx-ink)]">Pegawai</span>
                 </div>
-                <p className="text-[11px] text-[var(--nx-text-2)] leading-relaxed">
+                <p className="text-[11px] text-[var(--nx-ink)] leading-relaxed">
                   Pegawai dengan predikat D atau E yang memerlukan pendampingan khusus Kepala Divisi.
                 </p>
               </div>
@@ -715,7 +701,7 @@ export const AdminPerformancePage: React.FC = () => {
 
             {/* Grade Distribution Breakdown */}
             <div className="p-5 bg-[var(--nx-field)] rounded-2xl border border-[var(--nx-hairline)] space-y-3">
-              <h4 className="font-bold text-[var(--nx-text)] text-xs uppercase tracking-wider">
+              <h4 className="font-bold text-[var(--nx-ink)] text-xs uppercase tracking-wider">
                 Distribusi Predikat Kinerja Yayasan (Skor 0 - 100)
               </h4>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center text-xs">
@@ -724,11 +710,11 @@ export const AdminPerformancePage: React.FC = () => {
                   const label = getGradeLabel(g);
                   return (
                     <div key={g} className="p-3 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] rounded-2xl">
-                      <div className="text-xs font-bold text-[var(--nx-text-2)]">Predikat {g}</div>
-                      <div className="text-2xl font-bold text-[var(--nx-text)] my-1 nx-tabular">
+                      <div className="text-xs font-bold text-[var(--nx-ink)]">Predikat {g}</div>
+                      <div className="text-2xl font-bold text-[var(--nx-ink)] my-1 nx-tabular">
                         {count}
                       </div>
-                      <div className="text-[10px] text-[var(--nx-text-2)] truncate">{label.id.split(' ')[0]}</div>
+                      <div className="text-[10px] text-[var(--nx-ink)] truncate">{label.id.split(' ')[0]}</div>
                     </div>
                   );
                 })}
@@ -741,17 +727,15 @@ export const AdminPerformancePage: React.FC = () => {
         {activeTab === 'objections' && (
           <div className="overflow-x-auto scrollbar-thin">
             {objections.length === 0 ? (
-              <div className="p-12 text-center text-[var(--nx-text-2)]">
-                <div className="w-12 h-12 rounded-2xl bg-[var(--nx-brand-soft)] border border-[var(--nx-hairline)] flex items-center justify-center mx-auto mb-3">
-                  <CheckCircle2 className="w-6 h-6 text-[var(--nx-brand)]" />
-                </div>
-                <p className="text-sm font-bold text-[var(--nx-text)]">Tidak ada sanggahan yang masuk.</p>
-                <p className="text-xs text-[var(--nx-text-2)] mt-1">Seluruh hasil evaluasi yang dirilis diterima baik oleh pegawai.</p>
+              <div className="p-12 text-center text-[var(--nx-ink)]">
+                <CheckCircle2 className="w-8 h-8 text-[var(--nx-ink)] mx-auto mb-3" />
+                <p className="text-sm font-bold text-[var(--nx-ink)]">Tidak ada sanggahan yang masuk.</p>
+                <p className="text-xs text-[var(--nx-ink)] mt-1">Seluruh hasil evaluasi yang dirilis diterima baik oleh pegawai.</p>
               </div>
             ) : (
               <table className="w-full text-start text-xs min-w-[750px]">
                 <thead>
-                  <tr className="bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] text-[var(--nx-text-2)] uppercase tracking-wider text-[11px] whitespace-nowrap">
+                  <tr className="bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] text-[var(--nx-ink)] uppercase tracking-wider text-[11px] whitespace-nowrap">
                     <th className="py-3 px-6 font-bold min-w-[180px]">{isAr ? 'الموظف' : 'Pegawai'}</th>
                     <th className="py-3 px-4 font-bold min-w-[160px]">{isAr ? 'سبب التظلم' : 'Alasan Sanggahan'}</th>
                     <th className="py-3 px-4 font-bold min-w-[160px]">{isAr ? 'الأدلة / الحجج' : 'Bukti / Argumen'}</th>
@@ -763,24 +747,26 @@ export const AdminPerformancePage: React.FC = () => {
                 <tbody className="divide-y divide-[var(--nx-hairline)]">
                   {objections.map((obj) => (
                     <tr key={obj.id} className="hover:bg-[var(--nx-surface-soft)] transition-colors">
-                      <td className="py-3.5 px-6 font-medium text-[var(--nx-text)]">
+                      <td className="py-3.5 px-6 font-medium text-[var(--nx-ink)]">
                         <div className="font-bold">{obj.employee?.full_name}</div>
-                        <div className="text-[11px] text-[var(--nx-text-2)] font-mono nx-tabular">{obj.employee?.employee_code}</div>
+                        <div className="text-[11px] text-[var(--nx-ink)] font-mono nx-tabular">{obj.employee?.employee_code}</div>
                       </td>
-                      <td className="py-3.5 px-4 font-medium text-[var(--nx-text)] max-w-xs">
+                      <td className="py-3.5 px-4 font-medium text-[var(--nx-ink)] max-w-xs">
                         {obj.reason}
                       </td>
-                      <td className="py-3.5 px-4 text-[var(--nx-text-2)] max-w-xs">
+                      <td className="py-3.5 px-4 text-[var(--nx-ink)] max-w-xs">
                         {obj.counter_arguments || '-'}
                       </td>
-                      <td className="py-3.5 px-4 font-mono nx-tabular text-[var(--nx-text-2)] whitespace-nowrap">
+                      <td className="py-3.5 px-4 font-mono nx-tabular text-[var(--nx-ink)] whitespace-nowrap">
                         {new Date(obj.created_at).toLocaleDateString('id-ID')}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold text-[11px] bg-[var(--nx-field)] border border-[var(--nx-hairline)]">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[11px] text-[var(--nx-ink)]">
                           <span
                             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              obj.status === 'accepted' ? 'bg-[var(--nx-success)]' : obj.status === 'rejected' ? 'bg-[var(--nx-danger)]' : 'bg-[var(--nx-warning)]'
+                              obj.status === 'accepted' || obj.status === 'rejected'
+                                ? 'bg-[var(--nx-ink)]'
+                                : 'border border-[var(--nx-ink)] bg-transparent'
                             }`}
                           />
                           <span>{obj.status === 'accepted' ? 'Diterima' : obj.status === 'rejected' ? 'Ditolak' : 'Diajukan'}</span>
@@ -792,21 +778,21 @@ export const AdminPerformancePage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => void handleResolveObjection(obj.id, 'accepted')}
-                              className="rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--nx-success)] bg-[var(--nx-success-bg)] border border-[var(--nx-hairline)] hover:opacity-90 transition cursor-pointer"
+                              className="h-8 px-3 rounded-full text-xs font-semibold text-[var(--nx-ink)] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-field)] inline-flex items-center justify-center transition cursor-pointer"
                             >
                               Terima Sanggahan
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleResolveObjection(obj.id, 'rejected')}
-                              className="rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--nx-danger)] bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline)] hover:opacity-90 transition cursor-pointer"
+                              className="h-8 px-3 rounded-full text-xs font-semibold text-[var(--nx-ink)] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-field)] inline-flex items-center justify-center transition cursor-pointer"
                             >
                               Tolak
                             </button>
                           </div>
                         )}
                         {obj.status !== 'submitted' && (
-                          <span className="text-[11px] text-[var(--nx-text-2)] italic font-medium">
+                          <span className="text-[11px] text-[var(--nx-ink)] italic font-medium">
                             Tuntas: {obj.resolution_notes || '-'}
                           </span>
                         )}
@@ -823,10 +809,10 @@ export const AdminPerformancePage: React.FC = () => {
         {activeTab === 'rubrics' && (
           <div className="p-4 sm:p-6 space-y-4">
             <div>
-              <h3 className="font-bold text-[var(--nx-text)] text-sm">
+              <h3 className="font-bold text-[var(--nx-ink)] text-sm">
                 Katalog Rubrik Standar Evaluasi Pegawai Yayasan
               </h3>
-              <p className="text-xs text-[var(--nx-text-2)] mt-0.5">
+              <p className="text-xs text-[var(--nx-ink)] mt-0.5">
                 Standar bobot penilaian dan kriteria evaluasi kinerja berkala yang diterapkan untuk seluruh pegawai.
               </p>
             </div>
@@ -834,14 +820,14 @@ export const AdminPerformancePage: React.FC = () => {
               {rubrics.map((r) => (
                 <div key={r.id} className="p-5 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-3.5">
                   <div>
-                    <h4 className="font-bold text-[var(--nx-text)] text-sm">{r.title}</h4>
-                    <p className="text-xs text-[var(--nx-text-2)] mt-0.5">{r.description}</p>
+                    <h4 className="font-bold text-[var(--nx-ink)] text-sm">{r.title}</h4>
+                    <p className="text-xs text-[var(--nx-ink)] mt-0.5">{r.description}</p>
                   </div>
                   <div className="space-y-2 pt-2.5 border-t border-[var(--nx-hairline)]">
                     {r.criteria_json.map((c, i) => (
                       <div key={c.key} className="flex items-center justify-between text-xs py-0.5">
-                        <span className="text-[var(--nx-text)] font-medium">{i + 1}. {c.label}</span>
-                        <span className="bg-[var(--nx-surface)] px-2.5 py-0.5 rounded-full font-mono font-bold text-[var(--nx-brand)] text-[11px] border border-[var(--nx-hairline)] nx-tabular">{c.weight}%</span>
+                        <span className="text-[var(--nx-ink)] font-medium">{i + 1}. {c.label}</span>
+                        <span className="font-mono font-bold text-[var(--nx-ink)] text-xs nx-tabular">{c.weight}%</span>
                       </div>
                     ))}
                   </div>

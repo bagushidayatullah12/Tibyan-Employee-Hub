@@ -4,8 +4,12 @@
 import {
   ApplicationSubmissionPayload,
   ConversionPreview,
+  EmploymentType,
   JobApplication,
+  JobPostingInputPayload,
+  JobPostingStatus,
   PipelineStage,
+  RecruitmentBranch,
 } from '@/types/recruitment';
 
 // Max file size: 5 MB
@@ -316,5 +320,81 @@ export function buildConversionPreview(
         application.job?.employment_type === 'full_time' ? 'permanent' : 'contract',
       joined_date: todayStr,
     },
+  };
+}
+
+export const EMPLOYMENT_TYPE_LABELS: Record<EmploymentType, string> = {
+  full_time: 'Penuh Waktu (Full-Time)',
+  part_time: 'Paruh Waktu (Part-Time)',
+  contract: 'Kontrak (PKWT)',
+  internship: 'Magang',
+  honorary: 'Honorer / Pengabdian',
+};
+
+export const JOB_STATUS_LABELS: Record<JobPostingStatus, string> = {
+  published: 'Dibuka (Publik)',
+  draft: 'Draft (Internal)',
+  closed: 'Ditutup',
+  archived: 'Diarsipkan',
+};
+
+export const RECRUITMENT_BRANCH_LABELS: Record<RecruitmentBranch, string> = {
+  ikhwan: 'Cabang Ikhwan (Putra)',
+  akhwat: 'Cabang Akhwat (Putri)',
+  all: 'Semua Cabang (Ikhwan & Akhwat)',
+};
+
+const VALID_BRANCHES: RecruitmentBranch[] = ['ikhwan', 'akhwat', 'all'];
+const VALID_EMPLOYMENT_TYPES: EmploymentType[] = [
+  'full_time',
+  'part_time',
+  'contract',
+  'internship',
+  'honorary',
+];
+const VALID_JOB_STATUSES: JobPostingStatus[] = ['draft', 'published', 'closed', 'archived'];
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Pure validation helper for creating or editing a job posting
+ */
+export function validateJobPostingForm(payload: Partial<JobPostingInputPayload>): {
+  valid: boolean;
+  errors: Record<string, string>;
+} {
+  const errors: Record<string, string> = {};
+
+  if (!payload.title || payload.title.trim().length < 3) {
+    errors.title = 'Judul posisi lowongan wajib diisi minimal 3 karakter.';
+  }
+
+  if (!payload.branch || !VALID_BRANCHES.includes(payload.branch)) {
+    errors.branch = 'Cabang penempatan wajib dipilih.';
+  }
+
+  if (!payload.employment_type || !VALID_EMPLOYMENT_TYPES.includes(payload.employment_type)) {
+    errors.employment_type = 'Jenis hubungan kerja wajib dipilih.';
+  }
+
+  const headcountNum = Number(payload.headcount);
+  if (!Number.isInteger(headcountNum) || headcountNum < 1 || headcountNum > 100) {
+    errors.headcount = 'Kuota kebutuhan harus berupa angka bulat antara 1 hingga 100 orang.';
+  }
+
+  if (!payload.deadline || !ISO_DATE_RE.test(payload.deadline.trim())) {
+    errors.deadline = 'Batas akhir lamaran (deadline) wajib diisi dengan format tanggal valid.';
+  }
+
+  if (!payload.description || payload.description.trim().length < 10) {
+    errors.description = 'Deskripsi pekerjaan wajib diisi minimal 10 karakter.';
+  }
+
+  if (payload.status && !VALID_JOB_STATUSES.includes(payload.status)) {
+    errors.status = 'Status publikasi lowongan tidak valid.';
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
   };
 }

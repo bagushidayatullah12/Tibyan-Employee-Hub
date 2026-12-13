@@ -102,9 +102,9 @@ describe('Scope Resolver & Matriks Hak Akses', () => {
       expect(canAccessInstitution([pembinaRole], IKHWAN_ID, AKHWAT_ID)).toBe(true);
     });
 
-    it('Admin HR Ikhwan hanya dapat mengakses cabang Ikhwan dan DITOLAK ke cabang Akhwat', () => {
+    it('Admin HR memiliki akses lintas cabang (Ikhwan & Akhwat) untuk manajemen pegawai dan akun', () => {
       expect(canAccessInstitution([hrIkhwanRole], IKHWAN_ID, IKHWAN_ID)).toBe(true);
-      expect(canAccessInstitution([hrIkhwanRole], IKHWAN_ID, AKHWAT_ID)).toBe(false);
+      expect(canAccessInstitution([hrIkhwanRole], IKHWAN_ID, AKHWAT_ID)).toBe(true);
     });
 
     it('Pegawai Ikhwan ditolak mengakses cabang Akhwat', () => {
@@ -132,7 +132,7 @@ describe('Scope Resolver & Matriks Hak Akses', () => {
       ).toBe(false);
     });
 
-    it('Admin HR Ikhwan dapat mengakses seluruh pegawai di Ikhwan, tapi DITOLAK mengakses pegawai Akhwat', () => {
+    it('Admin HR dapat mengakses seluruh pegawai lintas cabang Ikhwan & Akhwat', () => {
       const profileHRIkhwan: Profile = {
         ...profilePegawaiIkhwan,
         id: 'p-hr-ikhwan',
@@ -146,13 +146,13 @@ describe('Scope Resolver & Matriks Hak Akses', () => {
         })
       ).toBe(true);
 
-      // Akses pegawai Akhwat -> DITOLAK
+      // Akses pegawai Akhwat -> Boleh (Admin HR Lintas Cabang Yayasan)
       expect(
         canAccessEmployeeRecord(profileHRIkhwan, [hrIkhwanRole], {
           profileId: 'p-pegawai-akhwat',
           institutionId: AKHWAT_ID,
         })
-      ).toBe(false);
+      ).toBe(true);
     });
   });
 

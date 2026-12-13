@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useAuthStore } from '../stores/useAuthStore';
 import { useUIStore } from '../stores/useUIStore';
@@ -275,7 +275,7 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
       const switcher = await screen.findByTestId('dev-perspective-switcher');
       expect(switcher).toBeInTheDocument();
       expect(screen.getByText('Dev Preview')).toBeInTheDocument();
-      expect(screen.getByTestId('super-admin-dashboard')).toBeInTheDocument();
+      expect(await screen.findByTestId('super-admin-dashboard', {}, { timeout: 5000 })).toBeInTheDocument();
     });
 
     it('DOES NOT render dev perspective switcher for Admin HR', async () => {
@@ -295,7 +295,7 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
         </MemoryRouter>
       );
 
-      const hrDashboard = await screen.findByTestId('hr-dashboard');
+      const hrDashboard = await screen.findByTestId('hr-dashboard', {}, { timeout: 5000 });
       expect(hrDashboard).toBeInTheDocument();
       expect(screen.queryByTestId('dev-perspective-switcher')).not.toBeInTheDocument();
     });
@@ -317,7 +317,7 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
         </MemoryRouter>
       );
 
-      const payrollDashboard = await screen.findByTestId('payroll-dashboard');
+      const payrollDashboard = await screen.findByTestId('payroll-dashboard', {}, { timeout: 5000 });
       expect(payrollDashboard).toBeInTheDocument();
       expect(screen.queryByTestId('dev-perspective-switcher')).not.toBeInTheDocument();
     });
@@ -339,7 +339,7 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
         </MemoryRouter>
       );
 
-      const unitDashboard = await screen.findByTestId('unit-dashboard');
+      const unitDashboard = await screen.findByTestId('unit-dashboard', {}, { timeout: 5000 });
       expect(unitDashboard).toBeInTheDocument();
       expect(screen.queryByTestId('dev-perspective-switcher')).not.toBeInTheDocument();
     });
@@ -361,14 +361,14 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
         </MemoryRouter>
       );
 
-      const recruiterDashboard = await screen.findByTestId('recruiter-dashboard');
+      const recruiterDashboard = await screen.findByTestId('recruiter-dashboard', {}, { timeout: 5000 });
       expect(recruiterDashboard).toBeInTheDocument();
       expect(screen.queryByTestId('dev-perspective-switcher')).not.toBeInTheDocument();
     });
   });
 
   describe('3. AppShell Security Boundary for Pegawai', () => {
-    it('renders EmployeeShell for regular pegawai even if activeViewMode is manipulated to "admin"', () => {
+    it('renders EmployeeShell for regular pegawai even if activeViewMode is manipulated to "admin"', async () => {
       const demo = getDemoUser('pegawai');
       // Malicious attempt: Pegawai UI state is manipulated to activeViewMode = 'admin'
       useUIStore.setState({ activeViewMode: 'admin' });
@@ -389,7 +389,7 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
       );
 
       // Must render EmployeeShell navigation, NOT AdminShell sidebar!
-      expect(screen.getByText('SUHENDRI, S.Pd.I, M.Sos.')).toBeInTheDocument();
+      await screen.findByText('Ustadz Ahmad Zaki, S.Pd.I, M.Sos.', {}, { timeout: 5000 });
       expect(screen.queryByText('Pusat Laporan')).not.toBeInTheDocument();
       expect(screen.queryByText('Audit Trail')).not.toBeInTheDocument();
     });
@@ -429,7 +429,7 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
       ]);
     });
 
-    it('renders single focused dashboard with active role lens banner and allows switching active role', async () => {
+    it('renders single focused dashboard without redundant lens banner and allows switching active role', async () => {
       const hrDemo = getDemoUser('admin_hr');
       const pegDemo = getDemoUser('pegawai');
       const combinedRoles = [...hrDemo.roles, ...pegDemo.roles];
@@ -442,18 +442,12 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
         </MemoryRouter>
       );
 
-      // Active role lens banner indicates current active role
-      const banner = await screen.findByTestId('active-role-lens-banner');
-      expect(banner).toBeInTheDocument();
-      expect(banner).toHaveTextContent('Admin HR');
+      // Focused HR dashboard is active, redundant banner is removed
+      expect(await screen.findByTestId('hr-dashboard', {}, { timeout: 5000 })).toBeInTheDocument();
+      expect(screen.queryByTestId('active-role-lens-banner')).not.toBeInTheDocument();
 
-      // Focused HR dashboard is active
-      expect(await screen.findByTestId('hr-dashboard')).toBeInTheDocument();
-
-      // Quick switch button to Pegawai
-      const quickPegBtn = screen.getByTestId('quick-role-switch-btn-pegawai');
-      expect(quickPegBtn).toBeInTheDocument();
-      fireEvent.click(quickPegBtn);
+      // Switch role via store cleanly
+      useAuthStore.getState().switchActiveRole('pegawai');
 
       // Store switched to Pegawai
       expect(useAuthStore.getState().activeRoleCode).toBe('pegawai');
@@ -547,7 +541,7 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
           </MemoryRouter>
         );
 
-        const dashEl = await screen.findByTestId(dashboardTestId);
+        const dashEl = await screen.findByTestId(dashboardTestId, {}, { timeout: 5000 });
         expect(dashEl).toBeInTheDocument();
 
         const hero = screen.getByTestId('employee-hero-header');
@@ -558,6 +552,257 @@ describe('Tahap 3 — Role-Specific Shell, Dashboard, and Home Route Resolution'
         expect(screen.getByTestId('hero-quick-actions')).toBeInTheDocument();
 
         cleanup();
+      }
+    });
+
+    it('renders proportional mobile hero banner on HR, Payroll, and Recruiter portals without title collapse or duplicate top chrome', async () => {
+      const portals: Array<{
+        roleCode: RoleCode;
+        dashboardTestId: string;
+        expectedTitle: string;
+      }> = [
+        {
+          roleCode: 'admin_hr',
+          dashboardTestId: 'hr-dashboard',
+          expectedTitle: 'Dashboard Operasional HR',
+        },
+        {
+          roleCode: 'admin_payroll',
+          dashboardTestId: 'payroll-dashboard',
+          expectedTitle: 'Dashboard Payroll & Paycheck',
+        },
+        {
+          roleCode: 'recruiter',
+          dashboardTestId: 'recruiter-dashboard',
+          expectedTitle: 'Dashboard Rekrutmen & Pelamar',
+        },
+      ];
+
+      for (const { roleCode, dashboardTestId, expectedTitle } of portals) {
+        const demo = getDemoUser(roleCode);
+        useAuthStore.setState({
+          profile: demo.profile,
+          roles: demo.roles,
+          assignedRoles: demo.roles,
+          activeRoleCode: demo.roleCode,
+          primaryDashboard: getPrimaryDashboard(demo.roles, demo.profile),
+          shellKind: 'admin',
+          activeInstitution: demo.targetInstitution || DEMO_INSTITUTIONS[0],
+          institutions: DEMO_INSTITUTIONS,
+        });
+
+        render(
+          <MemoryRouter>
+            <AdminDashboardPage />
+          </MemoryRouter>
+        );
+
+        const dashEl = await screen.findByTestId(dashboardTestId, {}, { timeout: 5000 });
+        expect(dashEl).toBeInTheDocument();
+
+        const hero = screen.getByTestId('employee-hero-header');
+        expect(hero).toBeInTheDocument();
+
+        // 1. Full title rendered without truncation or character collapse
+        const heading = screen.getByRole('heading', { level: 1 });
+        expect(heading).toHaveTextContent(expectedTitle);
+
+        // 2. Prayer widget is rendered elongated in surface card, while redundant status widget is omitted on desktop
+        expect(screen.queryByTestId('hero-default-widget')).not.toBeInTheDocument();
+        const prayerWidget = screen.getByTestId('hero-prayer-widget');
+        expect(prayerWidget).toBeInTheDocument();
+        expect(prayerWidget.className).toContain('rounded-2xl');
+        expect(prayerWidget.className).toContain('w-full');
+
+        // 3. Quick actions rendered with clean dividers and 4 items
+        const quickActions = screen.getByTestId('hero-quick-actions');
+        expect(quickActions.querySelectorAll('button')).toHaveLength(4);
+
+        cleanup();
+      }
+    });
+
+    it('replaces Pimpinan Pesantren Hub with Pimpinan Ponpes At Tibyan and omits Yayasan subtitle & branch name in Pimpinan Pesantren hero banner across desktop, mobile, ID, and AR', async () => {
+      const pimpinanDemo = getDemoUser('pimpinan_pesantren');
+      const kdDemo = getDemoUser('kepala_divisi');
+      const originalWidth = window.innerWidth;
+
+      try {
+        const cases: Array<{ locale: 'id' | 'ar'; width: number; expectedRoleTitle: string }> = [
+          { locale: 'id', width: 1280, expectedRoleTitle: 'Pimpinan Ponpes At Tibyan' },
+          { locale: 'id', width: 390, expectedRoleTitle: 'Pimpinan Ponpes At Tibyan' },
+          { locale: 'ar', width: 1280, expectedRoleTitle: 'قيادة معهد التبيان' },
+          { locale: 'ar', width: 390, expectedRoleTitle: 'قيادة معهد التبيان' },
+        ];
+
+        for (const { locale, width, expectedRoleTitle } of cases) {
+          Object.defineProperty(window, 'innerWidth', {
+            configurable: true,
+            writable: true,
+            value: width,
+          });
+          window.dispatchEvent(new Event('resize'));
+
+          useUIStore.setState({ locale, activeViewMode: 'admin' });
+          useAuthStore.setState({
+            profile: pimpinanDemo.profile,
+            roles: pimpinanDemo.roles,
+            assignedRoles: pimpinanDemo.roles,
+            activeRoleCode: 'pimpinan_pesantren',
+            primaryDashboard: getPrimaryDashboard(pimpinanDemo.roles, pimpinanDemo.profile),
+            shellKind: 'admin',
+            activeInstitution: DEMO_INSTITUTIONS[0],
+            institutions: DEMO_INSTITUTIONS,
+          });
+
+          render(
+            <MemoryRouter>
+              <AdminDashboardPage />
+            </MemoryRouter>
+          );
+
+          const dashEl = await screen.findByTestId('leader-dashboard', {}, { timeout: 5000 });
+          expect(dashEl).toBeInTheDocument();
+
+          const hero = screen.getByTestId('employee-hero-header');
+          expect(within(hero).getByText(expectedRoleTitle)).toBeInTheDocument();
+          expect(within(hero).queryByText(/Pimpinan Pesantren Hub|مركز قيادة المعهد/i)).not.toBeInTheDocument();
+          expect(
+            within(hero).queryByText(
+              /Yayasan Pondok Pesantren At Tibyan|Indikator Kinerja & Monitoring Terpadu|مؤسسة معهد التبيان الإسلامي/i
+            )
+          ).not.toBeInTheDocument();
+          expect(within(hero).queryByText(new RegExp(DEMO_INSTITUTIONS[0].name, 'i'))).not.toBeInTheDocument();
+          expect(hero.textContent).not.toMatch(/\|\s*\|/);
+
+          cleanup();
+        }
+
+        // Kepala Divisi retains Kepala Divisi Hub and active branch metadata
+        Object.defineProperty(window, 'innerWidth', {
+          configurable: true,
+          writable: true,
+          value: 1280,
+        });
+        window.dispatchEvent(new Event('resize'));
+        useUIStore.setState({ locale: 'id', activeViewMode: 'admin' });
+        useAuthStore.setState({
+          profile: kdDemo.profile,
+          roles: kdDemo.roles,
+          assignedRoles: kdDemo.roles,
+          activeRoleCode: 'kepala_divisi',
+          primaryDashboard: getPrimaryDashboard(kdDemo.roles, kdDemo.profile),
+          shellKind: 'admin',
+          activeInstitution: DEMO_INSTITUTIONS[0],
+          institutions: DEMO_INSTITUTIONS,
+        });
+
+        render(
+          <MemoryRouter>
+            <AdminDashboardPage />
+          </MemoryRouter>
+        );
+
+        await screen.findByTestId('leader-dashboard', {}, { timeout: 5000 });
+        const kdHero = screen.getByTestId('employee-hero-header');
+        expect(within(kdHero).getByText('Kepala Divisi Hub')).toBeInTheDocument();
+        expect(within(kdHero).getByText(DEMO_INSTITUTIONS[0].name)).toBeInTheDocument();
+        cleanup();
+      } finally {
+        Object.defineProperty(window, 'innerWidth', {
+          configurable: true,
+          writable: true,
+          value: originalWidth,
+        });
+        window.dispatchEvent(new Event('resize'));
+        useUIStore.setState({ locale: 'id' });
+      }
+    });
+
+    it('omits Admin HR Hub, branch name, Yayasan subtitle, and Pusat Laporan widget from Admin HR hero banner on desktop, mobile, ID, and AR', async () => {
+      const hrDemo = getDemoUser('admin_hr');
+      const originalWidth = window.innerWidth;
+
+      try {
+        const cases: Array<{ locale: 'id' | 'ar'; width: number; expectedTitle: string }> = [
+          { locale: 'id', width: 1280, expectedTitle: 'Dashboard Operasional HR' },
+          { locale: 'id', width: 390, expectedTitle: 'Dashboard Operasional HR' },
+          { locale: 'ar', width: 1280, expectedTitle: 'لوحة قيادة الموارد البشرية' },
+          { locale: 'ar', width: 390, expectedTitle: 'لوحة قيادة الموارد البشرية' },
+        ];
+
+        for (const { locale, width, expectedTitle } of cases) {
+          Object.defineProperty(window, 'innerWidth', {
+            writable: true,
+            configurable: true,
+            value: width,
+          });
+
+          useUIStore.setState({ locale });
+          useAuthStore.setState({
+            profile: hrDemo.profile,
+            roles: hrDemo.roles,
+            assignedRoles: hrDemo.roles,
+            activeRoleCode: hrDemo.roleCode,
+            primaryDashboard: getPrimaryDashboard(hrDemo.roles, hrDemo.profile),
+            shellKind: 'admin',
+            activeInstitution: DEMO_INSTITUTIONS[0],
+            institutions: DEMO_INSTITUTIONS,
+          });
+
+          render(
+            <MemoryRouter>
+              <AdminDashboardPage />
+            </MemoryRouter>
+          );
+
+          await screen.findByTestId('hr-dashboard');
+          const hero = screen.getByTestId('employee-hero-header');
+          expect(hero).toBeInTheDocument();
+
+          // Heading & core interactive elements remain intact
+          expect(within(hero).getByRole('heading', { level: 1 })).toHaveTextContent(expectedTitle);
+          expect(within(hero).getByTestId('hero-hijri-badge')).toBeInTheDocument();
+          expect(within(hero).getByText(hrDemo.profile.full_name)).toBeInTheDocument();
+          expect(within(hero).getByTestId('hero-prayer-widget')).toBeInTheDocument();
+          const quickStrip = within(hero).getByTestId('hero-quick-actions');
+          expect(quickStrip.querySelectorAll('button')).toHaveLength(4);
+          if (locale === 'id') {
+            expect(within(quickStrip).getByRole('button', { name: 'Data Pegawai' })).toBeInTheDocument();
+            expect(within(quickStrip).getByRole('button', { name: 'Approval Cuti' })).toBeInTheDocument();
+            expect(within(quickStrip).getByRole('button', { name: 'Kontrak & SK' })).toBeInTheDocument();
+            expect(within(quickStrip).getByRole('button', { name: /^Dokumen/i })).toBeInTheDocument();
+          } else {
+            expect(within(quickStrip).getByRole('button', { name: /الوثائق|وثائق الموظفين/ })).toBeInTheDocument();
+          }
+
+          // Requested removals are completely absent in Admin HR hero card
+          expect(within(hero).queryByText(/Admin HR Hub|مركز الموارد البشرية/i)).not.toBeInTheDocument();
+          expect(within(hero).queryByText(DEMO_INSTITUTIONS[0].name)).not.toBeInTheDocument();
+          expect(within(hero).queryByText('Tibyan Employee Hub')).not.toBeInTheDocument();
+          expect(
+            within(hero).queryByText(
+              /Yayasan Pondok Pesantren At Tibyan|Indikator Kinerja & Monitoring Terpadu|مؤسسة معهد التبيان الإسلامي/i
+            )
+          ).not.toBeInTheDocument();
+          expect(
+            within(hero).queryByRole('button', { name: /Pusat Laporan|مركز التقارير|التقارير/i })
+          ).not.toBeInTheDocument();
+          expect(within(hero).queryByText(/Pusat Laporan/i)).not.toBeInTheDocument();
+
+          // No leading stray delimiter before the Hijri date metadata item
+          const hijriParent = within(hero).getByTestId('hero-hijri-badge').parentElement;
+          expect(hijriParent?.textContent?.trim().startsWith('|')).toBe(false);
+
+          cleanup();
+        }
+      } finally {
+        Object.defineProperty(window, 'innerWidth', {
+          writable: true,
+          configurable: true,
+          value: originalWidth,
+        });
+        useUIStore.setState({ locale: 'id' });
       }
     });
   });

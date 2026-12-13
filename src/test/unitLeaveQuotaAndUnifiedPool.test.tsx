@@ -359,7 +359,7 @@ describe('AdminLeaveApprovalsPage Quota Configuration Tab', () => {
 
   it('renders clean empty state when no units have been added to organization structure', () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/leave/config']}>
         <AdminLeaveApprovalsPage />
       </MemoryRouter>
     );
@@ -383,7 +383,7 @@ describe('AdminLeaveApprovalsPage Quota Configuration Tab', () => {
     seedStandardTestUnits();
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/leave/config']}>
         <AdminLeaveApprovalsPage />
       </MemoryRouter>
     );

@@ -2,21 +2,186 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light dark" />
+    <script src="/boot-theme.js"></script>
     <link rel="icon" type="image/svg+xml" href="/tibyan-icon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/tibyan-icon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/tibyan-icon-16.png" />
+    <link rel="shortcut icon" href="/favicon.ico" />
     <meta name="description" content="PWA HRM/HRIS Ponpes At Tibyan Cabang Ikhwan & Akhwat" />
     <meta name="theme-color" content="#253745" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Tibyan Hub" />
+    <meta name="apple-mobile-web-app-title" content="Tibyan Employee Hub" />
     <link rel="apple-touch-icon" href="/tibyan-icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/tibyan-icon-180.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="/tibyan-icon-152.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Tibyan Employee Hub</title>
-    <!-- Self-hosted @font-face (src/styles/fonts.css, weights 300..800, precached in sw.js) -->
+    <!-- Preconnect Supabase Cloud origin early in Web/APK production -->
+    <link rel="dns-prefetch" href="https://gclbfgszstthdsbtwsjg.supabase.co" />
+    <link rel="preconnect" href="https://gclbfgszstthdsbtwsjg.supabase.co" crossorigin />
+    <!-- Preload self-hosted Latin variable fonts (Plus Jakarta Sans Heading + General Sans Body) -->
+    <link rel="preload" href="/fonts/plus-jakarta-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/general-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      @font-face {
+        font-family: 'Plus Jakarta Sans';
+        font-style: normal;
+        font-weight: 300 800;
+        font-display: swap;
+        src: url('/fonts/plus-jakarta-sans-latin-ext-var.woff2') format('woff2');
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+      }
+      @font-face {
+        font-family: 'Plus Jakarta Sans';
+        font-style: normal;
+        font-weight: 300 800;
+        font-display: swap;
+        src: url('/fonts/plus-jakarta-sans-latin-var.woff2') format('woff2');
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+      }
+      :root {
+        --nx-canvas: #F7F7F7;
+        --nx-text: #111111;
+        --nx-ink: #0A0A0A;
+      }
+      html.dark {
+        --nx-canvas: #0C1210;
+        --nx-text: #ECF2EE;
+        --nx-ink: #F4F4F4;
+      }
+      @media (prefers-color-scheme: dark) {
+        html:not(.light) {
+          --nx-canvas: #0C1210;
+          --nx-text: #ECF2EE;
+          --nx-ink: #F4F4F4;
+        }
+        html:not(.light) .nx-boot-badge {
+          background-color: #FFFFFF;
+          border: 1px solid rgba(255, 255, 255, 0.22);
+        }
+      }
+      html,
+      body,
+      #root {
+        margin: 0;
+        padding: 0;
+        background-color: var(--nx-canvas);
+        color: var(--nx-text);
+      }
+      .nx-boot-shell {
+        min-height: 100dvh;
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 24px;
+        margin: 0;
+        background-color: var(--nx-canvas);
+        color: var(--nx-ink);
+        box-sizing: border-box;
+      }
+      .nx-boot-crest {
+        position: relative;
+        width: 48px;
+        height: 48px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .nx-boot-badge {
+        width: 48px;
+        height: 48px;
+        border-radius: 14px;
+        background-color: #FFFFFF;
+        border: 1px solid rgba(10, 10, 10, 0.12);
+        padding: 7px;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        animation: nxBootPulse 2s ease-in-out infinite;
+      }
+      html.dark .nx-boot-badge {
+        background-color: #FFFFFF;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+      }
+      .nx-boot-badge img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .nx-boot-brand {
+        margin: 0;
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 1.25;
+        letter-spacing: -0.015em;
+        color: var(--nx-ink);
+        text-align: center;
+      }
+      .nx-boot-dots {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 12px;
+      }
+      .nx-boot-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 9999px;
+        background-color: var(--nx-ink);
+        animation: nxBootDotWave 1.2s ease-in-out infinite;
+      }
+      .nx-boot-dot:nth-child(2) {
+        animation-delay: 0.16s;
+      }
+      .nx-boot-dot:nth-child(3) {
+        animation-delay: 0.32s;
+      }
+      @keyframes nxBootPulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(0.94); }
+      }
+      @keyframes nxBootDotWave {
+        0%, 80%, 100% {
+          transform: translateY(0) scale(0.8);
+          opacity: 0.35;
+        }
+        40% {
+          transform: translateY(-4px) scale(1.05);
+          opacity: 1;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .nx-boot-badge, .nx-boot-dot { animation: none; }
+      }
+    </style>
   </head>
   <body class="bg-[var(--nx-canvas)] text-[var(--nx-text)] antialiased min-h-screen min-h-[100dvh] w-full overflow-x-hidden selection:bg-[var(--nx-brand)] selection:text-white">
-    <div id="root" class="min-h-screen min-h-[100dvh] w-full flex flex-col"></div>
+    <div id="root" class="min-h-screen min-h-[100dvh] w-full flex flex-col">
+      <div class="nx-boot-shell" role="status" aria-live="polite" aria-label="Memuat aplikasi Tibyan Employee Hub">
+        <div class="nx-boot-crest" aria-hidden="true">
+          <div class="nx-boot-badge">
+            <img src="/tibyan-icon.svg" alt="" width="34" height="34" />
+          </div>
+        </div>
+        <p class="nx-boot-brand">Tibyan Employee Hub</p>
+        <div class="nx-boot-dots" aria-hidden="true">
+          <span class="nx-boot-dot"></span>
+          <span class="nx-boot-dot"></span>
+          <span class="nx-boot-dot"></span>
+        </div>
+      </div>
+    </div>
+    <script src="/boot-recovery.js" defer></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

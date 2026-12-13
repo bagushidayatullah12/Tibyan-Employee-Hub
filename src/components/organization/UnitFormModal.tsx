@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X, Layers, Building2, User, Users, FileText, CheckCircle2 } from 'lucide-react';
 import type { OrgDivisionNode, OrgUnitNode } from '../../types/organization';
 import type { Employee } from '../../types/employee';
 import { NativeSelect } from '../ui/NativeSelect';
 import { ModalPortal } from '@/components/common';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import {
   organizationService,
   getStandardUnitsForDivision,
@@ -43,6 +44,13 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
   const [description, setDescription] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+
+  useDialogAccessibility({
+    isOpen,
+    onClose,
+    containerRef: dialogCardRef,
+  });
 
   const currentDivision = useMemo(() => {
     return divisions.find((d) => d.id === divisionId);
@@ -213,24 +221,24 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
         onClick={onClose}
       >
         <div
-          className="w-full max-w-lg bg-[var(--nx-surface)] text-[var(--nx-text)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92vh] flex flex-col animate-scaleIn"
+          ref={dialogCardRef}
+          tabIndex={-1}
+          className="w-full max-w-lg bg-[var(--nx-surface)] text-[var(--nx-ink)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col animate-scaleIn focus:outline-none"
           onClick={(e) => e.stopPropagation()}
         >
         <div className="md:hidden w-9 h-1 rounded-full bg-[var(--nx-hairline-strong)] mx-auto mt-2.5 shrink-0" />
         {/* Header */}
         <div className="px-5 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between shrink-0 bg-[var(--nx-surface)]">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-[12px] bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-              <Layers className="w-5 h-5" />
-            </div>
+            <Layers className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
             <div>
               <h2
                 id="unit-modal-title"
-                className="text-sm sm:text-base font-semibold text-[var(--nx-text)]"
+                className="text-sm sm:text-base font-semibold text-[var(--nx-ink)]"
               >
                 {isEdit ? 'Edit Unit / Departemen' : 'Tambah Unit / Departemen Baru'}
               </h2>
-              <p className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+              <p className="text-[11px] text-[var(--nx-ink)] mt-0.5">
                 {isEdit
                   ? 'Perbarui rincian, penanggung jawab, atau struktur divisi unit'
                   : 'Daftarkan unit operasional baru di yayasan'}
@@ -241,7 +249,7 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -251,7 +259,7 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
           <div className="p-5 space-y-4 overflow-y-auto flex-1">
             {errorMsg && (
-              <div className="p-3 rounded-[12px] bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline)] text-[var(--nx-danger)] text-xs font-medium animate-fadeIn">
+              <div className="p-3 rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs font-medium animate-fadeIn">
                 {errorMsg}
               </div>
             )}
@@ -260,11 +268,11 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
             <div className="space-y-1.5">
               <label
                 htmlFor="unit-division-select"
-                className="text-xs font-semibold text-[var(--nx-text)] flex items-center gap-1.5"
+                className="text-xs font-semibold text-[var(--nx-ink)] flex items-center gap-1.5"
               >
-                <Building2 className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                <Building2 className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                 <span>Divisi Induk</span>
-                <span className="text-[var(--nx-danger)]">*</span>
+                <span className="text-[var(--nx-ink)]">*</span>
               </label>
               <NativeSelect
                 id="unit-division-select"
@@ -287,17 +295,17 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
               <div className="flex items-center justify-between">
                 <label
                   htmlFor="unit-name-select"
-                  className="text-xs font-semibold text-[var(--nx-text)] flex items-center gap-1.5"
+                  className="text-xs font-semibold text-[var(--nx-ink)] flex items-center gap-1.5"
                 >
-                  <Layers className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                  <Layers className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                   <span>Nama Unit / Departemen</span>
-                  <span className="text-[var(--nx-danger)]">*</span>
+                  <span className="text-[var(--nx-ink)]">*</span>
                 </label>
                 {!isCustomMode && name && (
                   <button
                     type="button"
                     onClick={() => setIsCustomMode(true)}
-                    className="text-[11px] text-[var(--nx-brand)] hover:underline font-semibold cursor-pointer"
+                    className="text-[11px] text-[var(--nx-ink)] hover:underline font-semibold cursor-pointer"
                   >
                     Kustomisasi Nama
                   </button>
@@ -326,9 +334,9 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="unit-code-input"
-                  className="text-xs font-semibold text-[var(--nx-text)]"
+                  className="text-xs font-semibold text-[var(--nx-ink)]"
                 >
-                  Kode Unit <span className="text-[var(--nx-danger)]">*</span>
+                  Kode Unit <span className="text-[var(--nx-ink)]">*</span>
                 </label>
                 <input
                   id="unit-code-input"
@@ -336,7 +344,7 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
                   value={code}
                   onChange={(e) => setCode(e.target.value.toUpperCase())}
                   placeholder="TU_HR"
-                  className="w-full px-3 py-2 text-xs font-mono uppercase font-semibold rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:border-[var(--nx-brand)] transition-colors"
+                  className="w-full px-3 py-2 text-xs font-mono uppercase font-semibold rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 focus:outline-none focus:border-[var(--nx-ink)] transition-colors"
                   required
                 />
               </div>
@@ -344,9 +352,9 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
               <div className="space-y-1.5">
                 <label
                   htmlFor="unit-staff-input"
-                  className="text-xs font-semibold text-[var(--nx-text)] flex items-center gap-1.5"
+                  className="text-xs font-semibold text-[var(--nx-ink)] flex items-center gap-1.5"
                 >
-                  <Users className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                  <Users className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                   <span>Jumlah Staf</span>
                 </label>
                 <input
@@ -356,9 +364,9 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
                   max="500"
                   value={employeeCount}
                   onChange={(e) => setEmployeeCount(Number(e.target.value) || 0)}
-                  className="w-full px-3 py-2 text-xs font-mono font-semibold rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-brand)] transition-colors nx-tabular"
+                  className="w-full px-3 py-2 text-xs font-mono font-semibold rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-ink)] transition-colors nx-tabular"
                 />
-                <span className="text-[10px] text-[var(--nx-text-3)] block leading-tight">
+                <span className="text-[10px] text-[var(--nx-ink)] block leading-tight">
                   Staf dapat ditambahkan dan dikeluarkan secara langsung pada bagan via tombol <strong>+ Staf</strong>.
                 </span>
               </div>
@@ -369,10 +377,10 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
               <div className="space-y-1.5 animate-fadeIn">
                 <label
                   htmlFor="unit-name-input"
-                  className="text-xs font-semibold text-[var(--nx-text)] flex items-center gap-1.5"
+                  className="text-xs font-semibold text-[var(--nx-ink)] flex items-center gap-1.5"
                 >
                   <span>Nama Unit Kustom</span>
-                  <span className="text-[var(--nx-danger)]">*</span>
+                  <span className="text-[var(--nx-ink)]">*</span>
                 </label>
                 <input
                   id="unit-name-input"
@@ -380,7 +388,7 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Contoh: Unit Lab Bahasa & Multimedia"
-                  className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] font-medium focus:outline-none focus:border-[var(--nx-brand)] transition-colors"
+                  className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 font-medium focus:outline-none focus:border-[var(--nx-ink)] transition-colors"
                   required
                 />
               </div>
@@ -388,7 +396,7 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
 
             {/* Selected unit indicator with custom option */}
             {!isCustomMode && name && (
-              <div className="flex items-center justify-between px-3 py-2 rounded-[12px] bg-[var(--nx-brand-soft)] border border-[var(--nx-brand)]/25 text-xs text-[var(--nx-brand)]">
+              <div className="flex items-center justify-between px-3 py-2 rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-xs text-[var(--nx-ink)]">
                 <span className="break-words whitespace-normal">
                   Unit terpilih: <strong className="font-semibold">{name}</strong>
                 </span>
@@ -406,13 +414,13 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
             <div className="space-y-1.5">
               <label
                 htmlFor="unit-head-input"
-                className="text-xs font-semibold text-[var(--nx-text)] flex items-center justify-between"
+                className="text-xs font-semibold text-[var(--nx-ink)] flex items-center justify-between"
               >
                 <div className="flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                  <User className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                   <span>Kepala Unit / Koordinator</span>
                 </div>
-                <span className="text-[10px] text-[var(--nx-text-3)] font-normal">
+                <span className="text-[10px] text-[var(--nx-ink)] font-normal">
                   Autofill data pegawai
                 </span>
               </label>
@@ -430,9 +438,9 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
             <div className="space-y-1.5">
               <label
                 htmlFor="unit-desc-input"
-                className="text-xs font-semibold text-[var(--nx-text)] flex items-center gap-1.5"
+                className="text-xs font-semibold text-[var(--nx-ink)] flex items-center gap-1.5"
               >
-                <FileText className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                <FileText className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                 <span>Deskripsi / Uraian Tugas Singkat</span>
               </label>
               <textarea
@@ -441,27 +449,27 @@ export const UnitFormModal: React.FC<UnitFormModalProps> = ({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Uraian singkat fokus operasional dan lingkup tugas unit..."
-                className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:border-[var(--nx-brand)] transition-colors resize-none leading-relaxed"
+                className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 focus:outline-none focus:border-[var(--nx-ink)] transition-colors resize-none leading-relaxed"
               />
             </div>
           </div>
 
           {/* Footer Action Buttons */}
-          <div className="px-5 py-3.5 border-t border-[var(--nx-hairline)] flex items-center justify-end gap-2.5 bg-[var(--nx-surface)] shrink-0">
+          <div className="px-4 sm:px-5 py-3.5 border-t border-[var(--nx-hairline)] flex items-center justify-end gap-2 bg-[var(--nx-surface)] shrink-0">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-full text-xs font-semibold text-[var(--nx-text)] bg-[var(--nx-surface-pressed)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline)] transition-colors cursor-pointer"
+              className="h-9 px-4 rounded-full text-xs font-semibold text-[var(--nx-ink)] bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] whitespace-nowrap transition-colors cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2 rounded-full text-xs font-semibold text-[var(--nx-on-ink)] bg-[var(--nx-ink)] hover:opacity-90 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="h-9 px-4 sm:px-5 rounded-full text-xs font-semibold text-[var(--nx-on-ink)] bg-[var(--nx-ink)] hover:opacity-90 transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
             >
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{isEdit ? 'Simpan Perubahan Unit' : 'Tambahkan Unit'}</span>
             </button>
           </div>

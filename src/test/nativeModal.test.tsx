@@ -1,15 +1,27 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { NativeModal } from '../components/feedback/NativeModal';
 import {
   useNativeModalStore,
   showNativeAlert,
   showNativeConfirm,
+  showNativeChoice,
   showNativePrompt,
+  type NativeChoiceResult,
 } from '../stores/useNativeModalStore';
+import { resetOverlayBackStackForTests } from '../utils/overlayBackStack';
 
 describe('NativeModal Component & Store', () => {
   beforeEach(() => {
+    resetOverlayBackStackForTests();
+    act(() => {
+      useNativeModalStore.getState().closeModal();
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetOverlayBackStackForTests();
     act(() => {
       useNativeModalStore.getState().closeModal();
     });
@@ -124,6 +136,107 @@ describe('NativeModal Component & Store', () => {
     });
 
     expect(promptResult).toBeNull();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('distinguishes primary, secondary, and dismissed outcomes on showNativeChoice across X, backdrop, Escape, and Android back', async () => {
+    render(<NativeModal />);
+
+    // 1. Top-right X button strictly returns 'dismissed'
+    let choiceResult: NativeChoiceResult | null = null;
+    act(() => {
+      showNativeChoice('Pilih opsi sinkronisasi:', {
+        title: 'Pilihan Sinkronisasi',
+        confirmText: 'Buat Akun & Sinkronkan',
+        secondaryText: 'Hanya Sinkronkan Akun yang Ada',
+        cancelText: 'Batal',
+      }).then((res) => {
+        choiceResult = res;
+      });
+    });
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('z-[161]');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+    });
+    expect(choiceResult).toBe('dismissed');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // 2. Backdrop click returns 'dismissed'
+    choiceResult = null;
+    act(() => {
+      showNativeChoice('Pilih opsi:', {
+        title: 'Pilihan',
+        confirmText: 'Aksi Utama',
+        secondaryText: 'Aksi Kedua',
+        cancelText: 'Batal',
+      }).then((res) => {
+        choiceResult = res;
+      });
+    });
+
+    const scrim = document.querySelector('[aria-hidden="true"]') as HTMLElement;
+    await act(async () => {
+      fireEvent.click(scrim);
+    });
+    expect(choiceResult).toBe('dismissed');
+
+    // 3. Secondary button strictly returns 'secondary'
+    choiceResult = null;
+    act(() => {
+      showNativeChoice('Pilih opsi:', {
+        title: 'Pilihan',
+        confirmText: 'Aksi Utama',
+        secondaryText: 'Aksi Kedua',
+        cancelText: 'Batal',
+      }).then((res) => {
+        choiceResult = res;
+      });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Aksi Kedua' }));
+    });
+    expect(choiceResult).toBe('secondary');
+
+    // 4. Primary button strictly returns 'primary'
+    choiceResult = null;
+    act(() => {
+      showNativeChoice('Pilih opsi:', {
+        title: 'Pilihan',
+        confirmText: 'Aksi Utama',
+        secondaryText: 'Aksi Kedua',
+        cancelText: 'Batal',
+      }).then((res) => {
+        choiceResult = res;
+      });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Aksi Utama' }));
+    });
+    expect(choiceResult).toBe('primary');
+
+    // 5. Android hardware/gesture Back cleanly dismisses NativeModal
+    choiceResult = null;
+    act(() => {
+      showNativeChoice('Pilih opsi:', {
+        title: 'Pilihan',
+        confirmText: 'Aksi Utama',
+        secondaryText: 'Aksi Kedua',
+        cancelText: 'Batal',
+      }).then((res) => {
+        choiceResult = res;
+      });
+    });
+
+    await act(async () => {
+      const outcome = window.__tibyanHandleNativeBack?.();
+      expect(outcome).toBe('overlay');
+    });
+    expect(choiceResult).toBe('dismissed');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

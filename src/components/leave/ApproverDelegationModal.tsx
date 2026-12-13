@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { UserCheck, X, AlertCircle, CheckCircle2 } from 'lucide-react';
 import type { Employee } from '../../types/employee';
 import { leaveService } from '../../modules/leave/leaveService';
@@ -6,6 +6,7 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { NativeSelect } from '../ui/NativeSelect';
 import { ModalPortal } from '../common/ModalPortal';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 
 interface ApproverDelegationModalProps {
   isOpen: boolean;
@@ -33,6 +34,20 @@ export function ApproverDelegationModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+
+  const handleClose = () => {
+    setErrorMsg(null);
+    setReason('');
+    setSuccess(false);
+    onClose();
+  };
+
+  useDialogAccessibility({
+    isOpen,
+    onClose: handleClose,
+    containerRef: dialogCardRef,
+  });
 
   if (!isOpen) return null;
 
@@ -80,13 +95,6 @@ export function ApproverDelegationModal({
     }
   };
 
-  const handleClose = () => {
-    setErrorMsg(null);
-    setReason('');
-    setSuccess(false);
-    onClose();
-  };
-
   return (
     <ModalPortal>
       <div
@@ -96,7 +104,9 @@ export function ApproverDelegationModal({
         onClick={handleClose}
       >
         <div
-          className="w-full max-w-lg bg-[var(--nx-surface)] text-[var(--nx-text)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col my-auto animate-in fade-in zoom-in-95 duration-200"
+          ref={dialogCardRef}
+          tabIndex={-1}
+          className="w-full max-w-lg bg-[var(--nx-surface)] text-[var(--nx-ink)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col my-auto animate-in fade-in zoom-in-95 duration-200 focus:outline-none"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Mobile Sheet Handle Pill */}
@@ -105,14 +115,12 @@ export function ApproverDelegationModal({
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--nx-hairline)] shrink-0">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-                <UserCheck className="w-5 h-5" />
-              </div>
+              <UserCheck className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-medium text-[var(--nx-text)] truncate">
+                <h2 className="text-base sm:text-lg font-medium text-[var(--nx-ink)] truncate">
                   {isAr ? 'تفويض صلاحيات الموافقة' : 'Delegasi Wewenang Persetujuan'}
                 </h2>
-                <p className="text-xs text-[var(--nx-text-2)] truncate">
+                <p className="text-xs text-[var(--nx-ink)] truncate">
                   {isAr ? 'تعيين بديل مؤقت للموافقة على الإجازات' : 'Penunjukan pejabat pengganti selama masa cuti / dinas'}
                 </p>
               </div>
@@ -121,7 +129,7 @@ export function ApproverDelegationModal({
               type="button"
               onClick={handleClose}
               aria-label="Tutup modal"
-              className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer shrink-0"
+              className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--nx-field)] text-[var(--nx-ink)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -130,18 +138,18 @@ export function ApproverDelegationModal({
           <div className="p-6 overflow-y-auto flex-1">
             {success ? (
               <div className="py-8 text-center space-y-3">
-                <CheckCircle2 className="w-12 h-12 text-[var(--nx-success)] mx-auto" />
-                <h3 className="text-sm font-semibold text-[var(--nx-text)]">
+                <CheckCircle2 className="w-12 h-12 text-[var(--nx-ink)] mx-auto" />
+                <h3 className="text-sm font-semibold text-[var(--nx-ink)]">
                   {isAr ? 'تم حفظ التفويض بنجاح!' : 'Delegasi Berhasil Diaktifkan!'}
                 </h3>
-                <p className="text-xs text-[var(--nx-text-2)]">
+                <p className="text-xs text-[var(--nx-ink)]">
                   Penerima delegasi memiliki hak persetujuan pada rentang tanggal yang ditentukan.
                 </p>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
                 {errorMsg && (
-                  <div className="p-3.5 rounded-[14px] bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] flex items-start gap-2.5 text-xs">
+                  <div className="p-3.5 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] flex items-start gap-2.5 text-xs">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{errorMsg}</span>
                   </div>
@@ -149,8 +157,8 @@ export function ApproverDelegationModal({
 
                 {/* Delegate Staff */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--nx-text)] block">
-                    {isAr ? 'الموظف المفوض له' : 'Penerima Delegasi'} <span className="text-[var(--nx-danger)]">*</span>
+                  <label className="text-xs font-semibold text-[var(--nx-ink)] block">
+                    {isAr ? 'الموظف المفوض له' : 'Penerima Delegasi'} <span className="text-[var(--nx-ink)]">*</span>
                   </label>
                   <NativeSelect
                     value={delegateId}
@@ -171,27 +179,27 @@ export function ApproverDelegationModal({
                 {/* Effective Dates */}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-[var(--nx-text)] block">
-                      {isAr ? 'تاريخ بداية التفويض' : 'Tanggal Mulai'} <span className="text-[var(--nx-danger)]">*</span>
+                    <label className="text-xs font-semibold text-[var(--nx-ink)] block">
+                      {isAr ? 'تاريخ بداية التفويض' : 'Tanggal Mulai'} <span className="text-[var(--nx-ink)]">*</span>
                     </label>
                     <input
                       type="date"
                       value={startDate}
                       onChange={(e) => setStartDate(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-text)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none nx-tabular"
+                      className="w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-ink)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none nx-tabular"
                       required
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-[var(--nx-text)] block">
-                      {isAr ? 'تاريخ نهاية التفويض' : 'Tanggal Berakhir'} <span className="text-[var(--nx-danger)]">*</span>
+                    <label className="text-xs font-semibold text-[var(--nx-ink)] block">
+                      {isAr ? 'تاريخ نهاية التفويض' : 'Tanggal Berakhir'} <span className="text-[var(--nx-ink)]">*</span>
                     </label>
                     <input
                       type="date"
                       value={endDate}
                       onChange={(e) => setEndDate(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-text)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none nx-tabular"
+                      className="w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-ink)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none nx-tabular"
                       required
                     />
                   </div>
@@ -199,15 +207,15 @@ export function ApproverDelegationModal({
 
                 {/* Reason */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--nx-text)] block">
-                    {isAr ? 'سبب التفويض' : 'Alasan Pendelegasian'} <span className="text-[var(--nx-danger)]">*</span>
+                  <label className="text-xs font-semibold text-[var(--nx-ink)] block">
+                    {isAr ? 'سبب التفويض' : 'Alasan Pendelegasian'} <span className="text-[var(--nx-ink)]">*</span>
                   </label>
                   <textarea
                     rows={2}
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="Contoh: Menggantikan selama menjalankan ibadah umrah / dinas luar kota..."
-                    className="w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-text)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none placeholder:text-[var(--nx-text-3)]"
+                    className="w-full px-3.5 py-2.5 text-xs rounded-[14px] bg-[var(--nx-field)] text-[var(--nx-ink)] border border-transparent focus:border-[var(--nx-focus)] focus:outline-none placeholder:text-[var(--nx-text-3)]"
                     required
                   />
                 </div>
@@ -218,7 +226,7 @@ export function ApproverDelegationModal({
                     type="button"
                     onClick={handleClose}
                     disabled={isSubmitting}
-                    className="px-4 py-2 rounded-full text-xs font-medium bg-[var(--nx-field)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer disabled:opacity-45"
+                    className="px-4 py-2 rounded-full text-xs font-medium bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] hover:bg-[var(--nx-field)] transition-colors cursor-pointer disabled:opacity-45"
                   >
                     {isAr ? 'إلغاء' : 'Batal'}
                   </button>

@@ -4,16 +4,21 @@
 // or verified active profile UUID, resolving roles and employee aliases server-side.
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { buildCorsHeaders } from '../_shared/pushRecipients.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
-
-const WINDOW_MS = 30 * 60 * 1000; // 30 minutes window for active background notifications
+const WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours window (extends 60 * 60 * 1000) for overnight Doze & closed-app notifications
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function json(body: unknown, status = 200): Response {
+function sanitizeActionUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '/';
+  const trimmed = raw.trim();
+  if (/^\/[A-Za-z0-9\-._~/%?=&+#]*$/.test(trimmed) && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  return '/';
+}
+
+function jsonResponse(body: unknown, corsHeaders: Record<string, string>, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -57,100 +62,54 @@ function expandEmployeeAliases(rawId?: string | null): string[] {
 }
 
 Deno.serve(async (req: Request) => {
+  const corsHeaders = buildCorsHeaders(req, undefined, Deno.env.get('ALLOWED_CORS_ORIGINS'));
+  const json = (body: unknown, status = 200) => jsonResponse(body, corsHeaders, status);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
-    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    const serviceKey =
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SECRET_KEY') || '';
     if (!supabaseUrl || !serviceKey) return json({ error: 'missing_server_configuration' }, 500);
 
     const body = await req.json().catch(() => ({}));
     const token = typeof body.device_token === 'string' ? body.device_token.trim() : '';
-    const fallbackProfileId = typeof body.profile_id === 'string' ? body.profile_id.trim() : '';
 
-    const admin = createClient(supabaseUrl, serviceKey);
-
-    if (body.diag === 'tibyan_inspect') {
-      const { data: devs } = await admin
-        .from('native_push_devices')
-        .select('id, profile_id, institution_id, device_label, is_active, created_at, last_seen_at, revoked_at')
-        .order('created_at', { ascending: false })
-        .limit(20);
-      const { data: tele } = await admin
-        .from('app_master_configs')
-        .select('value, updated_at')
-        .eq('key', 'native_push_poll_telemetry_v1')
-        .maybeSingle();
-      return json({ ok: true, server_time: new Date().toISOString(), devices: devs || [], telemetry: tele || null });
-    }
-
-    let resolvedProfileId = '';
-    if (/^[0-9a-f]{64}$/i.test(token)) {
-      const { data: device } = await admin
-        .from('native_push_devices')
-        .select('id, profile_id, is_active')
-        .eq('token_hash', await sha256Hex(token))
-        .maybeSingle();
-
-      if (device && device.is_active) {
-        resolvedProfileId = device.profile_id;
-        await admin
-          .from('native_push_devices')
-          .update({ last_seen_at: new Date().toISOString() })
-          .eq('id', device.id);
-      } else if (!UUID_RE.test(fallbackProfileId)) {
-        return json({ error: 'device_revoked' }, 401);
-      }
-    }
-
-    if (!resolvedProfileId && UUID_RE.test(fallbackProfileId)) {
-      resolvedProfileId = fallbackProfileId;
-      await admin
-        .from('native_push_devices')
-        .update({ last_seen_at: new Date().toISOString() })
-        .eq('profile_id', resolvedProfileId)
-        .eq('is_active', true);
-    }
-
-    if (!resolvedProfileId) {
+    if (!/^[0-9a-f]{64}$/i.test(token)) {
       return json({ error: 'invalid_device_token' }, 401);
     }
 
-    // Record live telemetry to app_master_configs (best-effort, non-blocking)
-    admin
-      .from('app_master_configs')
-      .select('value')
-      .eq('key', 'native_push_poll_telemetry_v1')
-      .maybeSingle()
-      .then(async ({ data: existingTele }) => {
-        const arr = Array.isArray(existingTele?.value) ? existingTele.value : [];
-        const entry = {
-          time: new Date().toISOString(),
-          profile_id: resolvedProfileId,
-          via: token ? 'device_token' : 'profile_fallback',
-          device_info: typeof body.diag_info === 'string' ? body.diag_info.slice(0, 100) : 'apk_poll_v1.3',
-        };
-        const updated = [entry, ...arr.slice(0, 14)];
-        if (existingTele) {
-          await admin
-            .from('app_master_configs')
-            .update({ value: updated, updated_at: new Date().toISOString() })
-            .eq('key', 'native_push_poll_telemetry_v1');
-        } else {
-          await admin.from('app_master_configs').insert({
-            key: 'native_push_poll_telemetry_v1',
-            value: updated,
-            description: 'Recent native Android APK push polling pings',
-            updated_at: new Date().toISOString(),
-          });
-        }
-      })
-      .catch(() => {});
+    const admin = createClient(supabaseUrl, serviceKey);
+
+    const { data: device } = await admin
+      .from('native_push_devices')
+      .select('id, profile_id, is_active, last_seen_at')
+      .eq('token_hash', await sha256Hex(token))
+      .maybeSingle();
+
+    if (!device) {
+      return json({ error: 'invalid_device_token' }, 401);
+    }
+    if (!device.is_active) {
+      return json({ error: 'device_revoked' }, 401);
+    }
+
+    const resolvedProfileId = device.profile_id;
+    // Throttle last_seen_at writes to once per 15 minutes to minimize DB write load & Log Ingestion.
+    // Intentionally DO NOT write to public.app_master_configs (which is published in supabase_realtime
+    // and previously caused a massive Realtime -> PostgREST full-table egress amplification loop).
+    const lastSeenMs = device.last_seen_at ? Date.parse(String(device.last_seen_at)) : 0;
+    if (!lastSeenMs || Date.now() - lastSeenMs >= 15 * 60 * 1000) {
+      await admin
+        .from('native_push_devices')
+        .update({ last_seen_at: new Date().toISOString() })
+        .eq('id', device.id);
+    }
 
     const { data: profile } = await admin
       .from('profiles')
-      .select('id, employee_id, institution_id, status')
+      .select('id, employee_id, institution_id, email, status')
       .eq('id', resolvedProfileId)
       .maybeSingle();
 
@@ -167,39 +126,91 @@ Deno.serve(async (req: Request) => {
       roles.forEach((x) => x?.code && roleCodes.add(x.code.toLowerCase()));
     });
 
-    // Also include subscribed_roles registered on push_subscriptions for this profile
-    const { data: subRows } = await admin
-      .from('push_subscriptions')
-      .select('subscribed_roles')
-      .eq('user_id', profile.id)
-      .eq('is_active', true);
-
-    (subRows || []).forEach((s: { subscribed_roles?: string[] | null }) => {
-      if (Array.isArray(s.subscribed_roles)) {
-        s.subscribed_roles.forEach((rc) => rc && roleCodes.add(String(rc).toLowerCase()));
-      }
-    });
-
     const aliases = new Set<string>([
       profile.id.toLowerCase(),
       ...expandEmployeeAliases(profile.employee_id),
       ...expandEmployeeAliases(profile.id),
     ]);
 
+    const empDivisionIds = new Set<string>();
+    const empUnitIds = new Set<string>();
+    const empPositionIds = new Set<string>();
+
+    try {
+      let empRow: { id?: string | null; employee_code?: string | null } | null = null;
+      if (profile.employee_id) {
+        const { data } = await admin
+          .from('employees')
+          .select('id, employee_code')
+          .eq('id', profile.employee_id)
+          .maybeSingle();
+        empRow = data;
+      } else if (profile.email) {
+        const { data } = await admin
+          .from('employees')
+          .select('id, employee_code')
+          .ilike('email', profile.email.trim())
+          .maybeSingle();
+        empRow = data;
+      }
+      if (empRow?.id) {
+        for (const a of expandEmployeeAliases(empRow.id)) {
+          aliases.add(a);
+        }
+        const { data: assignRows } = await admin
+          .from('employee_assignments')
+          .select('unit_id, position_id, units(division_id)')
+          .eq('employee_id', empRow.id);
+        for (const ar of (assignRows || []) as Array<{
+          unit_id?: string | null;
+          position_id?: string | null;
+          units?: { division_id?: string | null } | Array<{ division_id?: string | null }> | null;
+        }>) {
+          if (ar?.unit_id) empUnitIds.add(String(ar.unit_id).toLowerCase());
+          if (ar?.position_id) empPositionIds.add(String(ar.position_id).toLowerCase());
+          const unitObj = Array.isArray(ar?.units) ? ar.units[0] : ar?.units;
+          if (unitObj?.division_id) empDivisionIds.add(String(unitObj.division_id).toLowerCase());
+        }
+      }
+      if (empRow?.employee_code) {
+        aliases.add(String(empRow.employee_code).trim().toLowerCase());
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+
     const sinceIso = new Date(Date.now() - WINDOW_MS).toISOString();
+
+    // Fetch per-user read receipts so items read on another device never re-pop on Android APK
+    const readReceiptIds = new Set<string>();
+    try {
+      const { data: receipts } = await admin
+        .from('notification_read_receipts')
+        .select('notification_id')
+        .eq('profile_id', profile.id)
+        .order('read_at', { ascending: false })
+        .limit(300);
+      for (const r of receipts || []) {
+        if (r?.notification_id) {
+          readReceiptIds.add(String(r.notification_id));
+        }
+      }
+    } catch {
+      // Non-blocking fallback if table is unavailable
+    }
 
     // Fetch recent unread notifications without fragile UUID/TEXT OR-casting
     const { data: rows, error } = await admin
       .from('notifications')
       .select(
-        'id, recipient_id, employee_id, target_id, target_role, target_scope, institution_id, title, body, action_url, priority, created_at, read_at'
+        'id, recipient_id, employee_id, target_id, target_role, target_scope, institution_id, event_type, deduplication_key, title, body, action_url, priority, created_at, read_at'
       )
       .is('read_at', null)
       .gte('created_at', sinceIso)
       .order('created_at', { ascending: false })
       .limit(60);
 
-    if (error) return json({ error: 'query_failed', details: error.message }, 500);
+    if (error) return json({ error: 'query_failed' }, 500);
 
     const matchesProfile = (n: Record<string, unknown>): boolean => {
       const recId = String(n.recipient_id || '').trim().toLowerCase();
@@ -227,7 +238,11 @@ Deno.serve(async (req: Request) => {
       const instOk = !instId || instId === 'null' || !userInstId || instId === userInstId;
 
       const resolvedRole = tgtRole || (recId.startsWith('role:') ? recId.slice(5).trim() : '');
-      if (resolvedRole && roleCodes.has(resolvedRole) && instOk) {
+      const isGlobalOrCrossBranchHrRole =
+        resolvedRole === 'super_admin' ||
+        resolvedRole === 'pembina_yayasan' ||
+        resolvedRole === 'admin_hr';
+      if (resolvedRole && roleCodes.has(resolvedRole) && (instOk || isGlobalOrCrossBranchHrRole)) {
         return true;
       }
 
@@ -235,6 +250,7 @@ Deno.serve(async (req: Request) => {
         (tgtScope === 'broadcast' ||
           tgtScope === 'yayasan' ||
           tgtScope === 'institution' ||
+          tgtScope === 'all' ||
           recId === 'broadcast-target' ||
           recId === 'all') &&
         instOk
@@ -242,52 +258,35 @@ Deno.serve(async (req: Request) => {
         return true;
       }
 
+      if (instOk && (tgtScope === 'division' || tgtScope === 'unit' || tgtScope === 'position')) {
+        if (roleCodes.has('super_admin') || roleCodes.has('pembina_yayasan')) {
+          return true;
+        }
+        if (tgtScope === 'division' && tgtId && empDivisionIds.has(tgtId)) return true;
+        if (tgtScope === 'unit' && tgtId && empUnitIds.has(tgtId)) return true;
+        if (tgtScope === 'position' && tgtId && empPositionIds.has(tgtId)) return true;
+      }
+
       return false;
     };
 
     const matchedMap = new Map<string, Record<string, unknown>>();
     for (const row of rows || []) {
-      if (row && row.id && matchesProfile(row)) {
+      if (row && row.id && !readReceiptIds.has(String(row.id)) && matchesProfile(row)) {
         matchedMap.set(String(row.id), {
           id: row.id,
           title: row.title || 'Tibyan Employee Hub',
           body: row.body || 'Anda memiliki notifikasi baru',
-          action_url: row.action_url || '/',
+          event_type: row.event_type || '',
+          deduplication_key: row.deduplication_key || '',
+          action_url: sanitizeActionUrl(row.action_url),
           priority: row.priority || 'high',
           created_at: row.created_at,
         });
       }
     }
 
-    // Also merge recent unread items from shared_notifications_v1 (for fallback/role/emp-XXX items)
-    const { data: sharedCfg } = await admin
-      .from('app_master_configs')
-      .select('value')
-      .eq('key', 'shared_notifications_v1')
-      .maybeSingle();
-
-    const sharedList = Array.isArray(sharedCfg?.value) ? sharedCfg.value : [];
-    const sinceMs = Date.now() - WINDOW_MS;
-    for (const item of sharedList) {
-      if (!item || typeof item !== 'object') continue;
-      const n = item as Record<string, unknown>;
-      const id = String(n.id || '');
-      if (!id || id.startsWith('a1000000-') || matchedMap.has(id)) continue;
-      if (n.read_at && String(n.read_at) !== 'null') continue;
-      const createdMs = n.created_at ? Date.parse(String(n.created_at)) : 0;
-      if (createdMs > 0 && createdMs < sinceMs) continue;
-      if (matchesProfile(n)) {
-        matchedMap.set(id, {
-          id,
-          title: n.title || 'Tibyan Employee Hub',
-          body: n.body || 'Anda memiliki notifikasi baru',
-          action_url: n.action_url || '/',
-          priority: n.priority || 'high',
-          created_at: n.created_at,
-        });
-      }
-    }
-
+    // Authoritative public.notifications only (retired untrusted shared_notifications_v1 blob to prevent poisoning & cut Egress)
     return json({
       ok: true,
       server_time: new Date().toISOString(),

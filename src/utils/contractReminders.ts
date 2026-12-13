@@ -107,7 +107,7 @@ export function formatContractStatus(
     return {
       labelId: 'Kedaluwarsa',
       labelAr: 'منتهي الصلاحية',
-      badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400 border border-rose-500/30',
+      badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400',
     };
   }
 
@@ -115,7 +115,7 @@ export function formatContractStatus(
     return {
       labelId: 'Segera Berakhir (1 Bulan)',
       labelAr: 'ينتهي قريباً (شهر واحد)',
-      badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400 border border-rose-500/30 animate-pulse',
+      badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400',
     };
   }
 
@@ -123,7 +123,7 @@ export function formatContractStatus(
     return {
       labelId: 'Pengingat (2 Bulan)',
       labelAr: 'تنبيه (شهران)',
-      badgeClass: 'bg-transparent text-amber-700 dark:text-amber-400 border border-amber-500/30',
+      badgeClass: 'bg-transparent text-amber-700 dark:text-amber-400',
     };
   }
 
@@ -131,7 +131,7 @@ export function formatContractStatus(
     return {
       labelId: 'Pengingat (3 Bulan)',
       labelAr: 'تنبيه (3 أشهر)',
-      badgeClass: 'bg-transparent text-sky-700 dark:text-sky-400 border border-sky-500/30',
+      badgeClass: 'bg-transparent text-sky-700 dark:text-sky-400',
     };
   }
 
@@ -140,31 +140,31 @@ export function formatContractStatus(
       return {
         labelId: 'Aktif',
         labelAr: 'نشط',
-        badgeClass: 'bg-transparent text-emerald-700 dark:text-emerald-400 border border-emerald-500/30',
+        badgeClass: 'bg-transparent text-emerald-700 dark:text-emerald-400',
       };
     case 'draft':
       return {
         labelId: 'Draft',
         labelAr: 'مسودة',
-        badgeClass: 'bg-transparent text-appText-muted dark:text-appText-darkMuted border border-[var(--neuo-border)]',
+        badgeClass: 'bg-transparent text-[var(--nx-text-2)]',
       };
     case 'renewed':
       return {
         labelId: 'Diperpanjang',
         labelAr: 'تم التجديد',
-        badgeClass: 'bg-transparent text-primary border border-primary/30',
+        badgeClass: 'bg-transparent text-primary',
       };
     case 'terminated':
       return {
         labelId: 'Dihentikan',
         labelAr: 'مفسوخ',
-        badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400 border border-rose-500/30',
+        badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400',
       };
     default:
       return {
         labelId: status,
         labelAr: status,
-        badgeClass: 'bg-gray-100 text-gray-700',
+        badgeClass: 'bg-transparent text-[var(--nx-text-2)]',
       };
   }
 }

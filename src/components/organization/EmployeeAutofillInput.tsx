@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import { User, CheckCircle2, ChevronDown, X, Search, UserCheck } from 'lucide-react';
 import type { Employee } from '../../types/employee';
 import { getStoredEmployees } from '../../modules/employees/initialEmployees';
+import { useOverlayBackHandler } from '../../hooks/useOverlayBackHandler';
 
 export interface EmployeeAutofillInputProps {
   id?: string;
@@ -44,6 +45,17 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
 
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const overlayToken = useId();
+
+  useOverlayBackHandler({
+    isOpen,
+    id: `autofill-${overlayToken}`,
+    priority: 95,
+    onClose: () => {
+      setIsOpen(false);
+      setHighlightedIndex(-1);
+    },
+  });
 
   // Fallback to stored employees if prop not provided
   const allEmployees = useMemo(() => {
@@ -160,8 +172,12 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!isOpen) {
       if (e.key === 'ArrowDown' || e.key === 'Enter') {
+        if (e.key === 'Enter' && value.trim().length > 0 && matchedEmployee) {
+          return;
+        }
+        e.preventDefault();
         setIsOpen(true);
-        setHighlightedIndex(0);
+        setHighlightedIndex(filteredEmployees.length > 0 ? 0 : -1);
         return;
       }
       return;
@@ -169,21 +185,26 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      if (filteredEmployees.length === 0) return;
       setHighlightedIndex((prev) =>
         prev < filteredEmployees.length - 1 ? prev + 1 : 0
       );
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      if (filteredEmployees.length === 0) return;
       setHighlightedIndex((prev) =>
         prev > 0 ? prev - 1 : filteredEmployees.length - 1
       );
     } else if (e.key === 'Enter') {
-      if (highlightedIndex >= 0 && highlightedIndex < filteredEmployees.length) {
+      if (filteredEmployees.length > 0) {
+        const targetIdx = highlightedIndex >= 0 && highlightedIndex < filteredEmployees.length ? highlightedIndex : 0;
         e.preventDefault();
-        handleSelectEmployee(filteredEmployees[highlightedIndex]);
+        e.stopPropagation();
+        handleSelectEmployee(filteredEmployees[targetIdx]);
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       setIsOpen(false);
     } else if (e.key === 'Tab') {
       setIsOpen(false);
@@ -196,7 +217,7 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
     <div ref={containerRef} className="relative w-full space-y-1.5" data-testid={testId}>
       {/* Input Group */}
       <div className="relative flex items-center">
-        <div className="absolute start-3 pointer-events-none text-[var(--nx-text-3)]">
+        <div className="absolute start-3 pointer-events-none text-[var(--nx-ink)]">
           <User className="w-3.5 h-3.5" />
         </div>
 
@@ -224,7 +245,7 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
           aria-autocomplete="list"
           aria-expanded={isOpen}
           aria-controls={`${id}-suggestions`}
-          className={`w-full ps-9 pe-16 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] font-medium focus:outline-none focus:border-[var(--nx-brand)] transition-colors ${className}`}
+          className={`w-full ps-9 pe-16 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 font-medium focus:outline-none focus:border-[var(--nx-ink)] transition-colors ${className}`}
         />
 
         {/* Action icons end: clear & dropdown chevron */}
@@ -235,7 +256,7 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
               data-testid={isUnitHead ? 'btn-clear-unit-head' : 'btn-clear-autofill'}
               onClick={handleClear}
               aria-label="Bersihkan input nama kepala unit"
-              className="p-1 rounded-md text-[var(--nx-text-3)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer"
+              className="p-1 rounded-md text-[var(--nx-ink)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -251,11 +272,11 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
               }
             }}
             aria-label="Buka saran pegawai"
-            className="p-1 rounded-md text-[var(--nx-text-3)] hover:text-[var(--nx-brand)] transition-colors cursor-pointer"
+            className="p-1 rounded-md text-[var(--nx-ink)] transition-colors cursor-pointer"
           >
             <ChevronDown
-              className={`w-4 h-4 transition-transform duration-200 ${
-                isOpen ? 'rotate-180 text-[var(--nx-brand)]' : ''
+              className={`w-4 h-4 transition-transform duration-200 text-[var(--nx-ink)] ${
+                isOpen ? 'rotate-180' : ''
               }`}
             />
           </button>
@@ -269,18 +290,16 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
           className="flex items-center justify-between p-2.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-xs animate-fadeIn"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-6 h-6 rounded-full bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center font-semibold text-[10px] shrink-0">
-              <UserCheck className="w-3.5 h-3.5" />
-            </div>
+            <UserCheck className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
             <div className="truncate">
-              <div className="font-semibold text-[var(--nx-text)] truncate flex items-center gap-1.5">
+              <div className="font-semibold text-[var(--nx-ink)] truncate flex items-center gap-1.5">
                 <span>Terhubung ke Data Pegawai</span>
-                <span className="text-[10px] px-1.5 py-0.5 bg-[var(--nx-surface)] text-[var(--nx-success)] font-mono rounded border border-[var(--nx-hairline)] nx-tabular">
-                  {matchedEmployee.employee_code || matchedEmployee.nip}
+                <span className="text-[11px] text-[var(--nx-ink)] font-mono nx-tabular">
+                  • {matchedEmployee.employee_code || matchedEmployee.nip}
                 </span>
               </div>
-              <p className="text-[11px] text-[var(--nx-text-2)] truncate">
-                <strong className="text-[var(--nx-text)] font-medium">
+              <p className="text-[11px] text-[var(--nx-ink)] truncate">
+                <strong className="text-[var(--nx-ink)] font-medium">
                   {matchedEmployee.full_name}
                 </strong>
                 {matchedEmployee.primary_assignment?.unit?.name && (
@@ -295,13 +314,13 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
               setIsOpen(true);
               inputRef.current?.focus();
             }}
-            className="text-[11px] font-semibold text-[var(--nx-brand)] hover:underline shrink-0 ms-2 cursor-pointer"
+            className="text-[11px] font-semibold text-[var(--nx-ink)] hover:underline shrink-0 ms-2 cursor-pointer"
           >
             Ganti
           </button>
         </div>
       ) : value.trim().length > 0 ? (
-        <p className="text-[11px] text-[var(--nx-text-2)] italic">
+        <p className="text-[11px] text-[var(--nx-ink)] italic">
           * Nama dimasukkan secara manual (tidak terhubung ke master data pegawai)
         </p>
       ) : null}
@@ -310,17 +329,18 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
       {isOpen && (
         <div
           id={`${id}-suggestions`}
+          data-nx-dropdown-open="true"
           data-testid={isUnitHead ? 'unit-head-autofill-dropdown' : `${id}-dropdown`}
           role="listbox"
           className="absolute z-50 inset-x-0 top-full mt-1 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] rounded-[16px] shadow-[var(--nx-shadow-menu)] overflow-hidden animate-fadeIn"
         >
           {/* Header indicator */}
-          <div className="px-3 py-2 bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] flex items-center justify-between text-[11px] text-[var(--nx-text-2)] font-semibold">
-            <span className="flex items-center gap-1.5 text-[var(--nx-text)]">
-              <Search className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+          <div className="px-3 py-2 bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] flex items-center justify-between text-[11px] text-[var(--nx-ink)] font-semibold">
+            <span className="flex items-center gap-1.5 text-[var(--nx-ink)]">
+              <Search className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
               <span>Master Pegawai ({filteredEmployees.length})</span>
             </span>
-            <span className="text-[10px] text-[var(--nx-text-3)] font-normal">
+            <span className="text-[10px] text-[var(--nx-ink)] font-normal">
               Klik / Tekan Enter untuk memilih
             </span>
           </div>
@@ -330,11 +350,11 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
             className="max-h-56 overflow-y-auto divide-y divide-[var(--nx-hairline)]"
           >
             {filteredEmployees.length === 0 ? (
-              <li className="p-4 text-center text-xs text-[var(--nx-text-2)]">
+              <li className="p-4 text-center text-xs text-[var(--nx-ink)]">
                 <p className="font-medium">
                   Tidak ditemukan pegawai dengan kata kunci &quot;{value}&quot;
                 </p>
-                <p className="text-[11px] text-[var(--nx-text-3)] mt-1">
+                <p className="text-[11px] text-[var(--nx-ink)] mt-1">
                   Anda tetap dapat menggunakan nama ini sebagai penanggung jawab kustom.
                 </p>
               </li>
@@ -360,21 +380,21 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
                     onMouseEnter={() => setHighlightedIndex(idx)}
                     className={`w-full text-start px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
                       isHighlighted
-                        ? 'bg-[var(--nx-brand-soft)] text-[var(--nx-brand)]'
+                        ? 'bg-[var(--nx-field)] text-[var(--nx-ink)]'
                         : isSelected
-                        ? 'bg-[var(--nx-field)] text-[var(--nx-text)]'
-                        : 'hover:bg-[var(--nx-field)] text-[var(--nx-text)]'
+                        ? 'bg-[var(--nx-field)] text-[var(--nx-ink)] font-semibold'
+                        : 'hover:bg-[var(--nx-field)] text-[var(--nx-ink)]'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded-full bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center font-semibold text-xs shrink-0">
+                      <div className="w-7 h-7 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] flex items-center justify-center font-semibold text-xs shrink-0">
                         {getEmployeeInitials(emp.full_name)}
                       </div>
                       <div className="min-w-0">
-                        <p className="font-semibold text-xs text-[var(--nx-text)] truncate">
+                        <p className="font-semibold text-xs text-[var(--nx-ink)] truncate">
                           {emp.full_name}
                         </p>
-                        <p className="text-[11px] text-[var(--nx-text-2)] truncate">
+                        <p className="text-[11px] text-[var(--nx-ink)] truncate">
                           <span className="font-mono nx-tabular">
                             {emp.employee_code || emp.nip}
                           </span>
@@ -386,17 +406,11 @@ export const EmployeeAutofillInput: React.FC<EmployeeAutofillInputProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {isIkhwan ? (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] font-medium">
-                          Ikhwan
-                        </span>
-                      ) : (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] font-medium">
-                          Akhwat
-                        </span>
-                      )}
+                      <span className="text-[10px] text-[var(--nx-ink)] font-medium">
+                        {isIkhwan ? 'Ikhwan' : 'Akhwat'}
+                      </span>
                       {isSelected && (
-                        <CheckCircle2 className="w-4 h-4 text-[var(--nx-brand)] shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
                       )}
                     </div>
                   </li>

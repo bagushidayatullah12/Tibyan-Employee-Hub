@@ -269,9 +269,9 @@ describe('Fitur Override Kuota dan Jatah Cuti Pegawai untuk Admin HR', () => {
   });
 
   describe('3. Admin HR Portal - Tab Override Jatah Cuti Pegawai', () => {
-    it('Admin HR dapat melihat Tab "Override Jatah Cuti Pegawai"', async () => {
+    it('Admin HR dapat melihat Tab "Override Jatah Cuti Pegawai" di menu Konfigurasi Cuti Pegawai', async () => {
       render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/leave/config']}>
           <AdminLeaveApprovalsPage />
         </MemoryRouter>
       );
@@ -289,7 +289,7 @@ describe('Fitur Override Kuota dan Jatah Cuti Pegawai untuk Admin HR', () => {
       });
 
       render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/leave/config']}>
           <AdminLeaveApprovalsPage />
         </MemoryRouter>
       );
@@ -299,7 +299,7 @@ describe('Fitur Override Kuota dan Jatah Cuti Pegawai untuk Admin HR', () => {
 
     it('Admin HR dapat berpindah ke Tab Override dan melihat ringkasan KPI dan tabel pegawai', async () => {
       render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/leave/config']}>
           <AdminLeaveApprovalsPage />
         </MemoryRouter>
       );
@@ -363,10 +363,11 @@ describe('Fitur Override Kuota dan Jatah Cuti Pegawai untuk Admin HR', () => {
       expect(summaryContainer?.className).toContain('bg-surface-2');
       expect(summaryContainer?.className).not.toContain('bg-emerald-500/5');
 
-      // Memastikan Sisa Tersedia memakai neutral background dan tidak memakai stabilo (bg-emerald-500/10)
+      // Memastikan Sisa Tersedia memakai clean surface tanpa efek stabilo (bg-black/5 atau bg-emerald-500/10)
       const sisaLabel = screen.getByText('Sisa Tersedia:');
       const sisaContainer = sisaLabel.closest('div');
-      expect(sisaContainer?.className).toContain('bg-black/5');
+      expect(sisaContainer?.className).toContain('bg-[var(--nx-surface)]');
+      expect(sisaContainer?.className).not.toContain('bg-black/5');
       expect(sisaContainer?.className).not.toContain('bg-emerald-500/10');
     });
 
@@ -474,7 +475,7 @@ describe('Fitur Override Kuota dan Jatah Cuti Pegawai untuk Admin HR', () => {
 
     it('Admin HR dapat melihat shortcut banner di tab Konfigurasi Kuota yang mengarahkan ke tab Override', async () => {
       render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/leave/config']}>
           <AdminLeaveApprovalsPage />
         </MemoryRouter>
       );
@@ -489,16 +490,228 @@ describe('Fitur Override Kuota dan Jatah Cuti Pegawai untuk Admin HR', () => {
       expect(screen.getByTestId('btn-goto-employee-overrides')).toBeInTheDocument();
       expect(screen.getByTestId('btn-open-override-from-quota')).toBeInTheDocument();
 
-      // Badge Solusi Mid-Year harus bebas efek stabilo
+      // Label Solusi Mid-Year harus bebas efek stabilo
       const midYearBadge = screen.getByText('Solusi Mid-Year');
       expect(midYearBadge).toBeInTheDocument();
       expect(midYearBadge.className).not.toContain('bg-emerald-500/10');
-      expect(midYearBadge.className).toContain('text-text-secondary');
-      expect(midYearBadge.className).toContain('border-border-subtle');
+      const midYearContainerClass = midYearBadge.parentElement?.className ?? midYearBadge.className;
+      expect(midYearContainerClass).toContain('text-[var(--nx-ink)]');
 
       // Klik Lihat Tab Override Pegawai
       fireEvent.click(screen.getByTestId('btn-goto-employee-overrides'));
       expect(await screen.findByTestId('employee-overrides-section')).toBeInTheDocument();
+    });
+  });
+
+  describe('7. Fitur Pengembalian Jatah Cuti (Kembali Penuh & Kembali 1/2 Jatah Cuti)', () => {
+    it('calculateLeaveQuotaRestoration menghitung pengembalian penuh (100%), 1/2 jatah terpakai/defisit (50%), dan +1/2 kuota standar secara akurat', () => {
+      // 1. Pegawai sudah menggunakan 6 hari dari jatah 12 hari (sisa 6) -> kembalikan penuh
+      const fullFromUsed = unitLeaveQuotaService.calculateLeaveQuotaRestoration({
+        currentQuota: 12,
+        standardUnitQuota: 12,
+        currentEffectiveUsedDays: 6,
+        approvedSystemDays: 4,
+        mode: 'full',
+      });
+      expect(fullFromUsed.nextQuota).toBe(12);
+      expect(fullFromUsed.nextEffectiveUsedDays).toBe(0);
+      expect(fullFromUsed.nextUsedLeaveAdjustment).toBe(-4);
+      expect(fullFromUsed.restoredDays).toBe(6);
+
+      // 2. Pegawai sudah menggunakan 6 hari dari jatah 12 hari -> kembalikan 1/2 jatah cuti (50% = +3 hari, terpakai jadi 3)
+      const halfFromUsed = unitLeaveQuotaService.calculateLeaveQuotaRestoration({
+        currentQuota: 12,
+        standardUnitQuota: 12,
+        currentEffectiveUsedDays: 6,
+        approvedSystemDays: 4,
+        mode: 'half_used',
+      });
+      expect(halfFromUsed.nextQuota).toBe(12);
+      expect(halfFromUsed.nextEffectiveUsedDays).toBe(3);
+      expect(halfFromUsed.nextUsedLeaveAdjustment).toBe(-1);
+      expect(halfFromUsed.restoredDays).toBe(3);
+
+      // 3. Kuota pegawai sebelumnya dikurangi menjadi 6 hari (standar 12) -> kembalikan 1/2 defisit (+3 jadi 9 hari) & penuh (jadi 12 hari)
+      const halfFromReducedQuota = unitLeaveQuotaService.calculateLeaveQuotaRestoration({
+        currentQuota: 6,
+        standardUnitQuota: 12,
+        currentEffectiveUsedDays: 0,
+        approvedSystemDays: 0,
+        mode: 'half_used',
+      });
+      expect(halfFromReducedQuota.nextQuota).toBe(9);
+      expect(halfFromReducedQuota.restoredDays).toBe(3);
+
+      const fullFromReducedQuota = unitLeaveQuotaService.calculateLeaveQuotaRestoration({
+        currentQuota: 6,
+        standardUnitQuota: 12,
+        currentEffectiveUsedDays: 0,
+        approvedSystemDays: 0,
+        mode: 'full',
+      });
+      expect(fullFromReducedQuota.nextQuota).toBe(12);
+
+      // 4. Penambahan 1/2 kuota standar unit (12 -> 18 hari saat terpakai 0)
+      const halfStdAdd = unitLeaveQuotaService.calculateLeaveQuotaRestoration({
+        currentQuota: 12,
+        standardUnitQuota: 12,
+        currentEffectiveUsedDays: 0,
+        approvedSystemDays: 0,
+        mode: 'half_quota',
+      });
+      expect(halfStdAdd.nextQuota).toBe(18);
+      expect(halfStdAdd.nextEffectiveUsedDays).toBe(0);
+    });
+
+    it('setEmployeeLeaveOverride mendukung reset 0 hari dan kredit pengembalian negatif untuk memulihkan cuti sistem', async () => {
+      const currentYear = new Date().getFullYear();
+
+      // Seed 5 hari cuti disetujui di sistem
+      localStorage.setItem(
+        'tibyan_leaves_v1',
+        JSON.stringify([
+          {
+            id: 'req-sys-restore-1',
+            employee_id: 'emp-target-1',
+            institution_id: '11111111-1111-1111-1111-111111111111',
+            leave_type_id: 'lt-1',
+            start_date: `${currentYear}-05-10`,
+            end_date: `${currentYear}-05-14`,
+            duration_days: 5,
+            reason: 'Cuti dinas terbatalkan setelah disetujui',
+            status: 'approved',
+            is_retroactive: false,
+            created_at: `${currentYear}-05-01T00:00:00Z`,
+            updated_at: `${currentYear}-05-05T00:00:00Z`,
+            leave_type: { id: 'lt-1', code: 'cuti_tahunan', name: 'Cuti Tahunan' },
+          },
+        ])
+      );
+
+      // Catat override awal dengan tambahan 2 hari terpakai manual (total 7 hari)
+      await leaveService.overrideEmployeeLeave({
+        employee_id: 'emp-target-1',
+        unit_name: 'Unit Asrama & Musyrif Harian',
+        division_name: 'Kesantrian & Asrama',
+        annual_leave_quota: 14,
+        used_leave_adjustment: 2,
+        year: currentYear,
+        reason: 'Penyesuaian awal',
+      });
+
+      // Kembalikan 100% penuh (-5 untuk mengkreditkan 5 hari approved sistem)
+      await leaveService.overrideEmployeeLeave({
+        employee_id: 'emp-target-1',
+        unit_name: 'Unit Asrama & Musyrif Harian',
+        division_name: 'Kesantrian & Asrama',
+        annual_leave_quota: 14,
+        used_leave_adjustment: -5,
+        year: currentYear,
+        reason: 'Pengembalian penuh karena penugasan dibatalkan',
+      });
+
+      const balances = await leaveService.getLeaveBalances('emp-target-1', currentYear);
+      const annualBal = balances.find((b) => b.leave_type_id === 'lt-1' || b.leave_type?.code === 'cuti_tahunan');
+      expect(annualBal?.entitlement).toBe(14);
+      expect(annualBal?.used).toBe(0);
+      expect(annualBal?.remaining).toBe(14);
+    });
+
+    it('modal Override Jatah Cuti Pegawai dapat mengembalikan 1/2 jatah cuti maupun kembali penuh dan menyimpannya dengan benar', async () => {
+      const currentYear = new Date().getFullYear();
+      const handleSuccess = vi.fn();
+      const handleClose = vi.fn();
+
+      // Kondisi awal: Unit Asrama (standar 14 hari), jatah sedang dikurangi jadi 10 hari dan 6 hari terpakai
+      const existing = unitLeaveQuotaService.setEmployeeLeaveOverride({
+        employee_id: 'emp-target-1',
+        employee_name: 'Ustadz Ahmad Al-Farisi',
+        unit_name: 'Unit Asrama & Kepesantrenan',
+        division_name: 'Kesantrian & Asrama',
+        year: currentYear,
+        annual_leave_quota: 10,
+        used_leave_adjustment: 6,
+        reason: 'Saldo cuti berjalan sebelumnya',
+      });
+
+      const { rerender } = render(
+        <EmployeeLeaveOverrideModal
+          isOpen={true}
+          onClose={handleClose}
+          onSuccess={handleSuccess}
+          employee={mockStaffList[0]}
+          employees={mockStaffList}
+          existingOverride={existing}
+        />
+      );
+
+      // 1. Klik "Kembalikan 1/2 Jatah Cuti (50%)": 6 terpakai -> 3 terpakai, kuota minimal standar 14
+      const halfBtn = screen.getByTestId('btn-restore-half-quota');
+      fireEvent.click(halfBtn);
+      expect(screen.getByTestId('restore-feedback-note').textContent).toMatch(/1\/2 jatah cuti/i);
+
+      const usedInput = screen.getByLabelText('Hari Cuti Terpakai') as HTMLInputElement;
+      expect(Number(usedInput.value)).toBe(3);
+
+      fireEvent.click(screen.getByTestId('btn-submit-override'));
+      await waitFor(() => {
+        expect(handleSuccess).toHaveBeenCalledTimes(1);
+      });
+
+      const savedAfterHalf = unitLeaveQuotaService.getEmployeeLeaveOverride('emp-target-1', currentYear);
+      expect(savedAfterHalf?.annual_leave_quota).toBe(14);
+      expect(savedAfterHalf?.used_leave_adjustment).toBe(3);
+
+      // 2. Buka ulang modal dan klik "Kembalikan Penuh (100%)": 3 terpakai -> 0 terpakai
+      rerender(
+        <EmployeeLeaveOverrideModal
+          isOpen={true}
+          onClose={handleClose}
+          onSuccess={handleSuccess}
+          employee={mockStaffList[0]}
+          employees={mockStaffList}
+          existingOverride={savedAfterHalf}
+        />
+      );
+
+      const fullBtn = screen.getByTestId('btn-restore-full-quota');
+      fireEvent.click(fullBtn);
+      expect(screen.getByTestId('restore-feedback-note').textContent).toMatch(/Pengembalian penuh/i);
+
+      const usedInputAfterFull = screen.getByLabelText('Hari Cuti Terpakai') as HTMLInputElement;
+      expect(Number(usedInputAfterFull.value)).toBe(0);
+
+      fireEvent.click(screen.getByTestId('btn-submit-override'));
+      await waitFor(() => {
+        expect(handleSuccess).toHaveBeenCalledTimes(2);
+      });
+
+      const savedAfterFull = unitLeaveQuotaService.getEmployeeLeaveOverride('emp-target-1', currentYear);
+      expect(savedAfterFull?.annual_leave_quota).toBe(14);
+      expect(savedAfterFull?.used_leave_adjustment).toBe(0);
+    });
+
+    it('EmployeeLeavePage menampilkan sisa tersedia tanpa penghitungan ganda ketika HR mencatat atau mengembalikan cuti', async () => {
+      const currentYear = new Date().getFullYear();
+      unitLeaveQuotaService.setEmployeeLeaveOverride({
+        employee_id: 'emp-hr-01',
+        year: currentYear,
+        annual_leave_quota: 12,
+        used_leave_adjustment: -2,
+        reason: 'Pengembalian 2 hari jatah cuti pegawai',
+      });
+
+      render(
+        <MemoryRouter>
+          <EmployeeLeavePage />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText(/Pengembalian Cuti \(HR\): \+2 Hari/i)).toBeInTheDocument();
+        expect(screen.getAllByText('12').length).toBeGreaterThanOrEqual(2);
+        expect(screen.getByText(/Hak Kuota: 12 Hari \/ Tahun/i)).toBeInTheDocument();
+      });
     });
   });
 });

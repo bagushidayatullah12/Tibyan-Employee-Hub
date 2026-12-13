@@ -25,12 +25,13 @@ import {
 } from '@/utils/migrationEngine';
 
 const useLiveSupabase = () =>
-  typeof import.meta !== 'undefined' &&
-  import.meta.env?.MODE !== 'test' &&
-  isSupabaseConfigured();
+  !import.meta.env.DEV ||
+  (typeof import.meta !== 'undefined' &&
+    import.meta.env?.MODE !== 'test' &&
+    isSupabaseConfigured());
 
-// Initial Mock Sources (Immutable Archives)
-const INITIAL_SOURCES: MigrationSource[] = [
+// Initial Mock Sources (DEV/test simulation ONLY)
+const INITIAL_SOURCES: MigrationSource[] = import.meta.env.DEV ? [
   {
     id: 'src-001',
     file_name: 'Arsip_Kepegawaian_Pesantren_2019-2026_Masked.xlsx',
@@ -55,10 +56,10 @@ const INITIAL_SOURCES: MigrationSource[] = [
     notes: 'Rekap historis pembayaran gaji per bulan Hijriah selama 8 tahun.',
     created_at: '2026-10-16T09:30:00Z',
   },
-];
+] : [];
 
 // Initial Mock Batches
-const INITIAL_BATCHES: MigrationBatch[] = [
+const INITIAL_BATCHES: MigrationBatch[] = import.meta.env.DEV ? [
   {
     id: 'batch-001',
     source_id: 'src-001',
@@ -76,10 +77,10 @@ const INITIAL_BATCHES: MigrationBatch[] = [
     created_at: '2026-10-17T09:00:00Z',
     updated_at: '2026-10-17T10:30:00Z',
   },
-];
+] : [];
 
 // Initial Mock Discrepancies
-const INITIAL_DISCREPANCIES: MigrationDiscrepancy[] = [
+const INITIAL_DISCREPANCIES: MigrationDiscrepancy[] = import.meta.env.DEV ? [
   {
     id: 'disc-001',
     batch_id: 'batch-001',
@@ -94,10 +95,10 @@ const INITIAL_DISCREPANCIES: MigrationDiscrepancy[] = [
     resolved_at: '2026-10-17T10:25:00Z',
     created_at: '2026-10-17T10:05:00Z',
   },
-];
+] : [];
 
 // Initial UAT Checklists for all 6 roles
-const INITIAL_UAT_CHECKLISTS: UATChecklistItem[] = [
+const INITIAL_UAT_CHECKLISTS: UATChecklistItem[] = import.meta.env.DEV ? [
   // 1. HR
   {
     id: 'uat-hr-01',
@@ -226,10 +227,10 @@ const INITIAL_UAT_CHECKLISTS: UATChecklistItem[] = [
     notes: 'Karantina event unknown ID bekerja baik.',
     tested_at: '2026-10-20T14:30:00Z',
   },
-];
+] : [];
 
 // Initial UAT Sign-Offs
-const INITIAL_UAT_SIGNOFFS: UATSignOff[] = [
+const INITIAL_UAT_SIGNOFFS: UATSignOff[] = import.meta.env.DEV ? [
   {
     id: 'sign-hr',
     role_target: 'hr',
@@ -296,13 +297,13 @@ const INITIAL_UAT_SIGNOFFS: UATSignOff[] = [
     signed_at: '2026-10-20T17:15:00Z',
     created_at: '2026-10-20T17:15:00Z',
   },
-];
+] : [];
 
-let MOCK_SOURCES = JSON.parse(JSON.stringify(INITIAL_SOURCES)) as MigrationSource[];
-let MOCK_BATCHES = JSON.parse(JSON.stringify(INITIAL_BATCHES)) as MigrationBatch[];
-let MOCK_DISCREPANCIES = JSON.parse(JSON.stringify(INITIAL_DISCREPANCIES)) as MigrationDiscrepancy[];
-let MOCK_UAT_CHECKLISTS = JSON.parse(JSON.stringify(INITIAL_UAT_CHECKLISTS)) as UATChecklistItem[];
-let MOCK_UAT_SIGNOFFS = JSON.parse(JSON.stringify(INITIAL_UAT_SIGNOFFS)) as UATSignOff[];
+let MOCK_SOURCES = import.meta.env.DEV ? (JSON.parse(JSON.stringify(INITIAL_SOURCES)) as MigrationSource[]) : [];
+let MOCK_BATCHES = import.meta.env.DEV ? (JSON.parse(JSON.stringify(INITIAL_BATCHES)) as MigrationBatch[]) : [];
+let MOCK_DISCREPANCIES = import.meta.env.DEV ? (JSON.parse(JSON.stringify(INITIAL_DISCREPANCIES)) as MigrationDiscrepancy[]) : [];
+let MOCK_UAT_CHECKLISTS = import.meta.env.DEV ? (JSON.parse(JSON.stringify(INITIAL_UAT_CHECKLISTS)) as UATChecklistItem[]) : [];
+let MOCK_UAT_SIGNOFFS = import.meta.env.DEV ? (JSON.parse(JSON.stringify(INITIAL_UAT_SIGNOFFS)) as UATSignOff[]) : [];
 
 export const migrationService = {
   /**
@@ -311,15 +312,17 @@ export const migrationService = {
   async getSources(): Promise<MigrationSource[]> {
     if (useLiveSupabase() && supabase) {
       try {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('migration_sources')
           .select('*')
           .order('created_at', { ascending: false });
-        if (data) return data as MigrationSource[];
+        if (!error && Array.isArray(data)) return data as MigrationSource[];
       } catch {
-        // Fallback
+        // Live mode never falls back to synthetic sources
       }
+      return [];
     }
+    if (!import.meta.env.DEV) return [];
     return MOCK_SOURCES;
   },
 
@@ -357,6 +360,19 @@ export const migrationService = {
    * Fetch migration batches
    */
   async getBatches(): Promise<MigrationBatch[]> {
+    if (useLiveSupabase() && supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('migration_batches')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (!error && Array.isArray(data)) return data as MigrationBatch[];
+      } catch {
+        // Live mode never returns mock batches
+      }
+      return [];
+    }
+    if (!import.meta.env.DEV) return [];
     return MOCK_BATCHES;
   },
 
@@ -548,6 +564,18 @@ export const migrationService = {
    * Fetch Discrepancy & Reconciliation Reports
    */
   async getDiscrepancies(batchId?: string): Promise<MigrationDiscrepancy[]> {
+    if (useLiveSupabase() && supabase) {
+      try {
+        let query = supabase.from('migration_discrepancies').select('*');
+        if (batchId) query = query.eq('batch_id', batchId);
+        const { data, error } = await query;
+        if (!error && Array.isArray(data)) return data as MigrationDiscrepancy[];
+      } catch {
+        // Live mode never returns mock discrepancies
+      }
+      return [];
+    }
+    if (!import.meta.env.DEV) return [];
     if (batchId) {
       return MOCK_DISCREPANCIES.filter((d) => d.batch_id === batchId);
     }
@@ -577,6 +605,9 @@ export const migrationService = {
    * Fetch UAT Checklists
    */
   async getUATChecklists(role?: UATRole): Promise<UATChecklistItem[]> {
+    if (useLiveSupabase() || !import.meta.env.DEV) {
+      return [];
+    }
     if (role) {
       return MOCK_UAT_CHECKLISTS.filter((c) => c.role_target === role);
     }
@@ -601,6 +632,9 @@ export const migrationService = {
    * Fetch UAT Sign-Offs across all 6 roles
    */
   async getUATSignOffs(): Promise<UATSignOff[]> {
+    if (useLiveSupabase() || !import.meta.env.DEV) {
+      return [];
+    }
     return MOCK_UAT_SIGNOFFS;
   },
 

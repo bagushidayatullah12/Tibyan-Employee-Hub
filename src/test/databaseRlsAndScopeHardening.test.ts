@@ -233,14 +233,14 @@ class RlsSecurityContext {
 
     return this.roleAssignments.some((ra) => {
       if (ra.role_code !== roleCode) return false;
-      if (ra.scope_type === 'global') return true;
+      if (ra.role_code === 'admin_hr' || ra.scope_type === 'global') return true;
       if (!institutionId) return true;
       return ra.institution_id === institutionId;
     });
   }
 
   current_user_institution_ids(): string[] {
-    if (this.is_super_admin() || this.is_pembina_yayasan()) {
+    if (this.is_super_admin() || this.is_pembina_yayasan() || this.has_role('admin_hr')) {
       return institutions.filter((i) => i.active).map((i) => i.id);
     }
     const set = new Set<string>();
@@ -531,9 +531,10 @@ describe('Tahap 5 — RLS and Database Scope Hardening Integration Tests', () =>
   const ctxRecruiterIkhwan = new RlsSecurityContext(pRecruiterIkhwan, [rRecruiterIkhwan]);
 
   describe('1. Cross-Branch Tenant Isolation', () => {
-    it('Admin HR Ikhwan can access Ikhwan employees but CANNOT access Akhwat employees', () => {
+    it('Admin HR has cross-branch employee visibility (Ikhwan & Akhwat) while branch-only roles stay isolated', () => {
       expect(ctxHrIkhwan.can_access_employee(empIkhwanTahfidz1)).toBe(true);
-      expect(ctxHrIkhwan.can_access_employee(empAkhwatGuru4)).toBe(false);
+      expect(ctxHrIkhwan.can_access_employee(empAkhwatGuru4)).toBe(true);
+      expect(ctxRecruiterIkhwan.can_access_employee(empAkhwatGuru4)).toBe(false);
     });
 
     it('Super Admin and Pembina Yayasan can access employees in both Ikhwan and Akhwat', () => {
@@ -635,14 +636,14 @@ describe('Tahap 5 — RLS and Database Scope Hardening Integration Tests', () =>
       expect(ctxPegawaiTahfidz1.can_access_storage(docAsrama3)).toBe(false);
     });
 
-    it('Admin HR Ikhwan can access storage objects of Ikhwan but not Akhwat', () => {
+    it('Admin HR can access storage objects across Ikhwan & Akhwat branches', () => {
       expect(ctxHrIkhwan.can_access_storage(docTahfidz1)).toBe(true);
 
       const docAkhwat: DbStorageObject = {
         bucket_id: 'employee-documents',
         name: `${INST_AKHWAT}/${empAkhwatGuru4.id}/ktp_kk/ktp.pdf`,
       };
-      expect(ctxHrIkhwan.can_access_storage(docAkhwat)).toBe(false);
+      expect(ctxHrIkhwan.can_access_storage(docAkhwat)).toBe(true);
     });
   });
 

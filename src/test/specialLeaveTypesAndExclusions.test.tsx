@@ -259,13 +259,20 @@ describe('Special Leave Types & Exclusions from Annual Leave Quota', () => {
 
   describe('3. Attachment Upload & Submission Workflows', () => {
     it('submits Cuti Menikah without attachment successfully', async () => {
+      const futureStart = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+      const futureEnd = new Date(Date.now() + 9 * 24 * 60 * 60 * 1000);
+      const toYmd = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const startYmd = toYmd(futureStart);
+      const endYmd = toYmd(futureEnd);
+
       const createSpy = vi.spyOn(leaveService, 'createLeaveRequest').mockResolvedValue({
         id: 'req-001',
         employee_id: 'emp-001',
         institution_id: '11111111-1111-1111-1111-111111111111',
         leave_type_id: 'lt-menikah',
-        start_date: '2026-11-20',
-        end_date: '2026-11-26',
+        start_date: startYmd,
+        end_date: endYmd,
         duration_days: 7,
         reason: 'Pernikahan pribadi di Riau',
         status: 'submitted',
@@ -288,8 +295,8 @@ describe('Special Leave Types & Exclusions from Annual Leave Quota', () => {
       // Set dates for 7 days in the future
       const startDateInput = screen.getByLabelText(/Mulai Tanggal/i);
       const endDateInput = screen.getByLabelText(/Sampai Tanggal/i);
-      fireEvent.change(startDateInput, { target: { value: '2026-11-20' } });
-      fireEvent.change(endDateInput, { target: { value: '2026-11-26' } });
+      fireEvent.change(startDateInput, { target: { value: startYmd } });
+      fireEvent.change(endDateInput, { target: { value: endYmd } });
 
       // Reason
       const reasonInput = screen.getByLabelText(/Alasan \/ Keterangan/i);
@@ -304,8 +311,8 @@ describe('Special Leave Types & Exclusions from Annual Leave Quota', () => {
           expect.objectContaining({
             employee_id: 'emp-001',
             leave_type_id: 'lt-menikah',
-            start_date: '2026-11-20',
-            end_date: '2026-11-26',
+            start_date: startYmd,
+            end_date: endYmd,
             reason: 'Pernikahan pribadi di Riau',
           }),
           'user-001'
@@ -400,15 +407,22 @@ describe('Special Leave Types & Exclusions from Annual Leave Quota', () => {
     });
   });
 
-  describe('4. Approval Workflow Escalation for Special Leaves', () => {
-    it('escalates long leaves and pilgrimages (Haji, Umrah, Sakit Panjang, Melahirkan) to Pembina Yayasan', () => {
+  describe('4. Hierarchical Approval Flow for Special Leaves', () => {
+    it('routes staff special leaves (Haji, Umrah, Sakit Panjang, Melahirkan) through full 4-tier hierarchy ending with Admin HR', () => {
+      const expectedRoles = [
+        'kepala_unit',
+        'kepala_divisi',
+        'pimpinan_pesantren',
+        'admin_hr',
+      ];
+
       // Haji
       const hajiChain = resolveApprovalChain({
         durationDays: 45,
         leaveTypeCode: 'cuti_haji',
         requiresAttachment: true,
       });
-      expect(hajiChain.some((step) => step.approver_role === 'pembina_yayasan')).toBe(true);
+      expect(hajiChain.map((step) => step.approver_role)).toEqual(expectedRoles);
 
       // Umrah
       const umrahChain = resolveApprovalChain({
@@ -416,7 +430,7 @@ describe('Special Leave Types & Exclusions from Annual Leave Quota', () => {
         leaveTypeCode: 'cuti_umrah',
         requiresAttachment: true,
       });
-      expect(umrahChain.some((step) => step.approver_role === 'pembina_yayasan')).toBe(true);
+      expect(umrahChain.map((step) => step.approver_role)).toEqual(expectedRoles);
 
       // Sakit Berkepanjangan
       const sakitChain = resolveApprovalChain({
@@ -424,7 +438,7 @@ describe('Special Leave Types & Exclusions from Annual Leave Quota', () => {
         leaveTypeCode: 'cuti_sakit_berkepanjangan',
         requiresAttachment: true,
       });
-      expect(sakitChain.some((step) => step.approver_role === 'pembina_yayasan')).toBe(true);
+      expect(sakitChain.map((step) => step.approver_role)).toEqual(expectedRoles);
 
       // Melahirkan
       const melahirkanChain = resolveApprovalChain({
@@ -432,7 +446,7 @@ describe('Special Leave Types & Exclusions from Annual Leave Quota', () => {
         leaveTypeCode: 'cuti_melahirkan',
         requiresAttachment: true,
       });
-      expect(melahirkanChain.some((step) => step.approver_role === 'pembina_yayasan')).toBe(true);
+      expect(melahirkanChain.map((step) => step.approver_role)).toEqual(expectedRoles);
     });
   });
 });

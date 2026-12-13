@@ -147,9 +147,18 @@ describe('Fitur Menu KPI & SOP Kerja (Navigasi, Hak Akses, & Transparansi)', () 
         </MemoryRouter>
       );
 
+      const secondaryList = screen.getByTestId('menu-secondary-list');
+      expect(secondaryList).toBeInTheDocument();
       expect(screen.getByText('KPI Pegawai')).toBeInTheDocument();
       expect(screen.getByText('SOP Kerja')).toBeInTheDocument();
-      expect(screen.getByText(/Direktori standar prosedur kerja resmi seluruh pegawai pesantren/i)).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Direktori standar prosedur kerja resmi seluruh pegawai pesantren/i)
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/Indikator kinerja mandiri & bobot nilai/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Informasi resmi yayasan & agenda internal/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Tema, bahasa, waktu sholat & notifikasi/i)).not.toBeInTheDocument();
+      // Teks keterangan pada 4 tile utama di atas tetap utuh
+      expect(screen.getByText(/Izin keluar kantor & dispensasi absensi/i)).toBeInTheDocument();
     });
   });
 
@@ -282,13 +291,17 @@ describe('Fitur Menu KPI & SOP Kerja (Navigasi, Hak Akses, & Transparansi)', () 
         activeRoleCode: 'admin_hr',
       });
 
-      render(
+      const { container } = render(
         <MemoryRouter>
           <SopKerjaPage />
         </MemoryRouter>
       );
 
       expect(await screen.findByText('Terbitkan SOP Baru')).toBeInTheDocument();
+      // Header SOP bersih tanpa gradiasi .nx-wash-gold dan tanpa kotak icon
+      expect(container.querySelector('.nx-wash-gold')).toBeNull();
+      const sopHeading = screen.getByRole('heading', { level: 1, name: /Standar Operasional Prosedur/i });
+      expect(sopHeading.parentElement?.querySelector('svg')).toBeNull();
     });
   });
 

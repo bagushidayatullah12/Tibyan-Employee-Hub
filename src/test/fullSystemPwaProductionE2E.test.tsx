@@ -111,7 +111,7 @@ describe('End-to-End (E2E) Full System PWA & Production Readiness Suite', () => 
       const manifest = JSON.parse(raw);
 
       expect(manifest.name).toBe('Tibyan Employee Hub');
-      expect(manifest.short_name).toBe('Tibyan Hub');
+      expect(manifest.short_name).toBe('Tibyan Employee Hub');
       expect(manifest.display).toBe('standalone');
       expect(manifest.start_url).toBe('/');
       expect(manifest.scope).toBe('/');
@@ -133,7 +133,7 @@ describe('End-to-End (E2E) Full System PWA & Production Readiness Suite', () => 
       const swContent = fs.readFileSync(swPath, 'utf-8');
 
       // Pre-caching static assets
-      expect(swContent).toMatch(/tibyan-hub-shell-v[2-9]/);
+      expect(swContent).toMatch(/tibyan-hub-shell-v(?:[2-9]|\d{2,})/);
       expect(swContent).toContain('/manifest.webmanifest');
       expect(swContent).toContain('/tibyan-icon.svg');
 
@@ -163,16 +163,26 @@ describe('End-to-End (E2E) Full System PWA & Production Readiness Suite', () => 
       expect(html).toContain('name="apple-mobile-web-app-capable" content="yes"');
       expect(fontsCss).toContain("font-family: 'Plus Jakarta Sans'");
       expect(fontsCss).toContain("font-family: 'Cairo'");
+      expect(fontsCss).toContain("font-family: 'General Sans'");
       expect(fontsCss).toContain('font-weight: 300 800');
       expect(swContent).toContain('/fonts/plus-jakarta-sans-latin-var.woff2');
       expect(swContent).toContain('/fonts/cairo-arabic-var.woff2');
+      expect(swContent).toContain('/fonts/general-sans-latin-var.woff2');
     });
 
-    it('renders PwaUpdateToast when an application update is detected', () => {
+    it('disables PwaUpdateToast and removes app update prompts across App and AppShell', () => {
       render(<PwaUpdateToast />);
 
-      // Initially no update
       expect(screen.queryByTestId('pwa-update-toast')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Pembaruan Aplikasi Tersedia/i)).not.toBeInTheDocument();
+
+      const appSource = fs.readFileSync(path.join(rootDir, 'src/App.tsx'), 'utf-8');
+      const shellSource = fs.readFileSync(path.join(rootDir, 'src/components/layout/AppShell.tsx'), 'utf-8');
+      const registrarSource = fs.readFileSync(path.join(rootDir, 'src/utils/pwaRegistrar.ts'), 'utf-8');
+
+      expect(appSource).not.toContain('PwaUpdateToast');
+      expect(shellSource).not.toContain('PwaUpdateToast');
+      expect(registrarSource).not.toContain('updatefound');
     });
   });
 

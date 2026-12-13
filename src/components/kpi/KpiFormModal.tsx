@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Plus, Trash2, Calculator, CheckCircle2 } from 'lucide-react';
 import { ModalPortal } from '../common/ModalPortal';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import { NativeSelect } from '../ui/NativeSelect';
 import { getStoredEmployees } from '../../modules/employees/initialEmployees';
 import { calculateKpiScore } from '../../services/kpiService';
@@ -68,6 +69,13 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+
+  useDialogAccessibility({
+    isOpen,
+    onClose,
+    containerRef: dialogCardRef,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -181,22 +189,30 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
 
   return (
     <ModalPortal>
-      <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 overflow-y-auto animate-fadeIn">
-        <div className="rounded-t-[28px] sm:rounded-[24px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] w-full max-w-3xl my-0 sm:my-6 overflow-hidden flex flex-col max-h-[90vh] animate-scaleIn">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 overflow-y-auto animate-fadeIn"
+      >
+        <div
+          ref={dialogCardRef}
+          tabIndex={-1}
+          className="rounded-t-[28px] sm:rounded-[24px] bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] w-full max-w-3xl my-0 sm:my-6 overflow-hidden flex flex-col max-h-[92dvh] animate-scaleIn focus:outline-none"
+        >
           {/* Header */}
           <div className="flex items-center justify-between p-4 sm:p-5 border-b border-[var(--nx-hairline)] shrink-0 bg-[var(--nx-surface)]">
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-[var(--nx-text)]">
+              <h2 className="text-base sm:text-lg font-bold text-[var(--nx-ink)]">
                 {initialData ? 'Edit Target & Evaluasi KPI Pegawai' : 'Buat Target & Evaluasi KPI Baru'}
               </h2>
-              <p className="text-xs text-[var(--nx-text-2)]">
+              <p className="text-xs text-[var(--nx-ink)]">
                 Tetapkan indikator, bobot penilaian, dan nilai capaian kinerja berkala pegawai
               </p>
             </div>
             <button
               onClick={onClose}
               aria-label="Tutup"
-              className="p-1.5 rounded-full text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)] transition-colors cursor-pointer"
+              className="p-1.5 rounded-full text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)] transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -205,7 +221,7 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
           {/* Form Content */}
           <form onSubmit={handleSubmit} className="overflow-y-auto p-4 sm:p-6 space-y-5 flex-1">
             {errorMsg && (
-              <div className="p-3 rounded-2xl bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline-strong)] text-[var(--nx-danger)] text-xs font-semibold">
+              <div className="p-3 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs font-semibold">
                 {errorMsg}
               </div>
             )}
@@ -213,7 +229,7 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
             {/* Bagian Pegawai */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-bold text-[var(--nx-ink)] mb-1.5">
                   Pilih Pegawai *
                 </label>
                 <NativeSelect
@@ -231,7 +247,7 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-bold text-[var(--nx-ink)] mb-1.5">
                   Nama Periode Penilaian *
                 </label>
                 <input
@@ -240,7 +256,7 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
                   onChange={(e) => setPeriodName(e.target.value)}
                   placeholder="Contoh: Semester Ganjil 2026/2027"
                   required
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-focus)]"
                 />
               </div>
             </div>
@@ -249,14 +265,14 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
             {selectedEmp && (
               <div className="p-3.5 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-xs space-y-1">
                 <div className="flex justify-between">
-                  <span className="text-[var(--nx-text-2)]">Unit / Divisi:</span>
-                  <span className="font-semibold text-[var(--nx-text)]">
+                  <span className="text-[var(--nx-ink)]">Unit / Divisi:</span>
+                  <span className="font-semibold text-[var(--nx-ink)]">
                     {selectedEmp.primary_assignment?.unit?.name || selectedEmp.primary_assignment?.division?.name || '-'}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[var(--nx-text-2)]">Jabatan:</span>
-                  <span className="font-semibold text-[var(--nx-text)]">
+                  <span className="text-[var(--nx-ink)]">Jabatan:</span>
+                  <span className="font-semibold text-[var(--nx-ink)]">
                     {selectedEmp.primary_assignment?.position?.name || '-'}
                   </span>
                 </div>
@@ -266,7 +282,7 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
             {/* Periode Tanggal */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-bold text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-bold text-[var(--nx-ink)] mb-1.5">
                   Tanggal Mulai *
                 </label>
                 <input
@@ -274,12 +290,12 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
                   value={periodStart}
                   onChange={(e) => setPeriodStart(e.target.value)}
                   required
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-bold text-[var(--nx-ink)] mb-1.5">
                   Tanggal Berakhir *
                 </label>
                 <input
@@ -287,12 +303,12 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
                   value={periodEnd}
                   onChange={(e) => setPeriodEnd(e.target.value)}
                   required
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-bold text-[var(--nx-ink)] mb-1.5">
                   Status Evaluasi
                 </label>
                 <NativeSelect
@@ -311,24 +327,22 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
             {/* Live Score Summary Preview */}
             <div className="p-4 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-[var(--nx-brand-soft)] border border-[var(--nx-hairline)] flex items-center justify-center text-[var(--nx-brand)] font-bold">
-                  <Calculator className="w-5 h-5" />
-                </div>
+                <Calculator className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
                 <div>
-                  <div className="text-xs font-bold text-[var(--nx-text)]">
+                  <div className="text-xs font-bold text-[var(--nx-ink)]">
                     Kalkulasi Total Skor KPI
                   </div>
-                  <div className="text-[11px] text-[var(--nx-text-2)]">
-                    Total Bobot: <span className={totalWeight === 100 ? 'text-[var(--nx-success)] font-bold' : 'text-[var(--nx-danger)] font-bold'}>{totalWeight}%</span> (Harus 100%)
+                  <div className="text-[11px] text-[var(--nx-ink)]">
+                    Total Bobot: <span className="text-[var(--nx-ink)] font-bold">{totalWeight}%</span> (Harus 100%)
                   </div>
                 </div>
               </div>
 
               <div className="text-end">
-                <div className="text-xl sm:text-2xl font-bold text-[var(--nx-brand)] font-mono nx-tabular">
+                <div className="text-xl sm:text-2xl font-bold text-[var(--nx-ink)] font-mono nx-tabular">
                   {totalScore}
                 </div>
-                <div className="text-xs font-bold text-[var(--nx-success)]">
+                <div className="text-xs font-bold text-[var(--nx-ink)]">
                   Predikat: {grade}
                 </div>
               </div>
@@ -337,13 +351,13 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
             {/* Indikator KPI Builder */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-[var(--nx-text)] uppercase tracking-wider">
+                <label className="text-xs font-bold text-[var(--nx-ink)] uppercase tracking-wider">
                   Daftar Indikator Penilaian KPI
                 </label>
                 <button
                   type="button"
                   onClick={handleAddIndicator}
-                  className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] px-3 py-1 text-xs flex items-center gap-1 font-semibold text-[var(--nx-brand)] transition-colors cursor-pointer"
+                  className="rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] px-3 py-1 text-xs flex items-center gap-1 font-semibold text-[var(--nx-ink)] transition-colors cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Tambah Indikator</span>
@@ -354,14 +368,14 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
                 {indicators.map((ind, idx) => (
                   <div key={ind.id || idx} className="p-3.5 rounded-2xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-[var(--nx-text-2)]">
+                      <span className="text-[11px] font-bold text-[var(--nx-ink)]">
                         Indikator #{idx + 1}
                       </span>
                       {indicators.length > 1 && (
                         <button
                           type="button"
                           onClick={() => handleRemoveIndicator(idx)}
-                          className="p-1 text-[var(--nx-danger)] hover:opacity-80 cursor-pointer"
+                          className="p-1 text-[var(--nx-ink)] hover:opacity-80 cursor-pointer"
                           title="Hapus Indikator"
                           aria-label="Hapus Indikator"
                         >
@@ -378,7 +392,7 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
                           onChange={(e) => handleIndicatorChange(idx, 'title', e.target.value)}
                           placeholder="Judul Indikator (e.g. Setoran Tahfidz Santri)"
                           required
-                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-focus)]"
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-focus)]"
                         />
                       </div>
                       <div>
@@ -398,29 +412,29 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <div>
-                        <span className="block text-[10px] text-[var(--nx-text-2)] mb-0.5">Target</span>
+                        <span className="block text-[10px] text-[var(--nx-ink)] mb-0.5">Target</span>
                         <input
                           type="number"
                           value={ind.target_value}
                           onChange={(e) => handleIndicatorChange(idx, 'target_value', Number(e.target.value))}
                           required
                           min={1}
-                          className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                          className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                         />
                       </div>
                       <div>
-                        <span className="block text-[10px] text-[var(--nx-text-2)] mb-0.5">Satuan</span>
+                        <span className="block text-[10px] text-[var(--nx-ink)] mb-0.5">Satuan</span>
                         <input
                           type="text"
                           value={ind.unit}
                           onChange={(e) => handleIndicatorChange(idx, 'unit', e.target.value)}
                           placeholder="%, Hari, Sesi"
                           required
-                          className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-focus)]"
+                          className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-focus)]"
                         />
                       </div>
                       <div>
-                        <span className="block text-[10px] text-[var(--nx-text-2)] mb-0.5">Bobot (%)</span>
+                        <span className="block text-[10px] text-[var(--nx-ink)] mb-0.5">Bobot (%)</span>
                         <input
                           type="number"
                           value={ind.weight}
@@ -428,17 +442,17 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
                           required
                           min={1}
                           max={100}
-                          className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                          className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                         />
                       </div>
                       <div>
-                        <span className="block text-[10px] text-[var(--nx-text-2)] mb-0.5">Capaian Aktual</span>
+                        <span className="block text-[10px] text-[var(--nx-ink)] mb-0.5">Capaian Aktual</span>
                         <input
                           type="number"
                           value={ind.actual_value}
                           onChange={(e) => handleIndicatorChange(idx, 'actual_value', Number(e.target.value))}
                           min={0}
-                          className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                          className="w-full px-2.5 py-1.5 rounded-xl text-xs bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                         />
                       </div>
                     </div>
@@ -450,7 +464,7 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
             {/* Evaluator & Catatan */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-bold text-[var(--nx-ink)] mb-1.5">
                   Nama Penilai / Evaluator
                 </label>
                 <input
@@ -458,12 +472,12 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
                   value={evaluatorName}
                   onChange={(e) => setEvaluatorName(e.target.value)}
                   placeholder="e.g. Kepala Divisi / Admin HR"
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-focus)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[var(--nx-text)] mb-1.5">
+                <label className="block text-xs font-bold text-[var(--nx-ink)] mb-1.5">
                   Catatan Evaluasi / Rekomendasi
                 </label>
                 <input
@@ -471,7 +485,7 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
                   value={summaryNotes}
                   onChange={(e) => setSummaryNotes(e.target.value)}
                   placeholder="e.g. Tingkatkan pengawalan adab santri"
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-focus)]"
                 />
               </div>
             </div>
@@ -482,7 +496,7 @@ export function KpiFormModal({ isOpen, onClose, onSave, initialData, institution
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] px-4 py-2 text-xs font-semibold cursor-pointer"
+                className="rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] px-4 py-2 text-xs font-semibold cursor-pointer"
               >
                 Batal
               </button>

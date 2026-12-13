@@ -20,6 +20,7 @@ import type { Employee } from '../../types/employee';
 import { formatContractStatus } from '../../utils/contractReminders';
 import { ContractFormModal } from '../../components/contracts/ContractFormModal';
 import { PageHeader } from '../../components/common';
+import { SectionLoadingState } from '../../components/feedback/LoadingSkeleton';
 import { NativeSelect } from '../../components/ui/NativeSelect';
 import { showNativeAlert, showNativePrompt } from '../../stores/useNativeModalStore';
 import { useStaffMasterConfig } from '../../hooks/useStaffMasterConfig';
@@ -167,7 +168,7 @@ export function AdminContractsPage() {
 
             <button
               onClick={() => loadData()}
-              className="h-9 w-9 inline-flex items-center justify-center rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] hover:opacity-80 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
               title="Muat Ulang"
               aria-label="Muat Ulang"
             >
@@ -191,52 +192,52 @@ export function AdminContractsPage() {
       {/* 3, 2, 1 Month Reminder Alert Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
         {/* 1 Month Critical Reminder */}
-        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-2">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-2 text-[var(--nx-ink)]">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[var(--nx-text-2)] uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-[var(--nx-ink)] uppercase tracking-wider">
               {isAr ? 'تنبيه شهر واحد' : 'Pengingat 1 Bulan (Kritis)'}
             </span>
-            <span className="w-2.5 h-2.5 rounded-full bg-[var(--nx-danger)] shrink-0" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--nx-ink)] shrink-0" />
           </div>
           <div className="flex items-baseline justify-between">
-            <h3 className="text-2xl font-bold text-[var(--nx-danger)] nx-tabular">{urgent1mo.length}</h3>
-            <span className="text-xs text-[var(--nx-text-3)] font-medium">Pegawai</span>
+            <h3 className="text-2xl font-bold text-[var(--nx-ink)] nx-tabular">{urgent1mo.length}</h3>
+            <span className="text-xs text-[var(--nx-ink)] font-medium">Pegawai</span>
           </div>
-          <p className="text-[11px] text-[var(--nx-text-2)]">
+          <p className="text-[11px] text-[var(--nx-ink)]">
             Jatuh tempo dalam ≤ 30 hari. Perlu evaluasi perpanjangan atau penyelesaian hak.
           </p>
         </div>
 
         {/* 2 Month Warning */}
-        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-2">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-2 text-[var(--nx-ink)]">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[var(--nx-text-2)] uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-[var(--nx-ink)] uppercase tracking-wider">
               {isAr ? 'تنبيه شهرين' : 'Pengingat 2 Bulan'}
             </span>
-            <Clock className="w-4 h-4 text-[var(--nx-warning)]" />
+            <Clock className="w-4 h-4 text-[var(--nx-ink)]" />
           </div>
           <div className="flex items-baseline justify-between">
-            <h3 className="text-2xl font-bold text-[var(--nx-warning)] nx-tabular">{warning2mo.length}</h3>
-            <span className="text-xs text-[var(--nx-text-3)] font-medium">Pegawai</span>
+            <h3 className="text-2xl font-bold text-[var(--nx-ink)] nx-tabular">{warning2mo.length}</h3>
+            <span className="text-xs text-[var(--nx-ink)] font-medium">Pegawai</span>
           </div>
-          <p className="text-[11px] text-[var(--nx-text-2)]">
+          <p className="text-[11px] text-[var(--nx-ink)]">
             Jatuh tempo dalam 31-60 hari. Siapkan rekapitulasi penilaian kinerja.
           </p>
         </div>
 
         {/* 3 Month Early Alert */}
-        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-2">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-2 text-[var(--nx-ink)]">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[var(--nx-text-2)] uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-[var(--nx-ink)] uppercase tracking-wider">
               {isAr ? 'تنبيه 3 أشهر' : 'Pengingat 3 Bulan'}
             </span>
-            <AlertTriangle className="w-4 h-4 text-[var(--nx-info)]" />
+            <AlertTriangle className="w-4 h-4 text-[var(--nx-ink)]" />
           </div>
           <div className="flex items-baseline justify-between">
-            <h3 className="text-2xl font-bold text-[var(--nx-info)] nx-tabular">{warning3mo.length}</h3>
-            <span className="text-xs text-[var(--nx-text-3)] font-medium">Pegawai</span>
+            <h3 className="text-2xl font-bold text-[var(--nx-ink)] nx-tabular">{warning3mo.length}</h3>
+            <span className="text-xs text-[var(--nx-ink)] font-medium">Pegawai</span>
           </div>
-          <p className="text-[11px] text-[var(--nx-text-2)]">
+          <p className="text-[11px] text-[var(--nx-ink)]">
             Jatuh tempo dalam 61-90 hari. Koordinasikan kebutuhan formasi unit.
           </p>
         </div>
@@ -245,7 +246,7 @@ export function AdminContractsPage() {
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+          <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -288,17 +289,14 @@ export function AdminContractsPage() {
 
       {/* Contracts Table */}
       {isLoading ? (
-        <div className="py-16 text-center space-y-2">
-          <span className="w-7 h-7 border-2 border-[var(--nx-brand)] border-t-transparent rounded-full animate-spin inline-block" />
-          <p className="text-xs text-[var(--nx-text-2)]">Memuat data kontrak...</p>
-        </div>
+        <SectionLoadingState label="Memuat data kontrak..." />
       ) : filteredContracts.length === 0 ? (
-        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-12 text-center space-y-3">
-          <Briefcase className="w-12 h-12 text-[var(--nx-text-3)] mx-auto stroke-1" />
-          <h3 className="text-sm font-bold text-[var(--nx-text)]">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-12 text-center space-y-3 text-[var(--nx-ink)]">
+          <Briefcase className="w-12 h-12 text-[var(--nx-ink)] mx-auto stroke-1" />
+          <h3 className="text-sm font-bold text-[var(--nx-ink)]">
             Tidak Ada Kontrak Kerja Ditemukan
           </h3>
-          <p className="text-xs text-[var(--nx-text-2)] max-w-sm mx-auto">
+          <p className="text-xs text-[var(--nx-ink)] max-w-sm mx-auto">
             Belum ada data kontrak yang cocok dengan filter atau kata kunci pencarian.
           </p>
           <button
@@ -313,10 +311,10 @@ export function AdminContractsPage() {
           </button>
         </div>
       ) : (
-        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] overflow-hidden">
+        <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] overflow-hidden text-[var(--nx-ink)]">
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs min-w-[760px]">
-              <thead className="bg-[var(--nx-field)] text-[var(--nx-text-2)] uppercase tracking-wider text-[10px] border-b border-[var(--nx-hairline)] whitespace-nowrap">
+              <thead className="bg-[var(--nx-field)] text-[var(--nx-ink)] uppercase tracking-wider text-[11px] border-b border-[var(--nx-hairline)] whitespace-nowrap">
                 <tr>
                   <th className="px-4 py-3 min-w-[150px]">No. Kontrak & Tipe</th>
                   <th className="px-4 py-3 min-w-[170px]">Pegawai</th>
@@ -339,41 +337,33 @@ export function AdminContractsPage() {
                       className="hover:bg-[var(--nx-field)] transition-colors"
                     >
                       <td className="px-4 py-3">
-                        <div className="font-bold text-[var(--nx-text)] flex items-center gap-1.5">
-                          <Briefcase className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />
+                        <div className="font-bold text-[var(--nx-ink)] flex items-center gap-1.5">
+                          <Briefcase className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
                           <span className="nx-tabular">{contract.contract_no}</span>
                         </div>
-                        <span className="text-[10px] font-semibold text-[var(--nx-brand)] uppercase">
+                        <span className="text-[11px] font-semibold text-[var(--nx-ink)] uppercase">
                           {contract.contract_type.toUpperCase()}
                         </span>
                       </td>
 
                       <td className="px-4 py-3">
-                        <div className="font-bold text-[var(--nx-text)]">
+                        <div className="font-bold text-[var(--nx-ink)]">
                           {contract.employee?.full_name || 'Pegawai Terkait'}
                         </div>
-                        <div className="text-[10px] text-[var(--nx-text-2)] nx-tabular font-medium">
+                        <div className="text-[11px] text-[var(--nx-ink)] nx-tabular font-medium">
                           {contract.employee?.employee_code || '-'}
                         </div>
                       </td>
 
                       <td className="px-4 py-3">
-                        <div className="text-[var(--nx-text)] font-medium nx-tabular">
+                        <div className="text-[var(--nx-ink)] font-medium nx-tabular">
                           {new Date(contract.start_date).toLocaleDateString('id-ID')} s.d.{' '}
                           {contract.end_date
                             ? new Date(contract.end_date).toLocaleDateString('id-ID')
                             : 'Tetap (PKWTT)'}
                         </div>
                         {contract.days_remaining !== null && contract.days_remaining !== undefined && (
-                          <span
-                            className={`text-[10px] font-bold nx-tabular ${
-                              contract.days_remaining <= 30
-                                ? 'text-[var(--nx-danger)]'
-                                : contract.days_remaining <= 60
-                                ? 'text-[var(--nx-warning)]'
-                                : 'text-[var(--nx-info)]'
-                            }`}
-                          >
+                          <span className="text-[11px] font-bold nx-tabular text-[var(--nx-ink)]">
                             {contract.days_remaining < 0
                               ? `Kedaluwarsa ${Math.abs(contract.days_remaining)} hari lalu`
                               : `Sisa ${contract.days_remaining} hari`}
@@ -383,7 +373,7 @@ export function AdminContractsPage() {
 
                       <td className="px-4 py-3">
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${statusInfo.badgeClass}`}
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold ${statusInfo.badgeClass} !text-[var(--nx-ink)]`}
                         >
                           {statusInfo.labelId}
                         </span>
@@ -391,12 +381,12 @@ export function AdminContractsPage() {
 
                       <td className="px-4 py-3">
                         {contract.approver ? (
-                          <div className="text-[11px] text-[var(--nx-text)] flex items-center gap-1">
-                            <ShieldCheck className="w-3.5 h-3.5 text-[var(--nx-success)] shrink-0" />
+                          <div className="text-[11px] text-[var(--nx-ink)] flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
                             <span className="truncate max-w-[140px]">{contract.approver.full_name}</span>
                           </div>
                         ) : (
-                          <span className="text-[10px] text-[var(--nx-text-3)] italic">
+                          <span className="text-[11px] text-[var(--nx-ink)] italic opacity-75">
                             Belum Disetujui
                           </span>
                         )}
@@ -410,18 +400,18 @@ export function AdminContractsPage() {
                               setIsCreateModalOpen(true);
                             }}
                             data-testid={`edit-contract-btn-${contract.id}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
+                            className="inline-flex items-center gap-1 h-8 px-3 rounded-full text-xs font-semibold bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
                             title={isAr ? 'تعديل العقد' : 'Edit Kontrak Kerja'}
                             aria-label={isAr ? 'تعديل العقد' : 'Edit Kontrak Kerja'}
                           >
-                            <Pencil className="w-3 h-3 shrink-0" />
+                            <Pencil className="w-3.5 h-3.5 shrink-0" />
                             <span>{isAr ? 'تعديل' : 'Edit'}</span>
                           </button>
 
                           {contract.status === 'draft' && (
                             <button
                               onClick={() => handleApproveContract(contract.id)}
-                              className="px-3 py-1 rounded-full text-[10px] font-semibold bg-[var(--nx-success)] text-white hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
+                              className="h-8 px-3 rounded-full text-xs font-semibold bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] hover:bg-[var(--nx-field)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)] inline-flex items-center"
                             >
                               Setujui
                             </button>
@@ -430,7 +420,7 @@ export function AdminContractsPage() {
                           {contract.status === 'active' && (
                             <button
                               onClick={() => handleTerminateContract(contract.id)}
-                              className="p-1.5 rounded-full text-[var(--nx-text-2)] hover:text-[var(--nx-danger)] hover:bg-[var(--nx-danger-bg)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
+                              className="h-8 w-8 inline-flex items-center justify-center rounded-full bg-transparent text-[var(--nx-ink)] hover:bg-[var(--nx-field)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nx-focus)]"
                               title="Hentikan Kontrak"
                               aria-label="Hentikan Kontrak"
                             >

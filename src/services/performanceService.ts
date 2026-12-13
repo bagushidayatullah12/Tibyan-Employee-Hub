@@ -17,12 +17,13 @@ import {
 } from '@/utils/performanceEngine';
 
 const useLiveSupabase = () =>
-  typeof import.meta !== 'undefined' &&
-  import.meta.env?.MODE !== 'test' &&
-  isSupabaseConfigured();
+  !import.meta.env.DEV ||
+  (typeof import.meta !== 'undefined' &&
+    import.meta.env?.MODE !== 'test' &&
+    isSupabaseConfigured());
 
-// In-Memory Seed / Fallback Data
-const MOCK_CYCLES: PerformanceCycle[] = [
+// In-Memory Seed / Fallback Data (DEV & test simulation ONLY)
+const MOCK_CYCLES: PerformanceCycle[] = import.meta.env.DEV ? [
   {
     id: 'd0000000-0000-0000-0000-000000000001',
     name: 'Penilaian Kinerja Triwulan III 2026 (Juli - September)',
@@ -43,9 +44,9 @@ const MOCK_CYCLES: PerformanceCycle[] = [
     status: 'draft',
     created_at: '2026-10-01T00:00:00Z',
   },
-];
+] : [];
 
-const MOCK_RUBRICS: PerformanceRubric[] = [
+const MOCK_RUBRICS: PerformanceRubric[] = import.meta.env.DEV ? [
   {
     id: 'e0000000-0000-0000-0000-000000000001',
     title: 'Rubrik Penilaian Guru & Ustadz Diniyah',
@@ -72,9 +73,9 @@ const MOCK_RUBRICS: PerformanceRubric[] = [
     ],
     active: true,
   },
-];
+] : [];
 
-const INITIAL_MOCK_REVIEWS: PerformanceReview[] = [
+const INITIAL_MOCK_REVIEWS: PerformanceReview[] = import.meta.env.DEV ? [
   {
     id: 'rev-001',
     cycle_id: 'd0000000-0000-0000-0000-000000000001',
@@ -151,9 +152,11 @@ const INITIAL_MOCK_REVIEWS: PerformanceReview[] = [
       full_name: 'Ustadz Zulkifli, Lc. (Kepala Divisi)',
     },
   },
-];
+] : [];
 
-let MOCK_REVIEWS: PerformanceReview[] = JSON.parse(JSON.stringify(INITIAL_MOCK_REVIEWS));
+let MOCK_REVIEWS: PerformanceReview[] = import.meta.env.DEV
+  ? JSON.parse(JSON.stringify(INITIAL_MOCK_REVIEWS))
+  : [];
 const MOCK_OBJECTIONS: PerformanceObjection[] = [];
 
 export const performanceService = {
@@ -164,15 +167,17 @@ export const performanceService = {
     if (useLiveSupabase() && supabase) {
       try {
         let query = supabase.from('performance_cycles').select('*').order('period_start', { ascending: false });
-        if (institutionId) {
+        if (institutionId && isValidUuid(institutionId)) {
           query = query.or(`institution_id.is.null,institution_id.eq.${institutionId}`);
         }
         const { data, error } = await query;
-        if (!error && data) return data as PerformanceCycle[];
+        if (!error && Array.isArray(data)) return data as PerformanceCycle[];
       } catch {
-        // Fallback
+        // Production/live mode never falls back to synthetic cycles
       }
+      return [];
     }
+    if (!import.meta.env.DEV) return [];
     return [...MOCK_CYCLES];
   },
 
@@ -186,11 +191,13 @@ export const performanceService = {
         if (divisionId) query = query.eq('division_id', divisionId);
         if (positionId) query = query.eq('position_id', positionId);
         const { data, error } = await query;
-        if (!error && data) return data as PerformanceRubric[];
+        if (!error && Array.isArray(data)) return data as PerformanceRubric[];
       } catch {
-        // Fallback
+        // Production/live mode never falls back to synthetic rubrics
       }
+      return [];
     }
+    if (!import.meta.env.DEV) return [];
     return [...MOCK_RUBRICS];
   },
 
@@ -227,17 +234,28 @@ export const performanceService = {
         }
 
         const { data, error } = await query;
-        if (!error && Array.isArray(data) && data.length > 0) {
-          return data.map((d) => ({
+        if (!error && Array.isArray(data)) {
+          let mapped = data.map((d) => ({
             ...d,
             employee: d.employees || undefined,
             reviewer: d.reviewer || undefined,
           })) as PerformanceReview[];
+          if (filter.userRole === 'pegawai') {
+            const targetEmpId = filter.userEmployeeId || filter.employeeId;
+            mapped = mapped.filter(
+              (r) =>
+                r.status === 'released' &&
+                (!targetEmpId || r.employee_id === targetEmpId)
+            );
+          }
+          return mapped;
         }
       } catch {
-        // Fallback
+        // Production/live mode never falls back to synthetic reviews
       }
+      return [];
     }
+    if (!import.meta.env.DEV) return [];
 
     let list = [...MOCK_REVIEWS];
 

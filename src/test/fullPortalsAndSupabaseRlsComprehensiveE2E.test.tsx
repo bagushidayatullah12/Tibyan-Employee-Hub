@@ -34,7 +34,7 @@ describe('Comprehensive End-To-End (E2E) All Portals, Supabase Connection & RLS 
   // ==========================================================================
   describe('1. Supabase Client & Architecture Security', () => {
     it('targets the canonical production Supabase project URL', () => {
-      expect(CANONICAL_SUPABASE_PROJECT_URL).toBe('https://bijibaewmhlbnzgnyuoe.supabase.co');
+      expect(CANONICAL_SUPABASE_PROJECT_URL).toBe('https://gclbfgszstthdsbtwsjg.supabase.co');
     });
 
     it('ensures no service_role keys are stored in frontend source code', () => {
@@ -69,12 +69,21 @@ describe('Comprehensive End-To-End (E2E) All Portals, Supabase Connection & RLS 
       // In test mode without custom storage key, returns false
       expect(isSupabaseConfigured()).toBe(false);
 
-      // With valid JWT 3-segment token in custom config
+      // With valid Publishable Key or JWT 3-segment token in custom config
       localStorage.setItem(
         'tibyan_custom_supabase_config',
         JSON.stringify({
           url: CANONICAL_SUPABASE_PROJECT_URL,
-          anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJpamliYWV3bWhsYm56Z255dW9lIiwicm9sZSI6ImFub24iLCJpYXQiOjE2MDAwMDAwMDAsImV4cCI6MjAwMDAwMDAwMH0.signature-placeholder-mock',
+          anonKey: 'sb_publishable_YGvZptMDFbk1tcnIuSLmiA_ZhQah2s0',
+        })
+      );
+      expect(isSupabaseConfigured()).toBe(true);
+
+      localStorage.setItem(
+        'tibyan_custom_supabase_config',
+        JSON.stringify({
+          url: CANONICAL_SUPABASE_PROJECT_URL,
+          anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdjbGJmZ3N6c3R0aGRzYnR3c2pnIiwicm9sZSI6ImFub24iLCJpYXQiOjE2MDAwMDAwMDAsImV4cCI6MjAwMDAwMDAwMH0.signature-placeholder-mock',
         })
       );
       expect(isSupabaseConfigured()).toBe(true);

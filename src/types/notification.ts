@@ -16,7 +16,8 @@ export type NotificationEventType =
   | 'fingerprint.sync_failed'
   | 'announcement.published'
   | 'recruitment.new_application'
-  | 'approval.delegated';
+  | 'approval.delegated'
+  | 'prayer.time_entered';
 
 export type NotificationPriority = 'low' | 'medium' | 'normal' | 'high' | 'urgent';
 export type DeliveryChannel = 'in_app' | 'push' | 'both';
@@ -28,6 +29,7 @@ export type NotificationCategory =
   | 'announcement'
   | 'payroll'
   | 'attendance'
+  | 'prayer'
   | 'system';
 
 export interface AppNotification {
@@ -77,6 +79,12 @@ export interface WebPushPayload {
   body: string;
   url?: string;
   tag?: string;
+  recipient_id?: string | null;
+  employee_id?: string | null;
+  target_id?: string | null;
+  target_role?: string | null;
+  target_scope?: string | null;
+  institution_id?: string | null;
   event_type?: NotificationEventType | string;
   priority?: NotificationPriority;
   created_at?: string;
@@ -120,12 +128,16 @@ export interface DispatchNotificationEvent {
   deduplication_key?: string;
   action_url?: string;
   channel?: DeliveryChannel;
+  customId?: string;
+  skipCloudSync?: boolean;
+  allowHiddenLocalDispatch?: boolean;
 }
 
 export interface NotificationRecipientContext {
   userId?: string | null;
   profileId?: string | null;
   employeeId?: string | null;
+  employeeCode?: string | null;
   institutionId?: string | null;
   divisionId?: string | null;
   unitId?: string | null;

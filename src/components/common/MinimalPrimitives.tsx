@@ -21,6 +21,7 @@ export function Surface({
 }: MinimalContainerProps) {
   return (
     <div
+      data-nx-motion-item="card"
       className={cn(
         'min-surface neuo-card',
         interactive && 'min-card-interactive neuo-card-interactive',
@@ -45,6 +46,7 @@ export function SurfaceSolid({
 }: MinimalContainerProps) {
   return (
     <div
+      data-nx-motion-item="card"
       className={cn(
         'min-surface-solid neuo-well border border-[var(--neuo-border)] rounded-2xl',
         size === 'sm' ? 'p-3 sm:p-4' : size === 'lg' ? 'p-6 sm:p-8' : 'p-4 sm:p-5',
@@ -68,6 +70,7 @@ export function Elevated({
 }: MinimalContainerProps) {
   return (
     <div
+      data-nx-motion-item="card"
       className={cn(
         'min-elevated neuo-card border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-menu)] rounded-[24px]',
         size === 'sm' ? 'p-4' : size === 'lg' ? 'p-6 sm:p-8' : 'p-5 sm:p-6',

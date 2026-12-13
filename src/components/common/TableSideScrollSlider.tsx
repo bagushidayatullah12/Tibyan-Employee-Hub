@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   MoveHorizontal,
   MapPin,
@@ -9,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
+import { useNonPassiveWheel } from '../../hooks/useTableSideScroll';
 
 export interface TableSideScrollSliderProps {
   position?: 'top' | 'bottom';
@@ -20,7 +20,7 @@ export interface TableSideScrollSliderProps {
   onScrollToStart: () => void;
   onScrollToEnd: () => void;
   onSliderChange: (val: number) => void;
-  onWheel?: (e: React.WheelEvent<HTMLDivElement>) => void;
+  onWheel?: (e: WheelEvent) => void;
   testIdPrefix?: string;
   startLabel?: string;
   endLabel?: string;
@@ -43,6 +43,7 @@ export function TableSideScrollSlider({
   endLabel,
   isAr = false,
 }: TableSideScrollSliderProps) {
+  const sliderWheelRef = useNonPassiveWheel<HTMLDivElement>(onWheel);
   const displayPercent = Math.round(scrollPercent);
   const resolvedStartLabel =
     startLabel || (isAr ? 'الجانب الأيمن (الاسم)' : 'Sisi Kiri (Awal: No & Nama)');
@@ -51,7 +52,7 @@ export function TableSideScrollSlider({
 
   return (
     <div
-      onWheel={onWheel}
+      ref={sliderWheelRef}
       data-testid={`${testIdPrefix}-bar-${position}`}
       className={`px-4 py-2.5 bg-[var(--nx-field)] border-[var(--nx-hairline)] flex flex-wrap items-center justify-between gap-3 text-xs select-none ${
         position === 'top' ? 'border-b rounded-t-[20px]' : 'border-t rounded-b-[20px]'
@@ -59,9 +60,9 @@ export function TableSideScrollSlider({
     >
       {/* Label & Status Pill */}
       <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1.5 font-medium text-[var(--nx-text)]">
-          <MoveHorizontal className="w-4 h-4 text-[var(--nx-brand)] shrink-0" />
-          <span className="text-[11px] font-semibold text-[var(--nx-brand)]">
+        <div className="flex items-center gap-1.5 font-medium text-[var(--nx-ink)]">
+          <MoveHorizontal className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
+          <span className="text-[11px] font-semibold text-[var(--nx-ink)]">
             {position === 'top'
               ? isAr
                 ? 'شريط التمرير الجانبي (أعلى)'
@@ -73,7 +74,7 @@ export function TableSideScrollSlider({
           </span>
         </div>
 
-        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium border border-[var(--nx-hairline)] bg-[var(--nx-surface)] text-[var(--nx-text-2)] transition-colors tabular-nums">
+        <span className="text-[11px] font-medium text-[var(--nx-ink)] transition-colors tabular-nums">
           {displayPercent <= 2 ? (
             <span className="inline-flex items-center gap-1">
               <MapPin className="w-3 h-3 shrink-0" />
@@ -100,7 +101,7 @@ export function TableSideScrollSlider({
           type="button"
           onClick={onScrollToStart}
           disabled={!canScrollLeft}
-          className="p-1.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[var(--nx-hairline-strong)] cursor-pointer transition-colors"
+          className="p-1.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[var(--nx-hairline-strong)] cursor-pointer transition-colors"
           title={isAr ? 'انتقال إلى البداية' : 'Geser ke Awal (Paling Kiri)'}
           aria-label={isAr ? 'انتقال إلى البداية' : 'Geser ke Awal'}
         >
@@ -112,7 +113,7 @@ export function TableSideScrollSlider({
           type="button"
           onClick={onScrollLeft}
           disabled={!canScrollLeft}
-          className="px-3 py-1 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[var(--nx-hairline-strong)] cursor-pointer flex items-center gap-1 text-[11px] font-medium transition-colors"
+          className="px-3 py-1 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[var(--nx-hairline-strong)] cursor-pointer flex items-center gap-1 text-[11px] font-medium transition-colors"
           title={isAr ? 'تمرير لليمين' : 'Geser Kiri (-300px)'}
           aria-label={isAr ? 'تمرير لليمين' : 'Geser Kiri'}
         >
@@ -130,9 +131,9 @@ export function TableSideScrollSlider({
             value={scrollPercent}
             onChange={(e) => onSliderChange(Number(e.target.value))}
             style={{
-              background: `linear-gradient(to right, var(--nx-brand) 0%, var(--nx-brand) ${scrollPercent}%, var(--nx-hairline-strong) ${scrollPercent}%, var(--nx-hairline-strong) 100%)`,
+              background: `linear-gradient(to right, var(--nx-ink) 0%, var(--nx-ink) ${scrollPercent}%, var(--nx-hairline-strong) ${scrollPercent}%, var(--nx-hairline-strong) 100%)`,
             }}
-            className="employee-table-range-slider w-full rounded-full cursor-pointer accent-[var(--nx-brand)]"
+            className="employee-table-range-slider w-full rounded-full cursor-pointer accent-[var(--nx-ink)]"
             title={`Geser kolom tabel: ${displayPercent}%`}
             aria-label={`Slider posisi kolom tabel ${position}`}
           />
@@ -143,7 +144,7 @@ export function TableSideScrollSlider({
           type="button"
           onClick={onScrollRight}
           disabled={!canScrollRight}
-          className="px-3 py-1 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[var(--nx-hairline-strong)] cursor-pointer flex items-center gap-1 text-[11px] font-medium transition-colors"
+          className="px-3 py-1 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[var(--nx-hairline-strong)] cursor-pointer flex items-center gap-1 text-[11px] font-medium transition-colors"
           title={isAr ? 'تمرير لليسار' : 'Geser Kanan (+300px)'}
           aria-label={isAr ? 'تمرير لليسار' : 'Geser Kanan'}
         >

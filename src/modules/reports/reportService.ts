@@ -1,9 +1,14 @@
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { isValidUuid, isTestEnv } from '../../utils/uuid';
+import { formatInstitutionDisplayName } from '../../utils/institutionFormat';
 import type { ReportFilterOptions } from '../../types/reports';
 import { maskNik, maskBankAccount } from './reportExporter';
 import { getStoredEmployees } from '../employees/initialEmployees';
 import { localDocumentStorage } from '../documents/localDocumentStorage';
 import { permissionService } from '../../services/permissionService';
+import { scheduleService } from '../../services/scheduleService';
+import { performanceService } from '../../services/performanceService';
+import { recruitmentService } from '../../services/recruitmentService';
 import { isDummyContract } from '../contracts/contractService';
 
 export interface ReportResult {
@@ -415,7 +420,19 @@ function getFallbackPayrollReportRows(filter: ReportFilterOptions): RawPayrollRe
     });
 }
 
+const LEGACY_MOCK_REPORT_AUDIT_IDS = new Set([
+  'aud-001',
+  'aud-002',
+  'aud-003',
+  'aud-004',
+  'aud-005',
+  'aud-006',
+  'aud-007',
+  'aud-008',
+]);
+
 function getFallbackAuditReportRows(): RawAuditReportRow[] {
+  const isLive = !import.meta.env.DEV || (isSupabaseConfigured() && !isTestEnv());
   let localEntries: RawAuditReportRow[] = [];
   if (typeof window !== 'undefined') {
     try {
@@ -423,7 +440,9 @@ function getFallbackAuditReportRows(): RawAuditReportRow[] {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          localEntries = parsed;
+          localEntries = isLive
+            ? parsed.filter((e: RawAuditReportRow) => e?.id && !LEGACY_MOCK_REPORT_AUDIT_IDS.has(e.id.toLowerCase()))
+            : parsed;
         }
       }
     } catch {
@@ -431,7 +450,7 @@ function getFallbackAuditReportRows(): RawAuditReportRow[] {
     }
   }
 
-  if (localEntries.length > 0) {
+  if (localEntries.length > 0 || isLive) {
     return localEntries;
   }
 
@@ -519,7 +538,7 @@ export const reportService = {
           `)
           .order('full_name');
 
-        if (filter.institutionId) {
+        if (filter.institutionId && isValidUuid(filter.institutionId)) {
           query = query.eq('institution_id', filter.institutionId);
         }
         if (filter.status) {
@@ -594,7 +613,7 @@ export const reportService = {
         idx + 1,
         emp.employee_code,
         emp.full_name,
-        emp.institutions?.name || '-',
+        formatInstitutionDisplayName(emp.institutions?.name) || '-',
         primary?.units?.divisions?.name || '-',
         primary?.units?.name || '-',
         primary?.positions?.name || '-',
@@ -630,10 +649,10 @@ export const reportService = {
             id,
             category_code,
             title,
-            status,
+            verification_status,
             expires_at,
             created_at,
-            admin_notes,
+            rejection_reason,
             employees (
               id,
               employee_code,
@@ -643,11 +662,11 @@ export const reportService = {
           `)
           .order('created_at', { ascending: false });
 
-        if (filter.institutionId) {
+        if (filter.institutionId && isValidUuid(filter.institutionId)) {
           query = query.eq('institution_id', filter.institutionId);
         }
         if (filter.status) {
-          query = query.eq('status', filter.status);
+          query = query.eq('verification_status', filter.status);
         }
         if (filter.startDate) {
           query = query.gte('created_at', filter.startDate);
@@ -658,7 +677,18 @@ export const reportService = {
 
         const { data, error } = await query;
         if (!error && data && data.length > 0) {
-          list = data as unknown as RawDocumentReportRow[];
+          list = (
+            data as unknown as Array<
+              Omit<RawDocumentReportRow, 'status' | 'admin_notes'> & {
+                verification_status?: string;
+                rejection_reason?: string | null;
+              }
+            >
+          ).map((row) => ({
+            ...row,
+            status: row.verification_status || '-',
+            admin_notes: row.rejection_reason ?? null,
+          }));
         } else {
           list = getFallbackDocumentReportRows(filter);
         }
@@ -694,7 +724,7 @@ export const reportService = {
       idx + 1,
       d.employees?.employee_code || '-',
       d.employees?.full_name || '-',
-      d.employees?.institutions?.name || '-',
+      formatInstitutionDisplayName(d.employees?.institutions?.name) || '-',
       d.category_code,
       d.title,
       d.status,
@@ -725,7 +755,7 @@ export const reportService = {
           .from('employment_contracts')
           .select(`
             id,
-            contract_number,
+            contract_no,
             start_date,
             end_date,
             status,
@@ -739,7 +769,7 @@ export const reportService = {
           `)
           .order('end_date', { ascending: true });
 
-        if (filter.institutionId) {
+        if (filter.institutionId && isValidUuid(filter.institutionId)) {
           query = query.eq('institution_id', filter.institutionId);
         }
         if (filter.status) {
@@ -754,9 +784,21 @@ export const reportService = {
 
         const { data, error } = await query;
         if (!error && Array.isArray(data)) {
-          const valid = (data as unknown as RawContractReportRow[]).filter(
-            (c) => !isDummyContract({ id: c.id, contract_no: c.contract_number })
-          );
+          const valid = (
+            data as unknown as Array<
+              Omit<RawContractReportRow, 'contract_number'> & {
+                contract_no?: string;
+                contract_number?: string;
+              }
+            >
+          )
+            .map((row) => ({
+              ...row,
+              contract_number: row.contract_no || row.contract_number || '-',
+            }))
+            .filter(
+              (c) => !isDummyContract({ id: c.id, contract_no: c.contract_number })
+            );
           if (valid.length > 0) {
             list = valid;
           } else {
@@ -807,7 +849,7 @@ export const reportService = {
         idx + 1,
         c.employees?.employee_code || '-',
         c.employees?.full_name || '-',
-        c.employees?.institutions?.name || '-',
+        formatInstitutionDisplayName(c.employees?.institutions?.name) || '-',
         c.contract_number,
         c.start_date,
         c.end_date || 'Permanen',
@@ -860,7 +902,7 @@ export const reportService = {
           `)
           .order('created_at', { ascending: false });
 
-        if (filter.institutionId) {
+        if (filter.institutionId && isValidUuid(filter.institutionId)) {
           query = query.eq('institution_id', filter.institutionId);
         }
         if (filter.status) {
@@ -917,7 +959,7 @@ export const reportService = {
         idx + 1,
         l.employees?.employee_code || '-',
         l.employees?.full_name || '-',
-        l.employees?.institutions?.name || '-',
+        formatInstitutionDisplayName(l.employees?.institutions?.name) || '-',
         primary?.units?.name || '-',
         l.leave_types?.name || '-',
         l.start_date,
@@ -977,7 +1019,7 @@ export const reportService = {
           `)
           .order('created_at', { ascending: false });
 
-        if (filter.institutionId) {
+        if (filter.institutionId && isValidUuid(filter.institutionId)) {
           query = query.eq('institution_id', filter.institutionId);
         }
         if (filter.periodId) {
@@ -1040,7 +1082,7 @@ export const reportService = {
         p.paycheck_no,
         p.employees?.employee_code || '-',
         p.employees?.full_name || '-',
-        p.institutions?.name || '-',
+        formatInstitutionDisplayName(p.institutions?.name) || '-',
         p.payroll_periods ? `${p.payroll_periods.hijri_month_name} ${p.payroll_periods.hijri_year} H` : '-',
         p.gross,
         p.deductions,
@@ -1098,7 +1140,7 @@ export const reportService = {
         }
 
         const { data, error } = await query;
-        if (!error && data && data.length > 0) {
+        if (!error && Array.isArray(data)) {
           list = data as unknown as RawAuditReportRow[];
         } else {
           list = getFallbackAuditReportRows();
@@ -1143,6 +1185,185 @@ export const reportService = {
 
     return {
       title: 'Laporan Audit Trail & Log Keamanan',
+      headers,
+      rows,
+      totalCount: rows.length,
+    };
+  },
+
+  /**
+   * 7. ATTENDANCE REPORT (Rekap Harian Presensi & Keterlambatan)
+   */
+  async generateAttendanceReport(filter: ReportFilterOptions): Promise<ReportResult> {
+    const targetDate = filter.startDate || new Date().toISOString().split('T')[0];
+    let rowsData = await scheduleService.getDailyAttendanceReport({
+      date: targetDate,
+      institutionId: filter.institutionId || undefined,
+      unitId: filter.unitId || undefined,
+      statusFilter: (filter.status as Parameters<typeof scheduleService.getDailyAttendanceReport>[0]['statusFilter']) || 'all',
+    });
+
+    if (filter.search) {
+      const q = filter.search.toLowerCase();
+      rowsData = rowsData.filter(
+        (r) =>
+          r.employeeName.toLowerCase().includes(q) ||
+          r.employeeCode.toLowerCase().includes(q) ||
+          r.unitName.toLowerCase().includes(q) ||
+          r.status.toLowerCase().includes(q)
+      );
+    }
+
+    const headers = [
+      'No',
+      'Tanggal',
+      'Kode Pegawai',
+      'Nama Pegawai',
+      'Cabang',
+      'Unit Kerja',
+      'Shift',
+      'Jam Masuk',
+      'Jam Pulang',
+      'Status Kehadiran',
+      'Terlambat (Menit)',
+      'Lembur (Menit)',
+      'Catatan',
+    ];
+
+    const rows: (string | number)[][] = rowsData.map((r, idx) => [
+      idx + 1,
+      r.date,
+      r.employeeCode,
+      r.employeeName,
+      r.branch === 'akhwat' ? 'Akhwat' : 'Ikhwan',
+      r.unitName,
+      r.shiftName,
+      r.checkInTime || '-',
+      r.checkOutTime || '-',
+      r.status.toUpperCase(),
+      r.lateMinutes,
+      r.overtimeMinutes,
+      r.notes || '-',
+    ]);
+
+    return {
+      title: `Laporan Presensi Harian (${targetDate})`,
+      headers,
+      rows,
+      totalCount: rows.length,
+    };
+  },
+
+  /**
+   * 8. PERFORMANCE EVALUATION REPORT (Rekap Penilaian Kinerja & Grade)
+   */
+  async generatePerformanceReport(filter: ReportFilterOptions): Promise<ReportResult> {
+    const [cycles, reviews] = await Promise.all([
+      performanceService.getCycles(filter.institutionId || undefined),
+      performanceService.getReviews({
+        status: filter.status || undefined,
+      }),
+    ]);
+
+    const cycleNameById = new Map(cycles.map((c) => [c.id, c.name]));
+
+    let list = reviews;
+    if (filter.institutionId) {
+      list = list.filter((r) => r.institution_id === filter.institutionId);
+    }
+    if (filter.search) {
+      const q = filter.search.toLowerCase();
+      list = list.filter(
+        (r) =>
+          (r.employee?.full_name || '').toLowerCase().includes(q) ||
+          (r.employee?.employee_code || '').toLowerCase().includes(q) ||
+          (r.grade || '').toLowerCase().includes(q)
+      );
+    }
+
+    const headers = [
+      'No',
+      'Kode Pegawai',
+      'Nama Pegawai',
+      'Siklus Penilaian',
+      'Skor Total',
+      'Predikat',
+      'Status Review',
+      'Rekomendasi Keputusan',
+      'Tanggal Rilis',
+    ];
+
+    const rows: (string | number)[][] = list.map((r, idx) => [
+      idx + 1,
+      r.employee?.employee_code || r.employee_id.slice(0, 8),
+      r.employee?.full_name || 'Pegawai Yayasan',
+      cycleNameById.get(r.cycle_id) || r.cycle_id,
+      r.total_score,
+      r.grade,
+      r.status.toUpperCase(),
+      r.recommendations_json.length > 0 ? r.recommendations_json.join(', ') : '-',
+      r.released_at ? new Date(r.released_at).toLocaleDateString('id-ID') : '-',
+    ]);
+
+    return {
+      title: 'Laporan Penilaian Kinerja Pegawai',
+      headers,
+      rows,
+      totalCount: rows.length,
+    };
+  },
+
+  /**
+   * 9. RECRUITMENT PIPELINE REPORT (Rekap Pelamar & Konversi Kandidat)
+   */
+  async generateRecruitmentReport(filter: ReportFilterOptions): Promise<ReportResult> {
+    let apps = await recruitmentService.getApplications({
+      institutionId: filter.institutionId || undefined,
+      status: (filter.status as Parameters<typeof recruitmentService.getApplications>[0] extends { status?: infer S } ? S : never) || undefined,
+      search: filter.search,
+    });
+
+    if (filter.startDate) {
+      apps = apps.filter((a) => a.created_at.slice(0, 10) >= filter.startDate!);
+    }
+    if (filter.endDate) {
+      apps = apps.filter((a) => a.created_at.slice(0, 10) <= filter.endDate!);
+    }
+
+    const maskContact = filter.maskSensitiveData !== false;
+
+    const headers = [
+      'No',
+      'No. Lamaran',
+      'Nama Pelamar',
+      'Kontak',
+      'Posisi Dilamar',
+      'Cabang',
+      'Tahap Seleksi',
+      'Status',
+      'Skor Wawancara',
+      'Skor Praktik',
+      'Tanggal Melamar',
+    ];
+
+    const rows: (string | number)[][] = apps.map((a, idx) => [
+      idx + 1,
+      a.application_no,
+      a.applicant_name,
+      maskContact
+        ? `${a.phone.slice(0, 4)}****${a.phone.slice(-2)}`
+        : `${a.email} (${a.phone})`,
+      a.job?.title || a.job_id,
+      a.branch_preference === 'akhwat' ? 'Akhwat' : 'Ikhwan',
+      a.pipeline_stage.toUpperCase(),
+      a.status.toUpperCase(),
+      a.interview_score ?? '-',
+      a.practical_score ?? '-',
+      new Date(a.created_at).toLocaleDateString('id-ID'),
+    ]);
+
+    return {
+      title: 'Laporan Rekrutmen & Pipeline Kandidat',
       headers,
       rows,
       totalCount: rows.length,

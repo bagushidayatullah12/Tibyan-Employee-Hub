@@ -16,9 +16,11 @@ import {
 } from 'lucide-react';
 import type { Employee, Gender, EmploymentStatus, MaritalStatus, EducationRecord } from '@/types/employee';
 import { NativeSelect } from '@/components/ui';
-import { isSupabaseConfigured } from '@/lib/supabase';
+import { isSupabaseConfigured, isTestEnvironment } from '@/lib/supabase';
 import { employeeService } from '@/modules/employees/employeeService';
+import { organizationService } from '@/modules/organization/organizationService';
 import type { OrgDivisionNode, OrgUnitNode } from '@/types/organization';
+import { cloudSyncService } from '@/services/cloudSyncService';
 import {
   staffMasterConfigService,
   STAFF_CONFIG_UPDATED_EVENT,
@@ -29,8 +31,22 @@ import {
 } from '@/components/organization/StaffMasterConfigModal';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { ModalPortal } from '@/components/common/ModalPortal';
+import { useDialogAccessibility } from '@/hooks/useDialogAccessibility';
 
 export type EmployeeFormTab = 'identitas' | 'kepegawaian' | 'kontak' | 'keluarga_bank' | 'pendidikan';
+
+const EMPLOYEE_FORM_TABS: Array<{
+  id: EmployeeFormTab;
+  label: string;
+  shortLabel: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'identitas', label: '1. Identitas Pokok', shortLabel: 'Identitas Pokok', icon: User },
+  { id: 'kepegawaian', label: '2. Kepegawaian & SK', shortLabel: 'Kepegawaian & SK', icon: Award },
+  { id: 'kontak', label: '3. Kontak & Domisili', shortLabel: 'Kontak & Domisili', icon: Phone },
+  { id: 'keluarga_bank', label: '4. Keluarga & Bank', shortLabel: 'Keluarga & Bank', icon: Users },
+  { id: 'pendidikan', label: '5. Riwayat Pendidikan', shortLabel: 'Riwayat Pendidikan', icon: GraduationCap },
+];
 
 export interface EmployeeFormModalProps {
   isOpen: boolean;
@@ -59,6 +75,36 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
   // Active form section tab
   const [activeTab, setActiveTab] = useState<EmployeeFormTab>(initialTab);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
+  const tabButtonRefs = useRef<Record<EmployeeFormTab, HTMLButtonElement | null>>({
+    identitas: null,
+    kepegawaian: null,
+    kontak: null,
+    keluarga_bank: null,
+    pendidikan: null,
+  });
+  useDialogAccessibility({
+    isOpen,
+    onClose,
+    containerRef: dialogCardRef,
+  });
+
+  // Reset form body scroll to top and keep active tab pill centered whenever tab switches or modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    if (bodyScrollRef.current) {
+      bodyScrollRef.current.scrollTop = 0;
+    }
+    const activeBtn = tabButtonRefs.current[activeTab];
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  }, [activeTab, isOpen]);
 
   // Form State: 1. Identitas Pokok Pegawai
   const [fullName, setFullName] = useState('');
@@ -115,13 +161,20 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const prevOpenRef = useRef<string | boolean>(false);
+  const hasTouchedOrgFieldsRef = useRef(false);
 
   // Staff Master 5 Columns Config Modal State
   const [isStaffConfigOpen, setIsStaffConfigOpen] = useState(false);
   const [staffConfigInitialTab, setStaffConfigInitialTab] = useState<ConfigTabType>('divisions');
 
   // Master Data Options from staffMasterConfigService & Organization Service
-  const branchKey = (institutionId || activeInstitution?.id || '').includes('2222') ? 'akhwat' : 'ikhwan';
+  const branchKey = useMemo(() => {
+    const resolvedInstId = institutionId || initialEmployee?.institution_id;
+    if (resolvedInstId) {
+      return staffMasterConfigService.resolveBranchKey(resolvedInstId);
+    }
+    return staffMasterConfigService.resolveBranchKey(activeInstitution);
+  }, [institutionId, initialEmployee?.institution_id, activeInstitution]);
   const [positionsMaster, setPositionsMaster] = useState(() => staffMasterConfigService.getPositions());
   const [personnelStatusesMaster, setPersonnelStatusesMaster] = useState(() => staffMasterConfigService.getPersonnelStatuses());
   const [employmentStatusesMaster, setEmploymentStatusesMaster] = useState(() => staffMasterConfigService.getEmploymentStatuses());
@@ -135,18 +188,41 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
   useEffect(() => {
     const handleUpdate = () => {
-      setOrgDivisions(staffMasterConfigService.getDivisions(branchKey));
-      setPositionsMaster(staffMasterConfigService.getPositions());
-      setPersonnelStatusesMaster(staffMasterConfigService.getPersonnelStatuses());
-      setEmploymentStatusesMaster(staffMasterConfigService.getEmploymentStatuses());
+      const nextDivs = staffMasterConfigService.getDivisions(branchKey);
+      const nextPositions = staffMasterConfigService.getPositions();
+      const nextPersonnel = staffMasterConfigService.getPersonnelStatuses();
+      const nextEmployment = staffMasterConfigService.getEmploymentStatuses();
+
+      setOrgDivisions((prev) =>
+        JSON.stringify(prev) === JSON.stringify(nextDivs) ? prev : nextDivs
+      );
+      setPositionsMaster((prev) =>
+        JSON.stringify(prev) === JSON.stringify(nextPositions) ? prev : nextPositions
+      );
+      setPersonnelStatusesMaster((prev) =>
+        JSON.stringify(prev) === JSON.stringify(nextPersonnel) ? prev : nextPersonnel
+      );
+      setEmploymentStatusesMaster((prev) =>
+        JSON.stringify(prev) === JSON.stringify(nextEmployment) ? prev : nextEmployment
+      );
     };
     handleUpdate();
+
+    // Ensure freshly configured Admin HR / Super Admin options are pulled (respecting TTL throttle)
+    if (isOpen && !isTestEnvironment() && isSupabaseConfigured()) {
+      cloudSyncService.pullAllCloudConfigs(false).catch(() => {});
+    }
+
     window.addEventListener(STAFF_CONFIG_UPDATED_EVENT, handleUpdate);
     window.addEventListener('tibyan:org-divisions-updated', handleUpdate);
+    window.addEventListener('tibyan:cloud-sync', handleUpdate);
+    window.addEventListener('tibyan:cloud-config-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
     return () => {
       window.removeEventListener(STAFF_CONFIG_UPDATED_EVENT, handleUpdate);
       window.removeEventListener('tibyan:org-divisions-updated', handleUpdate);
+      window.removeEventListener('tibyan:cloud-sync', handleUpdate);
+      window.removeEventListener('tibyan:cloud-config-updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
   }, [branchKey, isOpen]);
@@ -167,16 +243,10 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   const unitOptions = useMemo(() => {
     const list: string[] = [];
     if (divisionName) {
-      const matchDiv = orgDivisions.find(
-        (d) =>
-          d.name.toLowerCase() === divisionName.toLowerCase() ||
-          d.id === divisionName ||
-          divisionName.toLowerCase().includes(d.name.toLowerCase()) ||
-          d.name.toLowerCase().includes(divisionName.toLowerCase())
-      );
+      const matchDiv = staffMasterConfigService.resolveDivisionNode(orgDivisions, divisionName);
       if (matchDiv && matchDiv.units) {
         matchDiv.units.forEach((u: OrgUnitNode) => {
-          if (u.name && !list.includes(u.name)) {
+          if (u.name && !list.some((existing) => existing.toLowerCase() === u.name.toLowerCase())) {
             list.push(u.name);
           }
         });
@@ -185,7 +255,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       // If no division selected, show all configured units from all divisions in the branch
       orgDivisions.forEach((d) => {
         d.units?.forEach((u: OrgUnitNode) => {
-          if (u.name && !list.includes(u.name)) {
+          if (u.name && !list.some((existing) => existing.toLowerCase() === u.name.toLowerCase())) {
             list.push(u.name);
           }
         });
@@ -213,15 +283,10 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   }, [positionsMaster, positionName]);
 
   const handleDivisionChange = (newDivName: string) => {
+    hasTouchedOrgFieldsRef.current = true;
     setDivisionName(newDivName);
     if (newDivName && unitName) {
-      const targetDiv = orgDivisions.find(
-        (d) =>
-          d.name.toLowerCase() === newDivName.toLowerCase() ||
-          d.id === newDivName ||
-          newDivName.toLowerCase().includes(d.name.toLowerCase()) ||
-          d.name.toLowerCase().includes(newDivName.toLowerCase())
-      );
+      const targetDiv = staffMasterConfigService.resolveDivisionNode(orgDivisions, newDivName);
       const isUnitInTarget = targetDiv?.units?.some(
         (u: OrgUnitNode) =>
           u.name.toLowerCase() === unitName.toLowerCase() ||
@@ -235,9 +300,21 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     }
   };
 
+  const handleUnitChange = (newUnitName: string) => {
+    hasTouchedOrgFieldsRef.current = true;
+    setUnitName(newUnitName);
+    if (newUnitName && !divisionName) {
+      const match = staffMasterConfigService.resolveUnitNode(orgDivisions, newUnitName);
+      if (match?.division?.name) {
+        setDivisionName(match.division.name);
+      }
+    }
+  };
+
   // Sync state when modal opens or initialEmployee changes
   useEffect(() => {
     if (isOpen && (!prevOpenRef.current || initialEmployee?.id !== prevOpenRef.current)) {
+      hasTouchedOrgFieldsRef.current = false;
       setActiveTab(initialTab || 'identitas');
       if (initialEmployee) {
         setFullName(initialEmployee.full_name || '');
@@ -315,20 +392,75 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           }
         }
 
-        setInstitutionId(initialEmployee.institution_id || '');
-        setDivisionName(initialEmployee.primary_assignment?.division?.name || '');
-        setUnitName(initialEmployee.primary_assignment?.unit?.name || '');
-        setPositionName(initialEmployee.primary_assignment?.position?.name || '');
-        setEmploymentStatus(initialEmployee.employment_status || 'permanent');
-        setPersonnelStatus(initialEmployee.personnel_status || '');
-        setJoinedDate(initialEmployee.joined_date || '2020-01-01');
-        setTenureText(initialEmployee.tenure_text || '');
-        setSkNumber(initialEmployee.sk_number || '');
-        setSkDate(initialEmployee.sk_date || '');
-        setDeviceUserId(initialEmployee.device_user_id || '');
+        const empBranchKey = staffMasterConfigService.resolveBranchKey(
+          initialEmployee.institution_id || activeInstitution
+        );
+        const branchDivisions = staffMasterConfigService.getDivisions(empBranchKey);
+        const enrichedInitial =
+          typeof organizationService?.enrichEmployeeWithOrgPlacement === 'function'
+            ? organizationService.enrichEmployeeWithOrgPlacement(initialEmployee, {
+                branchIdOrSlug: empBranchKey,
+                divisionsOverride: branchDivisions,
+                includeDefaultDivisionHeads: true,
+              })
+            : initialEmployee;
+        const currentPositions = staffMasterConfigService.getPositions();
+        const currentPersonnel = staffMasterConfigService.getPersonnelStatuses();
+        const currentEmployment = staffMasterConfigService.getEmploymentStatuses();
+
+        const resolvedDiv = staffMasterConfigService.resolveDivisionNode(
+          branchDivisions,
+          enrichedInitial.primary_assignment?.division?.name ||
+            enrichedInitial.primary_assignment?.division?.id
+        );
+        const resolvedUnitMatch = staffMasterConfigService.resolveUnitNode(
+          branchDivisions,
+          enrichedInitial.primary_assignment?.unit?.name ||
+            enrichedInitial.primary_assignment?.unit_id,
+          resolvedDiv
+        );
+        const resolvedPos = staffMasterConfigService.resolvePositionItem(
+          currentPositions,
+          enrichedInitial.primary_assignment?.position?.name ||
+            enrichedInitial.primary_assignment?.position_id
+        );
+        const resolvedPersonnelCode = staffMasterConfigService.resolvePersonnelStatusCode(
+          currentPersonnel,
+          enrichedInitial.personnel_status
+        );
+        const resolvedEmploymentCode =
+          staffMasterConfigService.resolveEmploymentStatusCode(
+            currentEmployment,
+            enrichedInitial.employment_status || 'permanent'
+          ) || 'permanent';
+
+        setInstitutionId(enrichedInitial.institution_id || '');
+        setDivisionName(
+          resolvedDiv?.name ||
+            resolvedUnitMatch?.division?.name ||
+            enrichedInitial.primary_assignment?.division?.name ||
+            ''
+        );
+        setUnitName(
+          resolvedUnitMatch?.unit?.name ||
+            enrichedInitial.primary_assignment?.unit?.name ||
+            ''
+        );
+        setPositionName(
+          resolvedPos?.name ||
+            enrichedInitial.primary_assignment?.position?.name ||
+            ''
+        );
+        setEmploymentStatus(resolvedEmploymentCode as EmploymentStatus);
+        setPersonnelStatus(resolvedPersonnelCode);
+        setJoinedDate(enrichedInitial.joined_date || '2020-01-01');
+        setTenureText(enrichedInitial.tenure_text || '');
+        setSkNumber(enrichedInitial.sk_number || '');
+        setSkDate(enrichedInitial.sk_date || '');
+        setDeviceUserId(enrichedInitial.device_user_id || '');
         setSecondaryPositionsText(
-          initialEmployee.secondary_positions && Array.isArray(initialEmployee.secondary_positions)
-            ? initialEmployee.secondary_positions.join(', ')
+          enrichedInitial.secondary_positions && Array.isArray(enrichedInitial.secondary_positions)
+            ? enrichedInitial.secondary_positions.join(', ')
             : ''
         );
 
@@ -395,6 +527,91 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     prevOpenRef.current = isOpen ? (initialEmployee?.id || 'open') : false;
   }, [isOpen, initialEmployee, defaultBranchCode, defaultYear, existingCount, activeInstitution]);
 
+  // Reactive placement auto-fill while modal is open (when cloud org configs / employee assignments settle)
+  useEffect(() => {
+    if (!isOpen || !initialEmployee || hasTouchedOrgFieldsRef.current) return;
+
+    const orgConfigured =
+      typeof organizationService?.hasConfiguredOrgStorage === 'function' &&
+      organizationService.hasConfiguredOrgStorage(branchKey);
+
+    if (divisionName && unitName && positionName && personnelStatus && !orgConfigured) return;
+
+    const enrichedInitial =
+      typeof organizationService?.enrichEmployeeWithOrgPlacement === 'function'
+        ? organizationService.enrichEmployeeWithOrgPlacement(initialEmployee, {
+            branchIdOrSlug: branchKey,
+            divisionsOverride: orgDivisions,
+            includeDefaultDivisionHeads: true,
+          })
+        : initialEmployee;
+
+    const resolvedDiv = staffMasterConfigService.resolveDivisionNode(
+      orgDivisions,
+      enrichedInitial.primary_assignment?.division?.name ||
+        enrichedInitial.primary_assignment?.division?.id
+    );
+    const resolvedUnitMatch = staffMasterConfigService.resolveUnitNode(
+      orgDivisions,
+      enrichedInitial.primary_assignment?.unit?.name ||
+        enrichedInitial.primary_assignment?.unit_id,
+      resolvedDiv
+    );
+    const resolvedPos = staffMasterConfigService.resolvePositionItem(
+      positionsMaster,
+      enrichedInitial.primary_assignment?.position?.name ||
+        enrichedInitial.primary_assignment?.position_id
+    );
+    const resolvedPersonnelCode = staffMasterConfigService.resolvePersonnelStatusCode(
+      personnelStatusesMaster,
+      enrichedInitial.personnel_status
+    );
+
+    const nextDivName =
+      resolvedDiv?.name ||
+      resolvedUnitMatch?.division?.name ||
+      enrichedInitial.primary_assignment?.division?.name ||
+      '';
+    const nextUnitName =
+      resolvedUnitMatch?.unit?.name ||
+      enrichedInitial.primary_assignment?.unit?.name ||
+      '';
+    const nextPosName =
+      resolvedPos?.name ||
+      enrichedInitial.primary_assignment?.position?.name ||
+      '';
+
+    const hasConfiguredOrgPlacement =
+      orgConfigured && Boolean(nextDivName && (nextUnitName || nextPosName));
+
+    if (nextDivName && (!divisionName || (hasConfiguredOrgPlacement && divisionName !== nextDivName))) {
+      setDivisionName(nextDivName);
+    }
+    if (nextUnitName && (!unitName || (hasConfiguredOrgPlacement && unitName !== nextUnitName))) {
+      setUnitName(nextUnitName);
+    }
+    if (nextPosName && (!positionName || (hasConfiguredOrgPlacement && positionName !== nextPosName))) {
+      setPositionName(nextPosName);
+    }
+    if (
+      resolvedPersonnelCode &&
+      (!personnelStatus || (hasConfiguredOrgPlacement && personnelStatus !== resolvedPersonnelCode))
+    ) {
+      setPersonnelStatus(resolvedPersonnelCode);
+    }
+  }, [
+    isOpen,
+    initialEmployee,
+    branchKey,
+    orgDivisions,
+    positionsMaster,
+    personnelStatusesMaster,
+    divisionName,
+    unitName,
+    positionName,
+    personnelStatus,
+  ]);
+
   if (!isOpen) return null;
 
   const handleAddEducationRecord = (level = 'S1') => {
@@ -439,7 +656,12 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       return;
     }
 
-    if (!nik.trim() || nik.length < 8) {
+    const trimmedNik = nik.trim();
+    if (
+      mode === 'admin'
+        ? !trimmedNik || trimmedNik.length < 8
+        : trimmedNik.length > 0 && trimmedNik.length < 8
+    ) {
       setErrorMsg('Nomor Induk Kependudukan (NIK) minimal 8-16 digit angka.');
       setActiveTab('identitas');
       return;
@@ -488,27 +710,15 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       const finalEducation =
         education.trim() || structuredSummary || legacyStructuredEdu || initialEmployee?.education || null;
 
-      const matchedDivision = orgDivisions.find(
-        (d) =>
-          d.id === divisionName ||
-          d.name.toLowerCase() === divisionName.trim().toLowerCase() ||
-          divisionName.toLowerCase().includes(d.name.toLowerCase()) ||
-          d.name.toLowerCase().includes(divisionName.toLowerCase())
+      const matchedDivision = staffMasterConfigService.resolveDivisionNode(orgDivisions, divisionName);
+      const matchedUnitResult = staffMasterConfigService.resolveUnitNode(
+        orgDivisions,
+        unitName,
+        matchedDivision
       );
-      const allUnits = orgDivisions.flatMap((d) => d.units || []);
-      const matchedUnit = allUnits.find(
-        (u) =>
-          u.id === unitName ||
-          u.name.toLowerCase() === unitName.trim().toLowerCase() ||
-          unitName.toLowerCase().includes(u.name.toLowerCase()) ||
-          u.name.toLowerCase().includes(unitName.toLowerCase())
-      );
-      const matchedPosition = positionsMaster.find(
-        (p) =>
-          p.id === positionName ||
-          p.name.toLowerCase() === positionName.trim().toLowerCase() ||
-          p.code.toLowerCase() === positionName.trim().toLowerCase()
-      );
+      const matchedUnit = matchedUnitResult?.unit;
+      const effectiveDivision = matchedDivision || matchedUnitResult?.division;
+      const matchedPosition = staffMasterConfigService.resolvePositionItem(positionsMaster, positionName);
 
       const newEmp: Employee = {
         ...(initialEmployee || {}),
@@ -573,12 +783,12 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
               is_primary: true,
               effective_from: joinedDate,
               created_at: initialEmployee?.primary_assignment?.created_at || new Date().toISOString(),
-              division: divisionName.trim()
+              division: (effectiveDivision || divisionName.trim())
                 ? {
-                    id: matchedDivision?.id || initialEmployee?.primary_assignment?.division?.id || `div-${Date.now()}`,
-                    name: matchedDivision?.name || divisionName.trim(),
+                    id: effectiveDivision?.id || initialEmployee?.primary_assignment?.division?.id || `div-${Date.now()}`,
+                    name: effectiveDivision?.name || divisionName.trim(),
                     institution_id: assignedInstitutionId,
-                    slug: (matchedDivision?.name || divisionName.trim()).toLowerCase().replace(/\s+/g, '-'),
+                    slug: (effectiveDivision?.name || divisionName.trim()).toLowerCase().replace(/\s+/g, '-'),
                     order_index: 1,
                     active: true,
                     created_at: '',
@@ -589,7 +799,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 ? {
                     id: matchedUnit?.id || initialEmployee?.primary_assignment?.unit?.id || `unit-${Date.now()}`,
                     name: matchedUnit?.name || unitName.trim(),
-                    division_id: matchedDivision?.id || initialEmployee?.primary_assignment?.division?.id || `div-${Date.now()}`,
+                    division_id: effectiveDivision?.id || initialEmployee?.primary_assignment?.division?.id || `div-${Date.now()}`,
                     slug: (matchedUnit?.name || unitName.trim()).toLowerCase().replace(/\s+/g, '-'),
                     order_index: 1,
                     active: true,
@@ -613,14 +823,18 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           : null,
       };
 
-      // Best-effort remote Supabase call
+      // Persist to employeeService (Supabase Cloud when configured + localStorage SSOT)
       try {
-        if (isSupabaseConfigured()) {
-          if (initialEmployee) {
+        if (initialEmployee) {
+          if (typeof employeeService?.updateEmployee === 'function') {
             await employeeService.updateEmployee(
               newEmp.id,
               {
+                institution_id: newEmp.institution_id,
+                employee_code: newEmp.employee_code,
                 full_name: newEmp.full_name,
+                title_prefix: newEmp.title_prefix,
+                title_suffix: newEmp.title_suffix,
                 nik: newEmp.nik,
                 nip: newEmp.nip,
                 phone: newEmp.phone,
@@ -628,40 +842,68 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 address: newEmp.address,
                 device_user_id: newEmp.device_user_id,
                 employment_status: newEmp.employment_status,
+                personnel_status: newEmp.personnel_status,
+                joined_date: newEmp.joined_date,
+                tenure_text: newEmp.tenure_text,
+                sk_number: newEmp.sk_number,
+                sk_date: newEmp.sk_date,
+                secondary_positions: newEmp.secondary_positions,
                 birth_place: newEmp.birth_place,
                 birth_date: newEmp.birth_date,
                 gender: newEmp.gender,
                 marital_status: newEmp.marital_status,
+                religion: newEmp.religion,
+                blood_type: newEmp.blood_type,
                 education: newEmp.education,
+                education_records: newEmp.education_records,
                 bank_account: newEmp.bank_account,
                 emergency_contact: newEmp.emergency_contact,
+                family_members: newEmp.family_members,
+                primary_assignment: newEmp.primary_assignment,
               },
               mode === 'self' ? 'Pembaruan data mandiri pegawai' : 'Pembaruan data pegawai oleh admin'
             );
-          } else {
-            await employeeService.createEmployee({
-              institution_id: newEmp.institution_id,
-              employee_code: newEmp.employee_code,
-              nik: newEmp.nik,
-              nip: newEmp.nip,
-              full_name: newEmp.full_name,
-              gender: newEmp.gender,
-              birth_place: newEmp.birth_place,
-              birth_date: newEmp.birth_date,
-              marital_status: newEmp.marital_status,
-              religion: newEmp.religion,
-              phone: newEmp.phone,
-              email: newEmp.email,
-              address: newEmp.address,
-              employment_status: newEmp.employment_status,
-              joined_date: newEmp.joined_date,
-              device_user_id: newEmp.device_user_id,
-              active: true,
-            });
           }
+        } else if (isSupabaseConfigured() && typeof employeeService?.createEmployee === 'function') {
+          await employeeService.createEmployee({
+            institution_id: newEmp.institution_id,
+            employee_code: newEmp.employee_code,
+            nik: newEmp.nik,
+            nip: newEmp.nip,
+            full_name: newEmp.full_name,
+            title_prefix: newEmp.title_prefix,
+            title_suffix: newEmp.title_suffix,
+            gender: newEmp.gender,
+            birth_place: newEmp.birth_place,
+            birth_date: newEmp.birth_date,
+            marital_status: newEmp.marital_status,
+            religion: newEmp.religion,
+            blood_type: newEmp.blood_type,
+            education: newEmp.education,
+            education_records: newEmp.education_records,
+            phone: newEmp.phone,
+            email: newEmp.email,
+            address: newEmp.address,
+            emergency_contact: newEmp.emergency_contact,
+            bank_account: newEmp.bank_account,
+            family_members: newEmp.family_members,
+            employment_status: newEmp.employment_status,
+            personnel_status: newEmp.personnel_status,
+            joined_date: newEmp.joined_date,
+            tenure_text: newEmp.tenure_text,
+            sk_number: newEmp.sk_number,
+            sk_date: newEmp.sk_date,
+            secondary_positions: newEmp.secondary_positions,
+            device_user_id: newEmp.device_user_id,
+            active: true,
+          });
         }
       } catch (err) {
         console.warn('Backend save notice, preserving in local state:', err);
+      }
+
+      if (typeof organizationService?.syncEmployeeAssignmentToOrganization === 'function') {
+        organizationService.syncEmployeeAssignmentToOrganization(newEmp, branchKey);
       }
 
       onSuccess(newEmp);
@@ -686,33 +928,50 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     ? 'Simpan Perubahan'
     : 'Simpan Pegawai Baru';
 
+  const activeTabMeta =
+    EMPLOYEE_FORM_TABS.find((t) => t.id === activeTab) || EMPLOYEE_FORM_TABS[0];
+
   const inputFieldClass =
-    'w-full px-3 py-1.5 sm:py-2 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:border-[var(--nx-brand)] transition-colors';
+    'w-full min-h-[38px] px-3 py-1.5 sm:py-2 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)] placeholder:opacity-50 focus:outline-none focus:border-[var(--nx-ink)] transition-colors';
 
   const selectTriggerClass =
-    'bg-[var(--nx-field)] border border-[var(--nx-hairline)] rounded-[12px] hover:border-[var(--nx-hairline-strong)]';
+    'min-h-[38px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] rounded-[12px] hover:border-[var(--nx-hairline-strong)]';
+
+  const sectionHeaderBarClass =
+    'flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-2 border-b border-[var(--nx-hairline)]';
+
+  const sectionHeadingClass =
+    'nx-card-title text-[13px] sm:text-sm font-semibold text-[var(--nx-ink)] flex items-center gap-2 min-w-0';
+
+  const sectionHintClass = 'text-[11px] text-[var(--nx-ink)] opacity-75';
+
+  const sectionCardClass =
+    'p-3.5 sm:p-4 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] space-y-3';
 
   return (
     <ModalPortal>
       <div
         role="dialog"
         aria-modal="true"
-        className="fixed inset-0 z-[110] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/45 overflow-y-auto animate-fade-in"
+        className="fixed inset-0 z-[110] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/45 overflow-hidden animate-fade-in"
       >
-      <div className="w-full max-w-3xl max-h-[94vh] md:max-h-[90vh] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] relative bg-[var(--nx-surface)] text-[var(--nx-text)] flex flex-col overflow-hidden">
+      <div
+        ref={dialogCardRef}
+        tabIndex={-1}
+        data-testid="employee-form-modal-card"
+        className="w-full max-w-3xl h-[92dvh] max-h-[92dvh] md:h-[min(86dvh,760px)] md:max-h-[90dvh] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] relative bg-[var(--nx-surface)] text-[var(--nx-ink)] flex flex-col overflow-hidden focus:outline-none"
+      >
         <div className="md:hidden w-9 h-1 rounded-full bg-[var(--nx-hairline-strong)] mx-auto mt-2.5 shrink-0" />
         {/* Sticky Top Section: Header + Tabs */}
         <div className="px-4 pt-3 pb-2.5 sm:px-6 sm:pt-5 sm:pb-3.5 border-b border-[var(--nx-hairline)] shrink-0 bg-[var(--nx-surface)]">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-[14px] bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-                {isSelfEdit ? <User className="w-4 h-4 sm:w-5 sm:h-5" /> : <UserPlus className="w-4 h-4 sm:w-5 sm:h-5" />}
-              </div>
+              {isSelfEdit ? <User className="w-5 h-5 text-[var(--nx-ink)] shrink-0" /> : <UserPlus className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />}
               <div className="min-w-0">
-                <h2 className="text-sm sm:text-lg font-semibold text-[var(--nx-text)] tracking-tight truncate">
+                <h2 className="text-base sm:text-lg font-bold text-[var(--nx-ink)] tracking-tight truncate">
                   {modalTitle}
                 </h2>
-                <p className="text-[11px] sm:text-xs text-[var(--nx-text-2)] truncate">
+                <p className="text-[11px] sm:text-xs text-[var(--nx-ink)] opacity-80 truncate">
                   {activeInstitution?.name || 'Yayasan Ponpes At Tibyan'} • Sesuai Database Excel & Standar Super Admin
                 </p>
               </div>
@@ -721,7 +980,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] transition-colors cursor-pointer shrink-0"
+              className="w-9 h-9 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] hover:opacity-80 active:scale-[0.98] transition-all cursor-pointer shrink-0 inline-flex items-center justify-center"
               aria-label="Tutup"
             >
               <X className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -729,14 +988,14 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="mt-2.5 p-2.5 rounded-[12px] bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline)] text-[var(--nx-danger)] text-xs font-medium">
+            <div className="mt-2.5 p-2.5 rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs font-medium">
               {errorMsg}
             </div>
           )}
 
           {/* Section Tabs */}
           <div
-            className="flex items-center gap-1.5 p-1.5 pb-2 mt-2.5 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] overflow-x-auto scroll-smooth"
+            className="flex items-center gap-1.5 p-1 mt-2.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] overflow-x-auto scroll-smooth"
             role="tablist"
             aria-label="Navigasi Bagian Formulir Pegawai"
             onWheel={(e) => {
@@ -745,33 +1004,30 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
               }
             }}
           >
-            {[
-              { id: 'identitas', label: '1. Identitas Pokok', icon: User },
-              { id: 'kepegawaian', label: '2. Kepegawaian & SK', icon: Award },
-              { id: 'kontak', label: '3. Kontak & Domisili', icon: Phone },
-              { id: 'keluarga_bank', label: '4. Keluarga & Bank', icon: Users },
-              { id: 'pendidikan', label: '5. Riwayat Pendidikan', icon: GraduationCap },
-            ].map((tab) => {
+            {EMPLOYEE_FORM_TABS.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  ref={(el) => {
+                    tabButtonRefs.current[tab.id] = el;
+                  }}
+                  id={`employee-tab-${tab.id}`}
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onClick={(e) => {
-                    setActiveTab(tab.id as typeof activeTab);
-                    e.currentTarget.scrollIntoView?.({
-                      behavior: 'smooth',
-                      inline: 'nearest',
-                      block: 'nearest',
-                    });
+                  aria-controls={`employee-tabpanel-${tab.id}`}
+                  onClick={() => {
+                    if (bodyScrollRef.current) {
+                      bodyScrollRef.current.scrollTop = 0;
+                    }
+                    setActiveTab(tab.id);
                   }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none ${
                     isActive
-                      ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)]'
-                      : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)]'
+                      ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                      : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -784,22 +1040,33 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
         {/* Form with Scrollable Body + Sticky Footer */}
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs">
-          <div className="flex-1 overflow-y-auto px-4 py-3 sm:px-6 sm:py-4 space-y-2.5 sm:space-y-3.5 overscroll-contain">
+          <div
+            ref={bodyScrollRef}
+            data-testid="employee-form-scroll-body"
+            className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable] px-4 py-3.5 sm:px-6 sm:py-4 overscroll-contain"
+          >
             {/* TAB 1: IDENTITAS POKOK PEGAWAI */}
             {activeTab === 'identitas' && (
-              <div className="space-y-2.5 sm:space-y-3 animate-fadeIn pb-28 sm:pb-36">
-                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--nx-hairline)]">
-                  <h3 className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
-                    <User className="w-3.5 h-3.5 shrink-0" />
+              <div
+                id="employee-tabpanel-identitas"
+                role="tabpanel"
+                aria-labelledby="employee-tab-identitas"
+                className="space-y-3 animate-fadeIn pb-28 sm:pb-36"
+              >
+                <div className={sectionHeaderBarClass}>
+                  <h3 className={sectionHeadingClass}>
+                    <User className="w-4 h-4 shrink-0" />
                     <span>Identitas Diri & Gelar Akademik</span>
                   </h3>
-                  <span className="text-[10px] text-[var(--nx-text-3)] shrink-0">Kolom bertanda * wajib diisi</span>
+                  <span className={sectionHintClass}>Kolom bertanda * wajib diisi</span>
                 </div>
+
+                <div className={sectionCardClass}>
 
                 {/* Row 1: Nama Lengkap & Gelar (2-col on mobile, 4-col on desktop) */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
                   <div className="col-span-2 sm:col-span-2 sm:order-2">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Nama Lengkap *
                     </label>
                     <input
@@ -813,7 +1080,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div className="col-span-1 sm:col-span-1 sm:order-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Gelar Depan
                     </label>
                     <input
@@ -826,7 +1093,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div className="col-span-1 sm:col-span-1 sm:order-3">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Gelar Belakang
                     </label>
                     <input
@@ -842,7 +1109,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 {/* Row 2: NIK, NIP/NIPTY & Kode Pegawai */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   <div className="col-span-2 sm:col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       NIK (16 Digit) *
                     </label>
                     <input
@@ -856,7 +1123,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div className="col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       NIP / NIPTY
                     </label>
                     <input
@@ -869,7 +1136,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div className="col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Kode Pegawai *
                     </label>
                     <input
@@ -886,7 +1153,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 {/* Row 3: Jenis Kelamin, Status Pernikahan & Golongan Darah */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   <div className="col-span-2 sm:col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Jenis Kelamin *
                     </label>
                     <NativeSelect
@@ -903,7 +1170,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div className="col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Status Pernikahan
                     </label>
                     <NativeSelect
@@ -921,7 +1188,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div className="col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Golongan Darah
                     </label>
                     <NativeSelect
@@ -944,7 +1211,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 {/* Row 4: Tempat Lahir, Tanggal Lahir & Agama */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   <div className="col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Tempat Lahir
                     </label>
                     <input
@@ -957,7 +1224,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div className="col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Tanggal Lahir
                     </label>
                     <input
@@ -969,7 +1236,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div className="col-span-2 sm:col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Agama
                     </label>
                     <input
@@ -980,18 +1247,24 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     />
                   </div>
                 </div>
+                </div>
               </div>
             )}
 
             {/* TAB 2: KEPEGAWAIAN, SK & MESIN SOLUTION P208 */}
             {activeTab === 'kepegawaian' && (
-              <div className="space-y-2.5 sm:space-y-3 animate-fadeIn pb-32 sm:pb-40">
-                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--nx-hairline)]">
-                  <h3 className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
-                    <Building2 className="w-3.5 h-3.5 shrink-0" />
+              <div
+                id="employee-tabpanel-kepegawaian"
+                role="tabpanel"
+                aria-labelledby="employee-tab-kepegawaian"
+                className="space-y-3 animate-fadeIn pb-32 sm:pb-40"
+              >
+                <div className={sectionHeaderBarClass}>
+                  <h3 className={sectionHeadingClass}>
+                    <Building2 className="w-4 h-4 shrink-0" />
                     <span>Penempatan, SK Pengangkatan & Mesin Fingerprint</span>
                   </h3>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     {!isSelfEdit && (
                       <button
                         type="button"
@@ -999,21 +1272,22 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                           setStaffConfigInitialTab('divisions');
                           setIsStaffConfigOpen(true);
                         }}
-                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--nx-brand)] bg-[var(--nx-brand-soft)] border border-[var(--nx-hairline)] px-2.5 py-0.5 rounded-full hover:opacity-90 transition-all cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--nx-ink)] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] px-2.5 py-0.5 rounded-full hover:bg-[var(--nx-field)] active:scale-[0.98] transition-all cursor-pointer"
                         title="Buka menu konfigurasi master 5 kolom (Divisi, Unit, Jabatan, Status Personel, Status Kepegawaian)"
                       >
                         <Settings2 className="w-3 h-3" />
                         <span>Konfigurasi 5 Kolom</span>
                       </button>
                     )}
-                    <span className="text-[10px] text-[var(--nx-text-3)] shrink-0 hidden sm:inline">Kolom resmi kepegawaian yayasan</span>
+                    <span className={`${sectionHintClass} hidden sm:inline`}>Kolom resmi kepegawaian yayasan</span>
                   </div>
                 </div>
 
+                <div className={sectionCardClass}>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   <div className="col-span-1">
                     <div className="flex items-center justify-between mb-1">
-                      <label className="block font-semibold text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Divisi Induk
                       </label>
                       {!isSelfEdit && (
@@ -1023,7 +1297,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                             setStaffConfigInitialTab('divisions');
                             setIsStaffConfigOpen(true);
                           }}
-                          className="text-[10px] text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
+                          className="text-[10px] text-[var(--nx-ink)] font-semibold hover:underline cursor-pointer"
                           title="Kelola daftar divisi organisasi"
                         >
                           + Kelola
@@ -1037,7 +1311,6 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                       size="sm"
                       triggerClassName={selectTriggerClass}
                       className="w-full"
-                      disabled={isSelfEdit}
                     >
                       <option value="">-- Belum Dikonfigurasi --</option>
                       {divisionOptions.map((div) => (
@@ -1050,7 +1323,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
                   <div className="col-span-1">
                     <div className="flex items-center justify-between mb-1">
-                      <label className="block font-semibold text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Unit Kerja
                       </label>
                       {!isSelfEdit && (
@@ -1060,7 +1333,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                             setStaffConfigInitialTab('units');
                             setIsStaffConfigOpen(true);
                           }}
-                          className="text-[10px] text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
+                          className="text-[10px] text-[var(--nx-ink)] font-semibold hover:underline cursor-pointer"
                           title="Kelola daftar unit kerja organisasi"
                         >
                           + Kelola
@@ -1069,12 +1342,11 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
                     <NativeSelect
                       value={unitName}
-                      onChange={(e) => setUnitName(e.target.value)}
+                      onChange={(e) => handleUnitChange(e.target.value)}
                       fullWidth
                       size="sm"
                       triggerClassName={selectTriggerClass}
                       className="w-full"
-                      disabled={isSelfEdit}
                     >
                       <option value="">-- Belum Dikonfigurasi --</option>
                       {unitOptions.map((u) => (
@@ -1087,7 +1359,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
                   <div className="col-span-2 sm:col-span-1">
                     <div className="flex items-center justify-between mb-1">
-                      <label className="block font-semibold text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Jabatan Utama (Jabatan 1)
                       </label>
                       {!isSelfEdit && (
@@ -1097,7 +1369,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                             setStaffConfigInitialTab('positions');
                             setIsStaffConfigOpen(true);
                           }}
-                          className="text-[10px] text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
+                          className="text-[10px] text-[var(--nx-ink)] font-semibold hover:underline cursor-pointer"
                           title="Kelola daftar master jabatan"
                         >
                           + Kelola Jabatan
@@ -1106,12 +1378,14 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
                     <NativeSelect
                       value={positionName}
-                      onChange={(e) => setPositionName(e.target.value)}
+                      onChange={(e) => {
+                        hasTouchedOrgFieldsRef.current = true;
+                        setPositionName(e.target.value);
+                      }}
                       fullWidth
                       size="sm"
                       triggerClassName={selectTriggerClass}
                       className="w-full"
-                      disabled={isSelfEdit}
                     >
                       <option value="">-- Belum Dikonfigurasi --</option>
                       {positionOptions.map((pos) => (
@@ -1126,7 +1400,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   <div className="col-span-1">
                     <div className="flex items-center justify-between mb-1">
-                      <label className="block font-semibold text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Status Personel (Excel)
                       </label>
                       {!isSelfEdit && (
@@ -1136,7 +1410,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                             setStaffConfigInitialTab('personnel');
                             setIsStaffConfigOpen(true);
                           }}
-                          className="text-[10px] text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
+                          className="text-[10px] text-[var(--nx-ink)] font-semibold hover:underline cursor-pointer"
                           title="Kelola master status personel"
                         >
                           + Kelola
@@ -1145,12 +1419,14 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
                     <NativeSelect
                       value={personnelStatus}
-                      onChange={(e) => setPersonnelStatus(e.target.value)}
+                      onChange={(e) => {
+                        hasTouchedOrgFieldsRef.current = true;
+                        setPersonnelStatus(e.target.value);
+                      }}
                       fullWidth
                       size="sm"
                       triggerClassName={selectTriggerClass}
                       className="w-full"
-                      disabled={isSelfEdit}
                     >
                       <option value="">-- Belum Dikonfigurasi --</option>
                       {personnelStatusesMaster.filter((p) => p.active).map((p) => (
@@ -1158,12 +1434,18 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                           {p.name}
                         </option>
                       ))}
+                      {personnelStatus &&
+                        !personnelStatusesMaster
+                          .filter((p) => p.active)
+                          .some((p) => p.code.toLowerCase() === personnelStatus.toLowerCase()) && (
+                          <option value={personnelStatus}>{personnelStatus}</option>
+                        )}
                     </NativeSelect>
                   </div>
 
                   <div className="col-span-1">
                     <div className="flex items-center justify-between mb-1">
-                      <label className="block font-semibold text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Status Kepegawaian *
                       </label>
                       {!isSelfEdit && (
@@ -1173,7 +1455,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                             setStaffConfigInitialTab('employment');
                             setIsStaffConfigOpen(true);
                           }}
-                          className="text-[10px] text-[var(--nx-brand)] font-semibold hover:underline cursor-pointer"
+                          className="text-[10px] text-[var(--nx-ink)] font-semibold hover:underline cursor-pointer"
                           title="Kelola master status kepegawaian"
                         >
                           + Kelola
@@ -1187,36 +1469,45 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                       size="sm"
                       triggerClassName={selectTriggerClass}
                       className="w-full"
-                      disabled={isSelfEdit}
                     >
                       {employmentStatusesMaster.filter((e) => e.active).map((e) => (
                         <option key={e.id} value={e.code}>
                           {e.labelId}
                         </option>
                       ))}
+                      {employmentStatus &&
+                        !employmentStatusesMaster
+                          .filter((e) => e.active)
+                          .some((e) => String(e.code).toLowerCase() === String(employmentStatus).toLowerCase()) && (
+                          <option value={employmentStatus}>
+                            {staffMasterConfigService.getEmploymentStatusLabel(employmentStatus)}
+                          </option>
+                        )}
                     </NativeSelect>
                   </div>
 
                   <div className="col-span-2 sm:col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       PIN Fingerprint Solution P208
                     </label>
                     <div className="relative">
-                      <Fingerprint className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+                      <Fingerprint className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
                       <input
                         type="text"
                         value={deviceUserId}
                         onChange={(e) => setDeviceUserId(e.target.value.replace(/\D/g, ''))}
                         placeholder="e.g. 042"
-                        className="w-full ps-8 pe-3 py-1.5 sm:py-2 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:border-[var(--nx-brand)] transition-colors font-mono nx-tabular"
+                        className="w-full min-h-[38px] ps-8 pe-3 py-1.5 sm:py-2 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)] placeholder:opacity-50 focus:outline-none focus:border-[var(--nx-ink)] transition-colors font-mono nx-tabular"
                       />
                     </div>
                   </div>
                 </div>
+                </div>
 
+                <div className={sectionCardClass}>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   <div className="col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Tanggal Mulai Kerja
                     </label>
                     <input
@@ -1229,7 +1520,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div className="col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Lama Kerja / Masa Kerja
                     </label>
                     <input
@@ -1243,7 +1534,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div className="col-span-2 sm:col-span-1">
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Tanggal SK Pengangkatan
                     </label>
                     <input
@@ -1259,7 +1550,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                   <div>
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Nomor SK Pengangkatan Pegawai Terbaru
                     </label>
                     <input
@@ -1273,7 +1564,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Tugas Tambahan / Jabatan Sekunder (Jabatan 2, 3, 4)
                     </label>
                     <input
@@ -1286,26 +1577,33 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     />
                   </div>
                 </div>
-                <span className="text-[10px] text-[var(--nx-text-3)] block">
-                  Catatan: Pembaruan struktural penugasan & SK diverifikasi oleh Admin HRD / Pimpinan Pesantren.
+                <span className="text-[11px] text-[var(--nx-ink)] opacity-75 block leading-relaxed">
+                  Catatan: Pilihan Divisi Induk, Unit Kerja, Jabatan Utama, Status Personel, dan Status Kepegawaian mengikuti konfigurasi Admin HR / Super Admin; nomor & tanggal SK diverifikasi oleh Admin HRD / Pimpinan Pesantren.
                 </span>
+                </div>
               </div>
             )}
 
             {/* TAB 3: KONTAK & DOMISILI */}
             {activeTab === 'kontak' && (
-              <div className="space-y-2.5 sm:space-y-3 animate-fadeIn pb-28 sm:pb-36">
-                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--nx-hairline)]">
-                  <h3 className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
-                    <Phone className="w-3.5 h-3.5 shrink-0" />
+              <div
+                id="employee-tabpanel-kontak"
+                role="tabpanel"
+                aria-labelledby="employee-tab-kontak"
+                className="space-y-3 animate-fadeIn pb-28 sm:pb-36"
+              >
+                <div className={sectionHeaderBarClass}>
+                  <h3 className={sectionHeadingClass}>
+                    <Phone className="w-4 h-4 shrink-0" />
                     <span>Kontak Aktif & Domisili Pegawai</span>
                   </h3>
-                  <span className="text-[10px] text-[var(--nx-text-3)] shrink-0">Pastikan nomor WhatsApp aktif</span>
+                  <span className={sectionHintClass}>Pastikan nomor WhatsApp aktif</span>
                 </div>
 
+                <div className={sectionCardClass}>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                   <div>
-                    <label htmlFor="input-phone" className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label htmlFor="input-phone" className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Nomor WhatsApp / Handphone *
                     </label>
                     <input
@@ -1320,7 +1618,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Alamat Email Resmi / Internal
                     </label>
                     <input
@@ -1334,7 +1632,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                  <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                     Alamat Domisili Lengkap Saat Ini *
                   </label>
                   <textarea
@@ -1345,16 +1643,17 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     className={inputFieldClass}
                   />
                 </div>
+                </div>
 
-                <div className="p-3.5 rounded-[16px] bg-[var(--nx-surface-soft)]/50 space-y-2.5 border border-[var(--nx-hairline)]">
-                  <span className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+                <div className={sectionCardClass}>
+                  <span className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                     <Phone className="w-3.5 h-3.5 shrink-0" />
                     <span>Kontak Darurat (Emergency Contact)</span>
                   </span>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     <div className="col-span-1">
-                      <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Nama Kontak Darurat
                       </label>
                       <input
@@ -1367,7 +1666,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
 
                     <div className="col-span-1">
-                      <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Hubungan Keluarga
                       </label>
                       <input
@@ -1380,7 +1679,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
 
                     <div className="col-span-2 sm:col-span-1">
-                      <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         No. Telepon Darurat
                       </label>
                       <input
@@ -1398,25 +1697,30 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
             {/* TAB 4: KELUARGA & REKENING BANK */}
             {activeTab === 'keluarga_bank' && (
-              <div className="space-y-2.5 sm:space-y-3 animate-fadeIn pb-32 sm:pb-40">
-                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--nx-hairline)]">
-                  <h3 className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
-                    <CreditCard className="w-3.5 h-3.5 shrink-0" />
+              <div
+                id="employee-tabpanel-keluarga_bank"
+                role="tabpanel"
+                aria-labelledby="employee-tab-keluarga_bank"
+                className="space-y-3 animate-fadeIn pb-32 sm:pb-40"
+              >
+                <div className={sectionHeaderBarClass}>
+                  <h3 className={sectionHeadingClass}>
+                    <CreditCard className="w-4 h-4 shrink-0" />
                     <span>Susunan Keluarga & Rekening Bank Gaji</span>
                   </h3>
-                  <span className="text-[10px] text-[var(--nx-text-3)] shrink-0">Sesuai standar data induk kepegawaian Ponpes</span>
+                  <span className={sectionHintClass}>Sesuai standar data induk kepegawaian Ponpes</span>
                 </div>
 
                 {/* Data Keluarga */}
-                <div className="p-3.5 rounded-[16px] bg-[var(--nx-surface-soft)]/50 space-y-2.5 border border-[var(--nx-hairline)]">
-                  <span className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+                <div className={sectionCardClass}>
+                  <span className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                     <Users className="w-3.5 h-3.5 shrink-0" />
                     <span>Susunan Anggota Keluarga (Kolom Excel)</span>
                   </span>
 
                   <div className="grid grid-cols-3 sm:grid-cols-2 gap-2.5">
                     <div className="col-span-2 sm:col-span-1">
-                      <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Nama Pasangan (Suami / Istri)
                       </label>
                       <input
@@ -1429,7 +1733,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
 
                     <div className="col-span-1">
-                      <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Jml. Tanggungan Anak
                       </label>
                       <input
@@ -1445,18 +1749,18 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 </div>
 
                 {/* Data Rekening Gaji */}
-                <div className="p-3.5 sm:p-4 rounded-[16px] bg-[var(--nx-surface)] space-y-3 border border-[var(--nx-hairline-strong)] relative z-30">
-                  <div className="flex items-center justify-between pb-1.5 border-b border-[var(--nx-hairline)]">
-                    <span className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+                <div className={`${sectionCardClass} relative z-30`}>
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-1.5 border-b border-[var(--nx-hairline)]">
+                    <span className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                       <CreditCard className="w-3.5 h-3.5 shrink-0" />
                       <span>Rekening Bank Penggajian (Payroll)</span>
                     </span>
-                    <span className="text-[10px] text-[var(--nx-text-3)]">Wajib rekening aktif pegawai</span>
+                    <span className={sectionHintClass}>Wajib rekening aktif pegawai</span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="space-y-1">
-                      <label className="block font-semibold text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Nama Bank
                       </label>
                       <NativeSelect
@@ -1466,8 +1770,8 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                         onChange={(e) => setBankName(e.target.value)}
                         fullWidth
                         placement="auto"
-                        icon={<Building2 className="w-3.5 h-3.5 text-[var(--nx-brand)]" />}
-                        triggerClassName="bg-[var(--nx-field)] border border-[var(--nx-hairline)] rounded-[12px] hover:border-[var(--nx-brand)] text-xs min-h-[38px] font-semibold"
+                        icon={<Building2 className="w-3.5 h-3.5 text-[var(--nx-ink)]" />}
+                        triggerClassName="bg-[var(--nx-field)] border border-[var(--nx-hairline)] rounded-[12px] hover:border-[var(--nx-ink)] text-xs min-h-[38px] font-semibold"
                         className="w-full"
                       >
                         <option value="Bank Syariah Indonesia (BSI)">Bank Syariah Indonesia (BSI)</option>
@@ -1483,7 +1787,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block font-semibold text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Nomor Rekening
                       </label>
                       <input
@@ -1496,7 +1800,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block font-semibold text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Atas Nama Rekening
                       </label>
                       <input
@@ -1514,30 +1818,35 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
             {/* TAB 5: RIWAYAT PENDIDIKAN */}
             {activeTab === 'pendidikan' && (
-              <div className="space-y-3 animate-fadeIn pb-28 sm:pb-36">
-                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--nx-hairline)]">
-                  <h3 className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
-                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+              <div
+                id="employee-tabpanel-pendidikan"
+                role="tabpanel"
+                aria-labelledby="employee-tab-pendidikan"
+                className="space-y-3 animate-fadeIn pb-28 sm:pb-36"
+              >
+                <div className={sectionHeaderBarClass}>
+                  <h3 className={sectionHeadingClass}>
+                    <GraduationCap className="w-4 h-4 shrink-0" />
                     <span>Riwayat Pendidikan & Kualifikasi Akademik</span>
                   </h3>
-                  <span className="text-[10px] text-[var(--nx-text-3)] shrink-0">Formal, Pesantren & Ma'had Aly</span>
+                  <span className={sectionHintClass}>Formal, Pesantren & Ma'had Aly</span>
                 </div>
 
                 {/* Data Pendidikan Terakhir */}
-                <div className="p-3.5 rounded-[16px] bg-[var(--nx-surface)] space-y-2.5 border border-[var(--nx-hairline)] relative z-20">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+                <div className={`${sectionCardClass} relative z-20`}>
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <span className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                       <GraduationCap className="w-3.5 h-3.5 shrink-0" />
                       <span>Kualifikasi Pendidikan Formal / Pesantren Terakhir</span>
                     </span>
-                    <span className="text-[10px] text-[var(--nx-text-2)] font-medium bg-[var(--nx-field)] border border-[var(--nx-hairline)] px-2 py-0.5 rounded-full shrink-0">
+                    <span className={sectionHintClass}>
                       Jenjang Tertinggi
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <div className="col-span-1">
-                      <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Jenjang Pendidikan Terakhir
                       </label>
                       <NativeSelect
@@ -1573,7 +1882,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
 
                     <div className="col-span-1 sm:order-4">
-                      <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Tahun Kelulusan
                       </label>
                       <input
@@ -1592,7 +1901,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
 
                     <div className="col-span-2 sm:col-span-1 sm:order-2">
-                      <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Nama Sekolah / Kampus / Ma'had
                       </label>
                       <input
@@ -1611,7 +1920,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                     </div>
 
                     <div className="col-span-2 sm:col-span-1 sm:order-3">
-                      <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                      <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                         Jurusan / Program Studi / Peminatan
                       </label>
                       <input
@@ -1632,21 +1941,21 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 </div>
 
                 {/* Riwayat Pendidikan Per-Jenjang (Lengkap) */}
-                <div className="p-3.5 rounded-[16px] bg-[var(--nx-surface)] space-y-2.5 border border-[var(--nx-hairline)] relative z-10">
+                <div className={`${sectionCardClass} relative z-10`}>
                   <div className="flex items-center justify-between gap-2 flex-wrap pb-1.5 border-b border-[var(--nx-hairline)]">
                     <div>
-                      <span className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+                      <span className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                         <GraduationCap className="w-3.5 h-3.5 shrink-0" />
                         <span>Riwayat Pendidikan Per-Jenjang (Lengkap)</span>
                       </span>
-                      <p className="text-[11px] text-[var(--nx-text-2)] mt-0.5">
+                      <p className="text-[11px] text-[var(--nx-ink)] mt-0.5">
                         Tambahkan rincian riwayat pendidikan secara lengkap per-jenjang (SD, SMP, SMA, Pesantren, Ma'had Aly, S1, S2, S3).
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleAddEducationRecord('S1')}
-                      className="px-3.5 py-1.5 rounded-full bg-[var(--nx-brand)] hover:bg-[var(--nx-brand-hover)] text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                      className="px-3.5 py-1.5 rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90 font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Tambah Jenjang</span>
@@ -1656,49 +1965,49 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   {/* Quick Add Chips when empty */}
                   {educationRecords.length === 0 && (
                     <div className="p-3.5 rounded-[14px] border border-dashed border-[var(--nx-hairline-strong)] bg-[var(--nx-field)] text-center space-y-2">
-                      <p className="text-xs text-[var(--nx-text-2)]">
+                      <p className="text-xs text-[var(--nx-ink)]">
                         Belum ada rincian per-jenjang. Klik tombol di bawah untuk menambah jenjang secara cepat:
                       </p>
                       <div className="flex items-center justify-center gap-1.5 flex-wrap">
                         <button
                           type="button"
                           onClick={() => handleAddEducationRecord('S1')}
-                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-brand)] text-[var(--nx-text)] font-medium cursor-pointer transition-colors"
+                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-ink)] text-[var(--nx-ink)] font-medium cursor-pointer transition-colors"
                         >
                           + Tambah S1 (Sarjana)
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAddEducationRecord('Pondok Pesantren')}
-                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-brand)] text-[var(--nx-text)] font-medium cursor-pointer transition-colors"
+                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-ink)] text-[var(--nx-ink)] font-medium cursor-pointer transition-colors"
                         >
                           + Tambah Pondok Pesantren
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAddEducationRecord("Ma'had Aly")}
-                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-brand)] text-[var(--nx-text)] font-medium cursor-pointer transition-colors"
+                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-ink)] text-[var(--nx-ink)] font-medium cursor-pointer transition-colors"
                         >
                           + Tambah Ma'had Aly
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAddEducationRecord('SMA/MA/SMK')}
-                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-brand)] text-[var(--nx-text)] font-medium cursor-pointer transition-colors"
+                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-ink)] text-[var(--nx-ink)] font-medium cursor-pointer transition-colors"
                         >
                           + Tambah SMA / MA
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAddEducationRecord('SMP/MTs')}
-                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-brand)] text-[var(--nx-text)] font-medium cursor-pointer transition-colors"
+                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-ink)] text-[var(--nx-ink)] font-medium cursor-pointer transition-colors"
                         >
                           + Tambah SMP / MTs
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAddEducationRecord('SD/MI')}
-                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-brand)] text-[var(--nx-text)] font-medium cursor-pointer transition-colors"
+                          className="px-2.5 py-1 text-xs rounded-full border border-[var(--nx-hairline)] bg-[var(--nx-surface)] hover:border-[var(--nx-ink)] text-[var(--nx-ink)] font-medium cursor-pointer transition-colors"
                         >
                           + Tambah SD / MI
                         </button>
@@ -1712,19 +2021,19 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                       <div
                         key={record.id || index}
                         style={{ zIndex: 30 - index }}
-                        className="p-3 rounded-[14px] border border-[var(--nx-hairline)] bg-[var(--nx-surface-soft)]/50 space-y-2 relative transition-all"
+                        className="p-3 rounded-[14px] border border-[var(--nx-hairline)] bg-[var(--nx-surface)] space-y-2 relative transition-all"
                       >
                         <div className="flex items-center justify-between gap-2 pb-1 border-b border-[var(--nx-hairline)]">
                           <div className="flex items-center gap-2">
-                            <span className="w-5 h-5 rounded-full bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] font-semibold text-[10px] nx-tabular flex items-center justify-center">
-                              {index + 1}
+                            <span className="text-[11px] font-bold text-[var(--nx-ink)] nx-tabular">
+                              #{index + 1}
                             </span>
-                            <span className="font-semibold text-xs text-[var(--nx-text)]">
+                            <span className="font-semibold text-xs text-[var(--nx-ink)]">
                               Jenjang: {record.level}
                             </span>
                             {record.is_highest && (
-                              <span className="px-2 py-0.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] text-[10px] font-medium">
-                                Pendidikan Terakhir
+                              <span className="text-[11px] font-medium text-[var(--nx-ink)]">
+                                • Pendidikan Terakhir
                               </span>
                             )}
                           </div>
@@ -1733,7 +2042,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                         <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 text-xs">
                           {/* Jenjang Dropdown Native App Based */}
                           <div className="col-span-1 sm:col-span-3">
-                            <label className="block font-semibold mb-1 text-[var(--nx-text-2)] text-[11px]">
+                            <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px]">
                               Jenjang
                             </label>
                             <NativeSelect
@@ -1760,7 +2069,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
                           {/* Tahun Lulus */}
                           <div className="col-span-1 sm:col-span-2 sm:order-4">
-                            <label className="block font-semibold mb-1 text-[var(--nx-text-2)] text-[11px]">
+                            <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px]">
                               Tahun Lulus
                             </label>
                             <input
@@ -1768,13 +2077,13 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                               value={record.graduation_year || ''}
                               onChange={(e) => handleUpdateEducationRecord(record.id, { graduation_year: e.target.value })}
                               placeholder="e.g. 2018"
-                              className="w-full px-2.5 py-1.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:border-[var(--nx-brand)] transition-colors font-mono nx-tabular text-xs"
+                              className="w-full min-h-[38px] px-2.5 py-1.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)] placeholder:opacity-50 focus:outline-none focus:border-[var(--nx-ink)] transition-colors font-mono nx-tabular text-xs"
                             />
                           </div>
 
                           {/* Nama Lembaga */}
                           <div className="col-span-2 sm:col-span-4 sm:order-2">
-                            <label className="block font-semibold mb-1 text-[var(--nx-text-2)] text-[11px]">
+                            <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px]">
                               Nama Lembaga / Sekolah / Kampus
                             </label>
                             <input
@@ -1782,13 +2091,13 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                               value={record.institution_name}
                               onChange={(e) => handleUpdateEducationRecord(record.id, { institution_name: e.target.value })}
                               placeholder="e.g. UIN Sumatera Utara / Ponpes Gontor"
-                              className="w-full px-2.5 py-1.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:border-[var(--nx-brand)] transition-colors text-xs"
+                              className="w-full min-h-[38px] px-2.5 py-1.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)] placeholder:opacity-50 focus:outline-none focus:border-[var(--nx-ink)] transition-colors text-xs"
                             />
                           </div>
 
                           {/* Jurusan / Peminatan */}
                           <div className="col-span-2 sm:col-span-3 sm:order-3">
-                            <label className="block font-semibold mb-1 text-[var(--nx-text-2)] text-[11px]">
+                            <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px]">
                               Jurusan / Peminatan
                             </label>
                             <input
@@ -1796,7 +2105,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                               value={record.major || ''}
                               onChange={(e) => handleUpdateEducationRecord(record.id, { major: e.target.value })}
                               placeholder="e.g. PAI / IPA / Hadits"
-                              className="w-full px-2.5 py-1.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:border-[var(--nx-brand)] transition-colors text-xs"
+                              className="w-full min-h-[38px] px-2.5 py-1.5 rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)] placeholder:opacity-50 focus:outline-none focus:border-[var(--nx-ink)] transition-colors text-xs"
                             />
                           </div>
 
@@ -1807,7 +2116,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                               value={record.notes || ''}
                               onChange={(e) => handleUpdateEducationRecord(record.id, { notes: e.target.value })}
                               placeholder="Gelar / Sanad / Keterangan tambahan (e.g. S.Pd.I, Lulusan Terbaik, Sanad Riwayah Hafsh)"
-                              className="w-full px-2.5 py-1.5 rounded-[10px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[11px] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:border-[var(--nx-brand)] transition-colors"
+                              className="w-full min-h-[38px] px-2.5 py-1.5 rounded-[10px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[11px] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)] placeholder:opacity-50 focus:outline-none focus:border-[var(--nx-ink)] transition-colors"
                             />
                           </div>
                         </div>
@@ -1817,14 +2126,14 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 </div>
 
                 {/* Rincian Lengkap / Textarea */}
-                <div className="p-3.5 rounded-[16px] bg-[var(--nx-surface)] space-y-2 border border-[var(--nx-hairline)]">
-                  <span className="font-semibold text-[var(--nx-brand)] flex items-center gap-1.5 text-xs">
+                <div className={sectionCardClass}>
+                  <span className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5 text-xs">
                     <GraduationCap className="w-3.5 h-3.5 shrink-0" />
                     <span>Sanad Keilmuan & Rincian Ringkas Riwayat Pendidikan</span>
                   </span>
 
                   <div>
-                    <label className="block font-semibold mb-1 text-[var(--nx-text)] text-[11px] sm:text-xs">
+                    <label className="block font-semibold mb-1 text-[var(--nx-ink)] text-[11px] sm:text-xs">
                       Riwayat Pendidikan (Formal / Non-Formal / Sanad Keilmuan)
                     </label>
                     <textarea
@@ -1834,7 +2143,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                       placeholder="e.g. S1 Pendidikan Agama Islam - UIN / Ma'had Aly / Pondok Modern"
                       className={inputFieldClass}
                     />
-                    <p className="text-[10px] text-[var(--nx-text-3)] mt-1">
+                    <p className="text-[11px] text-[var(--nx-ink)] mt-1">
                       Isi dengan riwayat pendidikan formal, kepesantrenan, sanad Al-Qur'an/kitab, atau ma'had aly. Data ini akan ditampilkan pada profil portal pegawai, admin HR, dan Super Admin.
                     </p>
                   </div>
@@ -1844,11 +2153,11 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           </div>
 
           {/* Sticky Modal Footer Actions */}
-          <div className="px-4 py-2.5 sm:px-6 sm:py-3.5 border-t border-[var(--nx-hairline)] flex items-center justify-between gap-2 shrink-0 bg-[var(--nx-surface)]">
-            <div className="text-[11px] text-[var(--nx-text-2)] flex items-center gap-1 min-w-0 truncate">
-              <span>Bagian aktif:</span>
-              <span className="font-semibold text-[var(--nx-text)] capitalize truncate">
-                {activeTab === 'pendidikan' ? 'Riwayat Pendidikan' : activeTab.replace('_', ' ')}
+          <div className="px-4 pt-2.5 pb-[calc(10px+var(--safe-bottom))] sm:px-6 sm:py-3.5 min-h-[60px] sm:min-h-[68px] border-t border-[var(--nx-hairline)] flex items-center justify-between gap-2 shrink-0 bg-[var(--nx-surface)]">
+            <div className="text-[11px] text-[var(--nx-ink)] flex items-center gap-1 min-w-0 truncate">
+              <span className="opacity-75 shrink-0">Bagian aktif:</span>
+              <span className="font-semibold text-[var(--nx-ink)] truncate">
+                {activeTabMeta.shortLabel}
               </span>
             </div>
 
@@ -1857,14 +2166,14 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 type="button"
                 onClick={onClose}
                 disabled={saving}
-                className="px-4 py-1.5 sm:py-2 font-semibold bg-[var(--nx-surface-pressed)] text-[var(--nx-text)] border border-[var(--nx-hairline)] hover:bg-[var(--nx-field)] rounded-full transition-colors cursor-pointer"
+                className="h-10 px-4 text-[13px] font-semibold bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-field)] active:scale-[0.98] rounded-full inline-flex items-center justify-center transition-all cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-1.5 sm:px-5 sm:py-2 bg-[var(--nx-ink)] text-[var(--nx-on-ink)] font-semibold rounded-full flex items-center gap-1.5 hover:opacity-90 transition-all cursor-pointer disabled:opacity-50"
+                className="h-10 px-5 text-[13px] bg-[var(--nx-ink)] text-[var(--nx-on-ink)] font-semibold rounded-full inline-flex items-center justify-center gap-1.5 hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
               >
                 {saving ? (
                   <>

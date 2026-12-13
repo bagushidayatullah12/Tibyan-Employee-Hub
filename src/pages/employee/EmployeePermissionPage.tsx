@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo } from 'react';
 import {
   ClockAlert,
   Plus,
@@ -22,7 +22,9 @@ import {
 import { permissionService } from '../../services/permissionService';
 import { PermissionRequestModal } from '../../components/permission/PermissionRequestModal';
 import { PermissionApprovalModal } from '../../components/permission/PermissionApprovalModal';
-import { getStoredEmployees } from '../../modules/employees/initialEmployees';
+import { isSameEmployeeIdentifier } from '../../utils/notificationEngine';
+import { useActorDivisionContext } from '../../hooks/useActorDivisionContext';
+import { useSyncedPermissions } from '../../hooks/useSyncedPermissions';
 import { Button } from '../../components/ui';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EmptyState } from '../../components/feedback/EmptyState';
@@ -34,22 +36,15 @@ export function EmployeePermissionPage() {
   const { locale } = useUIStore();
   const isAr = locale === 'ar';
 
-  // Identify matching employee
-  const currentEmployee = useMemo(() => {
-    const list = getStoredEmployees();
-    return (
-      list.find(
-        (e) =>
-          (profile?.employee_id && e.id === profile.employee_id) ||
-          (profile?.email && e.email?.toLowerCase() === profile.email.toLowerCase()) ||
-          (profile?.full_name && e.full_name?.toLowerCase() === profile.full_name.toLowerCase())
-      ) || null
-    );
-  }, [profile]);
+  // Identify matching employee & Struktur Organisasi division reactively
+  const {
+    employee: currentEmployee,
+    kadivDivisionId,
+    kadivDivisionName,
+    canKadivViewPermissionRequest,
+  } = useActorDivisionContext();
 
-  const employeeId = currentEmployee?.id || profile?.employee_id || 'emp-current';
-  const divisionId = currentEmployee?.primary_assignment?.division?.id || 'div-dik';
-  const divisionName = currentEmployee?.primary_assignment?.division?.name || 'Pendidikan & Pengajaran';
+  const employeeId = profile?.employee_id || currentEmployee?.id || 'emp-current';
 
   // Check if current user is also a division leader (or admin)
   const isKadiv = roles.some((r) => r.role_code === 'kepala_divisi');
@@ -59,46 +54,11 @@ export function EmployeePermissionPage() {
   const [activeTab, setActiveTab] = useState<'my_permissions' | 'division_approval'>('my_permissions');
   const [statusFilter, setStatusFilter] = useState<'all' | PermissionStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [permissions, setPermissions] = useState<PermissionRequest[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { permissions, isLoading, loadData } = useSyncedPermissions();
 
   // Modals
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [selectedForApproval, setSelectedForApproval] = useState<PermissionRequest | null>(null);
-
-  const loadData = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const all = permissionService.getPermissions();
-      setPermissions(all);
-      // Synchronize from remote in background to pull any cloud-persisted requests
-      permissionService.syncFromRemote().then((remoteList) => {
-        if (remoteList && remoteList.length > 0) {
-          setPermissions(remoteList);
-        }
-      }).catch(() => {});
-    } catch {
-      setPermissions([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  useEffect(() => {
-    const handlePermissionsUpdated = () => {
-      loadData();
-    };
-    window.addEventListener('tibyan:permissions-updated', handlePermissionsUpdated);
-    window.addEventListener('tibyan:notifications-updated', handlePermissionsUpdated);
-    return () => {
-      window.removeEventListener('tibyan:permissions-updated', handlePermissionsUpdated);
-      window.removeEventListener('tibyan:notifications-updated', handlePermissionsUpdated);
-    };
-  }, [loadData]);
 
   // Filter for employee's own requests with multi-identity matching
   const myPermissions = useMemo(() => {
@@ -111,28 +71,25 @@ export function EmployeePermissionPage() {
       const pCode = (p.employee_code || '').toLowerCase();
       const pName = (p.employee_name || '').toLowerCase();
 
-      if (pEmpId && targetId && pEmpId === targetId) return true;
+      if (pEmpId && targetId && (pEmpId === targetId || isSameEmployeeIdentifier(p.employee_id, employeeId))) {
+        return true;
+      }
       if (pCode && targetCode && pCode === targetCode) return true;
       if (pName && targetName && pName === targetName) return true;
-      if (currentEmployee && pEmpId === currentEmployee.id.toLowerCase()) return true;
+      if (currentEmployee && (pEmpId === currentEmployee.id.toLowerCase() || isSameEmployeeIdentifier(p.employee_id, currentEmployee.id))) {
+        return true;
+      }
       return false;
     });
   }, [permissions, employeeId, currentEmployee, profile]);
 
-  // Filter for division approval queue (subordinates)
+  // Filter for division approval queue (subordinates under Kadiv Struktur Organisasi, excluding HR-only)
   const divisionSubordinatePermissions = useMemo(() => {
     if (!canReviewSubordinates) return [];
     if (isSuperOrHr) return permissions;
 
-    // Kadiv filters for their division
-    return permissions.filter((p) => {
-      const matchDivId = p.division_id === divisionId;
-      const matchDivName =
-        p.division_name.toLowerCase().includes(divisionName.toLowerCase()) ||
-        divisionName.toLowerCase().includes(p.division_name.toLowerCase());
-      return matchDivId || matchDivName;
-    });
-  }, [permissions, canReviewSubordinates, isSuperOrHr, divisionId, divisionName]);
+    return permissions.filter((p) => canKadivViewPermissionRequest(p));
+  }, [permissions, canReviewSubordinates, isSuperOrHr, canKadivViewPermissionRequest]);
 
   const displayedList = useMemo(() => {
     const base = activeTab === 'my_permissions' ? myPermissions : divisionSubordinatePermissions;
@@ -187,7 +144,7 @@ export function EmployeePermissionPage() {
   const renderStatusBadge = (req: PermissionRequest) => {
     if (req.status === 'pending') {
       if (req.permission_type === 'leave_campus') {
-        return <StatusBadge variant="warning" label="Menunggu Kadiv & HR" size="sm" />;
+        return <StatusBadge variant="warning" label="Menunggu Kepala Divisi (Tahap 1/2)" size="sm" />;
       }
       if (req.permission_type === 'leave_office') {
         return <StatusBadge variant="info" label="Menunggu Kepala Divisi" size="sm" />;
@@ -245,48 +202,53 @@ export function EmployeePermissionPage() {
       <div className="nx-wash-gold -mx-5 px-5 pt-4 pb-6 rounded-b-[28px] md:mx-0 md:rounded-[24px] md:p-6 space-y-5">
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
-            <span className="nx-eyebrow block">
+          <div className="space-y-1 min-w-0">
+            <span className="nx-eyebrow block text-[var(--nx-ink)] opacity-75">
               {isAr ? 'تصاريح الخروج والاستئذان' : 'Layanan Dispensasi & Izin Keluar'}
             </span>
-            <h1 className="nx-display-title">
+            <h1 className="nx-display-title text-[var(--nx-ink)]">
               {isAr ? 'إذن الموظف' : 'Pengajuan Izin Kerja Pegawai'}
             </h1>
-            <p className="text-sm text-[var(--nx-text-2)] leading-relaxed">
+            <p className="nx-page-subtitle">
               {isAr
                 ? 'مغادرة المكتب أو المعهد أو الإعفاء من البصمة مع موافقة رئيس القسم وإدارة الموارد البشرية'
                 : 'Layanan izin meninggalkan kantor (Kadiv), meninggalkan pesantren (Kadiv & HR), dan dispensasi fingerprint (Admin HR)'}
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => loadData()}
-              className="w-11 h-11 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] hover:bg-[var(--nx-field)] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] hover:bg-[var(--nx-field)] flex items-center justify-center transition-colors cursor-pointer"
               title="Muat Ulang"
               aria-label="Muat Ulang"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className="w-4 h-4 text-[var(--nx-ink)]" />
             </button>
             <Button
               type="button"
+              size="sm"
               onClick={() => setIsRequestModalOpen(true)}
             >
-              <Plus className="w-4 h-4" />
-              <span>{isAr ? 'طلب إذن جديد' : '+ Ajukan Izin Baru'}</span>
+              <Plus />
+              <span>{isAr ? 'طلب إذن جديد' : 'Ajukan Izin Baru'}</span>
             </Button>
           </div>
         </div>
 
         {/* Main Mode Tabs if User is Kadiv */}
         {canReviewSubordinates && (
-          <div className="nx-segmented w-full flex">
+          <div className="nx-segmented w-full flex" role="tablist">
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'my_permissions'}
               onClick={() => setActiveTab('my_permissions')}
-              className={`nx-segmented-item flex-1 flex items-center justify-center gap-2 ${
-                activeTab === 'my_permissions' ? 'nx-segmented-item-active' : ''
+              className={`nx-segmented-item flex-1 flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                activeTab === 'my_permissions'
+                  ? 'nx-segmented-item-active bg-[#064e3b] dark:bg-emerald-600 text-white'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               <User className="w-3.5 h-3.5" />
@@ -295,15 +257,23 @@ export function EmployeePermissionPage() {
 
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'division_approval'}
               onClick={() => setActiveTab('division_approval')}
-              className={`nx-segmented-item flex-1 flex items-center justify-center gap-2 ${
-                activeTab === 'division_approval' ? 'nx-segmented-item-active' : ''
+              className={`nx-segmented-item flex-1 flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                activeTab === 'division_approval'
+                  ? 'nx-segmented-item-active bg-[#064e3b] dark:bg-emerald-600 text-white'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Persetujuan Tim Divisi ({divisionSubordinatePermissions.length})</span>
               {divisionPendingCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--nx-warning)] text-white nx-tabular">
+                <span
+                  className={`text-[11px] font-semibold nx-tabular ${
+                    activeTab === 'division_approval' ? 'text-white' : 'text-[var(--nx-ink)]'
+                  }`}
+                >
                   {divisionPendingCount}
                 </span>
               )}
@@ -314,43 +284,43 @@ export function EmployeePermissionPage() {
         {/* Stats Summary Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1">
-            <span className="text-[11px] font-medium text-[var(--nx-text-2)] block">
+            <span className="text-[11px] font-medium text-[var(--nx-ink)] block">
               Total Permohonan
             </span>
-            <div className="text-2xl font-medium text-[var(--nx-text)] nx-tabular">
+            <div className="text-2xl font-medium text-[var(--nx-ink)] nx-tabular">
               {activeTotalCount}
             </div>
-            <span className="text-[11px] text-[var(--nx-text-3)]">Tercatat di sistem</span>
+            <span className="text-[11px] text-[var(--nx-ink)]">Tercatat di sistem</span>
           </div>
 
           <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1">
-            <span className="text-[11px] font-medium text-[var(--nx-text-2)] block">
+            <span className="text-[11px] font-medium text-[var(--nx-ink)] block">
               Menunggu Persetujuan
             </span>
-            <div className="text-2xl font-medium text-[var(--nx-warning)] nx-tabular">
+            <div className="text-2xl font-medium text-[var(--nx-ink)] nx-tabular">
               {activePendingCount}
             </div>
-            <span className="text-[11px] text-[var(--nx-text-3)]">Perlu evaluasi</span>
+            <span className="text-[11px] text-[var(--nx-ink)]">Perlu evaluasi</span>
           </div>
 
           <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1">
-            <span className="text-[11px] font-medium text-[var(--nx-text-2)] block">
+            <span className="text-[11px] font-medium text-[var(--nx-ink)] block">
               Disetujui
             </span>
-            <div className="text-2xl font-medium text-[var(--nx-success)] nx-tabular">
+            <div className="text-2xl font-medium text-[var(--nx-ink)] nx-tabular">
               {activeApprovedCount}
             </div>
-            <span className="text-[11px] text-[var(--nx-text-3)]">Tervalidasi resmi</span>
+            <span className="text-[11px] text-[var(--nx-ink)]">Tervalidasi resmi</span>
           </div>
 
           <div className="rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] p-4 space-y-1">
-            <span className="text-[11px] font-medium text-[var(--nx-text-2)] block">
+            <span className="text-[11px] font-medium text-[var(--nx-ink)] block">
               Ditolak
             </span>
-            <div className="text-2xl font-medium text-[var(--nx-danger)] nx-tabular">
+            <div className="text-2xl font-medium text-[var(--nx-ink)] nx-tabular">
               {activeRejectedCount}
             </div>
-            <span className="text-[11px] text-[var(--nx-text-3)]">Dengan catatan</span>
+            <span className="text-[11px] text-[var(--nx-ink)]">Dengan catatan</span>
           </div>
         </div>
       </div>
@@ -358,14 +328,12 @@ export function EmployeePermissionPage() {
       {/* Subordinate Notice Banner for Kadiv */}
       {activeTab === 'division_approval' && (
         <div className="p-4 rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] flex items-start gap-3">
-          <div className="w-10 h-10 rounded-full bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
+          <ShieldCheck className="w-5 h-5 text-[var(--nx-ink)] shrink-0 mt-0.5" />
           <div className="text-xs space-y-1">
-            <div className="font-semibold text-[var(--nx-text)]">
-              Otoritas Persetujuan Izin Divisi: {divisionName}
+            <div className="font-semibold text-[var(--nx-ink)]">
+              Otoritas Persetujuan Izin Divisi: {kadivDivisionName}
             </div>
-            <div className="text-[var(--nx-text-2)] leading-relaxed">
+            <div className="text-[var(--nx-ink)] leading-relaxed">
               Sebagai Kepala Divisi, Anda berwenang menyetujui izin meninggalkan kantor bawahan Anda secara penuh, dan memberikan persetujuan tahap pertama untuk izin meninggalkan komplek pesantren sebelum diproses oleh Admin HR. (Izin fingerprint diproses langsung oleh Admin HR).
             </div>
           </div>
@@ -374,14 +342,18 @@ export function EmployeePermissionPage() {
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="nx-segmented overflow-x-auto max-w-full">
+        <div className="nx-segmented overflow-x-auto max-w-full" role="tablist">
           {(['all', 'pending', 'approved', 'rejected'] as const).map((st) => (
             <button
               key={st}
               type="button"
+              role="tab"
+              aria-selected={statusFilter === st}
               onClick={() => setStatusFilter(st)}
-              className={`nx-segmented-item whitespace-nowrap ${
-                statusFilter === st ? 'nx-segmented-item-active' : ''
+              className={`nx-segmented-item whitespace-nowrap text-xs font-semibold transition-colors ${
+                statusFilter === st
+                  ? 'nx-segmented-item-active bg-[#064e3b] dark:bg-emerald-600 text-white'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               {st === 'all'
@@ -396,13 +368,13 @@ export function EmployeePermissionPage() {
         </div>
 
         <div className="relative min-w-[240px]">
-          <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+          <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari pegawai atau alasan izin..."
-            className="w-full ps-10 pe-4 py-2.5 text-sm neuo-search-input"
+            className="w-full ps-10 pe-4 py-2.5 text-sm neuo-search-input text-[var(--nx-ink)]"
           />
         </div>
       </div>
@@ -416,7 +388,7 @@ export function EmployeePermissionPage() {
           </div>
         ) : displayedList.length === 0 ? (
           <EmptyState
-            icon={<ClockAlert className="w-6 h-6 text-[var(--nx-text-3)]" />}
+            icon={<ClockAlert className="w-6 h-6 text-[var(--nx-ink)]" />}
             title="Belum Ada Permohonan Izin"
             description={
               activeTab === 'my_permissions'
@@ -443,8 +415,8 @@ export function EmployeePermissionPage() {
             const canActorApproveThis = permissionService.canActorApprove(
               req,
               roles,
-              divisionId,
-              divisionName
+              kadivDivisionId,
+              kadivDivisionName
             );
 
             return (
@@ -455,32 +427,30 @@ export function EmployeePermissionPage() {
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-full bg-[var(--nx-field)] text-[var(--nx-text)] flex items-center justify-center shrink-0">
-                      <IconComponent className="w-4 h-4" />
-                    </div>
+                    <IconComponent className="w-4 h-4 text-[var(--nx-ink)] shrink-0 mt-1" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-semibold text-[var(--nx-text)]">
+                        <span className="text-sm font-semibold text-[var(--nx-ink)]">
                           {meta.labelId}
                         </span>
-                        <span className="text-[11px] px-2.5 py-0.5 rounded-full font-medium bg-[var(--nx-field)] text-[var(--nx-text-2)]">
-                          {req.division_name}
+                        <span className="text-[11px] font-medium text-[var(--nx-ink)]">
+                          • {req.division_name}
                         </span>
                         {/* Dispensasi Fingerprint Badge */}
                         {req.also_skip_fingerprint && (
-                          <span className="text-[11px] px-2.5 py-0.5 rounded-full font-medium bg-[var(--nx-warning-bg)] text-[var(--nx-warning)] inline-flex items-center gap-1">
-                            <Fingerprint className="w-3 h-3" />
+                          <span className="text-[11px] font-semibold text-[var(--nx-ink)] inline-flex items-center gap-1">
+                            <Fingerprint className="w-3 h-3 text-[var(--nx-ink)]" />
                             <span>Bebas Fingerprint P208</span>
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-[var(--nx-text-2)] flex items-center gap-1.5 mt-1 nx-tabular">
-                        <Calendar className="w-3.5 h-3.5 text-[var(--nx-text-3)]" />
+                      <div className="text-xs text-[var(--nx-ink)] flex items-center gap-1.5 mt-1 nx-tabular">
+                        <Calendar className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                         <span>{req.date}</span>
                         {(req.start_time || req.end_time) && (
                           <>
                             <span>•</span>
-                            <Clock className="w-3.5 h-3.5 text-[var(--nx-text-3)]" />
+                            <Clock className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                             <span>
                               {req.start_time ? `${req.start_time} - ` : 'Tiba '}
                               {req.end_time || '-'}
@@ -501,19 +471,19 @@ export function EmployeePermissionPage() {
                 {activeTab === 'division_approval' && (
                   <div className="p-3 rounded-[16px] bg-[var(--nx-field)] flex items-center justify-between text-xs gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <User className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />
-                      <span className="font-semibold text-[var(--nx-text)] truncate">
+                      <User className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
+                      <span className="font-semibold text-[var(--nx-ink)] truncate">
                         {req.employee_name}
                       </span>
-                      <span className="text-[var(--nx-text-3)] nx-tabular">({req.employee_code})</span>
+                      <span className="text-[var(--nx-ink)] nx-tabular">({req.employee_code})</span>
                     </div>
-                    <span className="text-[var(--nx-text-2)] shrink-0">{req.unit_name}</span>
+                    <span className="text-[var(--nx-ink)] shrink-0">{req.unit_name}</span>
                   </div>
                 )}
 
                 {/* Reason */}
-                <div className="text-xs text-[var(--nx-text)] bg-[var(--nx-field)] p-3 rounded-[16px] leading-relaxed">
-                  <span className="font-semibold text-[var(--nx-text-2)] block mb-0.5">
+                <div className="text-xs text-[var(--nx-ink)] bg-[var(--nx-field)] p-3 rounded-[16px] leading-relaxed">
+                  <span className="font-semibold text-[var(--nx-ink)] block mb-0.5">
                     Keperluan / Alasan:
                   </span>
                   "{req.reason}"
@@ -522,8 +492,8 @@ export function EmployeePermissionPage() {
                 {/* Approval Notes if processed */}
                 {(isApproved || isRejected) && req.approver_name && (
                   <div className="p-3 rounded-[16px] bg-[var(--nx-field)] text-xs space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--nx-text-2)]">
-                      <span className="font-semibold text-[var(--nx-text)]">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--nx-ink)]">
+                      <span className="font-semibold text-[var(--nx-ink)]">
                         {isApproved ? 'Catatan Persetujuan' : 'Alasan Penolakan'} oleh{' '}
                         {req.approver_name} ({req.approver_role})
                       </span>
@@ -533,7 +503,7 @@ export function EmployeePermissionPage() {
                         </span>
                       )}
                     </div>
-                    <p className="text-[var(--nx-text-2)] italic">"{req.approver_notes || '-'}"</p>
+                    <p className="text-[var(--nx-ink)] italic">"{req.approver_notes || '-'}"</p>
                   </div>
                 )}
 
@@ -544,9 +514,9 @@ export function EmployeePermissionPage() {
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
+                      size="xs"
                       onClick={() => handleCancelPermission(req)}
-                      className="text-[var(--nx-danger)] hover:bg-[var(--nx-danger-bg)]"
+                      className="text-[var(--nx-ink)] hover:bg-[var(--nx-field)]"
                     >
                       Batalkan Permohonan
                     </Button>
@@ -557,18 +527,20 @@ export function EmployeePermissionPage() {
                     canActorApproveThis ? (
                       <Button
                         type="button"
-                        size="sm"
+                        size="xs"
                         onClick={() => setSelectedForApproval(req)}
                       >
-                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <ShieldCheck />
                         <span>Evaluasi & Approval</span>
                       </Button>
                     ) : (
-                      <span className="text-[11px] text-[var(--nx-text-3)] font-medium px-2 py-1">
+                      <span className="text-[11px] text-[var(--nx-ink)] font-medium px-2 py-1">
                         {req.permission_type === 'skip_fingerprint' ||
                         req.permission_type === 'late_fingerprint'
                           ? 'Wewenang Approval: Admin HR'
-                          : req.kadiv_status === 'approved'
+                          : req.permission_type === 'leave_campus' && req.kadiv_status !== 'approved'
+                          ? 'Menunggu Persetujuan Kepala Divisi (Tahap 1)'
+                          : req.permission_type === 'leave_campus' && req.kadiv_status === 'approved'
                           ? 'Kadiv Sudah Menyetujui (Menunggu HR)'
                           : 'Wewenang Persetujuan Terbatas'}
                       </span>
@@ -593,8 +565,8 @@ export function EmployeePermissionPage() {
         request={selectedForApproval}
         onClose={() => setSelectedForApproval(null)}
         onSuccess={() => loadData()}
-        actorDivisionId={divisionId}
-        actorDivisionName={divisionName}
+        actorDivisionId={kadivDivisionId}
+        actorDivisionName={kadivDivisionName}
       />
     </div>
   );

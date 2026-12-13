@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useAuthStore } from '../stores/useAuthStore';
 import { useUIStore } from '../stores/useUIStore';
@@ -14,6 +14,9 @@ import type { RoleAssignment } from '../types/auth';
 import { AdminTopbar } from '../components/layout/AdminTopbar';
 import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
 import { AppShell } from '../components/layout/AppShell';
+import { EmployeeMenuPage } from '../pages/employee/EmployeeMenuPage';
+import { RoleSwitcher } from '../components/layout/RoleSwitcher';
+import { handleNativeBackRequest } from '../utils/overlayBackStack';
 
 // Mock metric services for dashboard views
 const { mockEnvelope } = vi.hoisted(() => ({
@@ -81,9 +84,16 @@ vi.mock('../modules/dashboard/services/payrollMetricService', () => ({
 }));
 
 describe('Active Role Switcher (Beralih Peran dalam Satu Akun) Suite', () => {
+  const originalInnerWidth = window.innerWidth;
+
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    Object.defineProperty(window, 'innerWidth', {
+      writable: true,
+      configurable: true,
+      value: 1280,
+    });
     useAuthStore.setState({
       profile: null,
       roles: [],
@@ -101,12 +111,17 @@ describe('Active Role Switcher (Beralih Peran dalam Satu Akun) Suite', () => {
       isImpersonating: false,
       impersonatedAccount: null,
     });
-    useUIStore.setState({ activeViewMode: 'admin', isSidebarOpen: true });
+    useUIStore.setState({ locale: 'id', activeViewMode: 'admin', isSidebarOpen: true });
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    Object.defineProperty(window, 'innerWidth', {
+      writable: true,
+      configurable: true,
+      value: originalInnerWidth,
+    });
   });
 
   const getDemo = (code: string) => {
@@ -239,8 +254,8 @@ describe('Active Role Switcher (Beralih Peran dalam Satu Akun) Suite', () => {
       </MemoryRouter>
     );
 
-    // AppShell must render EmployeeShell
-    expect(screen.getByText('Portal Layanan Mandiri Pegawai')).toBeInTheDocument();
+    // AppShell must render EmployeeShell (lazy-loaded)
+    await screen.findByText('Portal Layanan Mandiri Pegawai', {}, { timeout: 5000 });
 
     // Employee desktop header provides RoleSwitcher in the exact same position (profile pill) to return to Admin HR
     const employeeSwitcher = screen.getByTestId('role-switcher-trigger');
@@ -288,7 +303,7 @@ describe('Active Role Switcher (Beralih Peran dalam Satu Akun) Suite', () => {
     expect(screen.getByTestId('single-role-indicator')).toHaveTextContent('Admin HR');
   });
 
-  it('7. AdminDashboardPage renders single focused active dashboard and quick role switch buttons', async () => {
+  it('7. AdminDashboardPage renders single focused active dashboard without redundant chip banner', async () => {
     const hr = getDemo('admin_hr');
     const payroll = getDemo('admin_payroll');
     const assigned: RoleAssignment[] = [...hr.roles, ...payroll.roles];
@@ -301,18 +316,15 @@ describe('Active Role Switcher (Beralih Peran dalam Satu Akun) Suite', () => {
       </MemoryRouter>
     );
 
-    // Banner indicates active role
-    expect(screen.getByTestId('active-role-lens-banner')).toHaveTextContent('Admin HR');
-
-    // HR dashboard is rendered
-    expect(await screen.findByTestId('hr-dashboard')).toBeInTheDocument();
+    // HR dashboard is rendered as single focused view, redundant banner is removed
+    expect(await screen.findByTestId('hr-dashboard', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByTestId('payroll-dashboard')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('active-role-lens-banner')).not.toBeInTheDocument();
 
-    // Quick switch button for Admin Payroll
-    const quickPayrollBtn = screen.getByTestId('quick-role-switch-btn-admin_payroll');
-    expect(quickPayrollBtn).toHaveTextContent('Admin Payroll');
-
-    fireEvent.click(quickPayrollBtn);
+    // Switching active role via store switches active role cleanly
+    act(() => {
+      useAuthStore.getState().switchActiveRole('admin_payroll');
+    });
 
     // Role switched to Payroll
     expect(useAuthStore.getState().activeRoleCode).toBe('admin_payroll');
@@ -344,5 +356,109 @@ describe('Active Role Switcher (Beralih Peran dalam Satu Akun) Suite', () => {
     expect(useAuthStore.getState().isImpersonating).toBe(false);
     expect(useAuthStore.getState().activeRoleCode).toBe('super_admin');
     expect(useAuthStore.getState().assignedRoles).toHaveLength(2);
+  });
+
+  it('9. shows all 4 held roles in EmployeeMenuPage (/menu) via unclipped mobile sheet without overflow clipping', () => {
+    Object.defineProperty(window, 'innerWidth', {
+      writable: true,
+      configurable: true,
+      value: 390,
+    });
+
+    const hr = getDemo('admin_hr');
+    const payroll = getDemo('admin_payroll');
+    const recruiter = getDemo('recruiter');
+    const peg = getDemo('pegawai');
+    const fourRoles: RoleAssignment[] = [
+      ...hr.roles,
+      ...payroll.roles,
+      ...recruiter.roles,
+      ...peg.roles,
+    ];
+
+    useAuthStore.getState().setMockSession(hr.profile, fourRoles, DEMO_INSTITUTIONS[0]);
+
+    render(
+      <MemoryRouter initialEntries={['/menu']}>
+        <EmployeeMenuPage />
+      </MemoryRouter>
+    );
+
+    // Preferences card must never trap dropdowns with overflow-hidden
+    const prefCard = screen.getByTestId('menu-preferences-card');
+    expect(prefCard.className).not.toContain('overflow-hidden');
+    expect(screen.getByTestId('menu-active-role-row')).toHaveTextContent(
+      '4 peran tersedia di akun ini'
+    );
+
+    const trigger = screen.getByTestId('role-switcher-trigger');
+    fireEvent.click(trigger);
+
+    const menu = screen.getByTestId('role-switcher-menu');
+    expect(menu).toBeInTheDocument();
+    expect(menu).toHaveAttribute('data-role-switcher-layout', 'mobile-sheet');
+    expect(menu).toHaveTextContent('Pilih 1 dari 4 peran yang dipegang');
+    // Portaled outside card container directly into body so all 4 roles remain unclipped
+    expect(prefCard.contains(menu)).toBe(false);
+
+    expect(screen.getByTestId('role-switcher-item-admin_hr')).toBeInTheDocument();
+    expect(screen.getByTestId('role-switcher-item-admin_payroll')).toBeInTheDocument();
+    expect(screen.getByTestId('role-switcher-item-recruiter')).toBeInTheDocument();
+    expect(screen.getByTestId('role-switcher-item-pegawai')).toBeInTheDocument();
+
+    // Selecting the 3rd role (previously cut off) switches active role cleanly
+    fireEvent.click(screen.getByTestId('role-switcher-item-recruiter'));
+    expect(useAuthStore.getState().activeRoleCode).toBe('recruiter');
+    expect(screen.queryByTestId('role-switcher-menu')).not.toBeInTheDocument();
+  });
+
+  it('10. renders all 9 roles in desktop portal popover without clipping and closes cleanly on Escape / Android Back', () => {
+    Object.defineProperty(window, 'innerWidth', {
+      writable: true,
+      configurable: true,
+      value: 1280,
+    });
+
+    const allNineCodes = [
+      'super_admin',
+      'pembina_yayasan',
+      'admin_hr',
+      'admin_payroll',
+      'pimpinan_pesantren',
+      'kepala_divisi',
+      'kepala_unit',
+      'recruiter',
+      'pegawai',
+    ] as const;
+
+    const allNineAssignments: RoleAssignment[] = allNineCodes.flatMap(
+      (code) => getDemo(code).roles
+    );
+    const hr = getDemo('admin_hr');
+
+    useAuthStore.getState().setMockSession(hr.profile, allNineAssignments, DEMO_INSTITUTIONS[0]);
+
+    render(
+      <MemoryRouter>
+        <RoleSwitcher variant="topbar" />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByTestId('role-switcher-trigger'));
+
+    const menu = screen.getByTestId('role-switcher-menu');
+    expect(menu).toHaveAttribute('data-role-switcher-layout', 'desktop-popover');
+    expect(menu).toHaveTextContent('Pilih 1 dari 9 peran yang dipegang');
+
+    for (const code of allNineCodes) {
+      expect(screen.getByTestId(`role-switcher-item-${code}`)).toBeInTheDocument();
+    }
+
+    // Pressing native Android back closes the top-most RoleSwitcher overlay
+    act(() => {
+      const outcome = handleNativeBackRequest();
+      expect(outcome).toBe('overlay');
+    });
+    expect(screen.queryByTestId('role-switcher-menu')).not.toBeInTheDocument();
   });
 });

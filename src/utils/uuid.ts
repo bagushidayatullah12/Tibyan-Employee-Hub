@@ -18,7 +18,9 @@
  */
 
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import * as supabaseModule from '../lib/supabase';
 import { getStoredEmployees } from '../modules/employees/initialEmployees';
+import { isCloudTransportCircuitOpen } from './devLocalNetworkGuard';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -87,9 +89,66 @@ export function getDeterministicEmployeeUuid(empIdOrCode?: string | null): strin
 
 // In-memory cache for resolved live UUIDs
 const resolvedUuidCache = new Map<string, string>();
+// Verified canonical employee UUIDs fetched from live Postgres (prevents emp-095 -> ...0095 vs ...005f mismatch)
+const verifiedLiveEmployeeUuidCache = new Map<string, string>();
+
+function extractSeqDigitsLocal(raw: string): number | null {
+  const empMatch = raw.match(/^emp[-_]?(\d+)$/i);
+  if (empMatch) {
+    const n = parseInt(empMatch[1], 10);
+    return Number.isFinite(n) && n > 0 && n <= 9999 ? n : null;
+  }
+  const uuidMatch = raw.match(/^bbbbbbbb-(\d{4})-0000-0000-[0-9a-f]{12}$/i);
+  if (uuidMatch) {
+    const n = parseInt(uuidMatch[1], 10);
+    return Number.isFinite(n) && n > 0 && n <= 9999 ? n : null;
+  }
+  return null;
+}
+
+function buildHexUuidForSeq(seq: number): string {
+  const decPad = String(seq).padStart(4, '0');
+  const hexPad = seq.toString(16).padStart(12, '0');
+  return `bbbbbbbb-${decPad}-0000-0000-${hexPad}`;
+}
 
 /**
- * Synchronous resolution using in-memory cache and deterministic formula.
+ * Registers verified canonical Postgres UUID aliases for an employee row loaded from Supabase.
+ * Automatically bridges Migration 018/020 hex UUIDs (e.g. Bagus `...005f`), legacy overrides (`...0095`),
+ * `emp-XXX`, `employee_code`, and email so Web (PWA) and Android APK always write/query the exact same DB UUID.
+ */
+export function registerLiveEmployeeUuidAliases(
+  canonicalUuid: string,
+  aliases: Array<string | null | undefined>
+): void {
+  if (!isValidUuid(canonicalUuid)) return;
+  const canonical = canonicalUuid.trim().toLowerCase();
+  verifiedLiveEmployeeUuidCache.set(canonical, canonical);
+
+  for (const rawAlias of aliases) {
+    const clean = (rawAlias || '').trim().toLowerCase();
+    if (!clean) continue;
+    verifiedLiveEmployeeUuidCache.set(clean, canonical);
+    const seq = extractSeqDigitsLocal(clean);
+    if (seq !== null) {
+      const padded = String(seq).padStart(3, '0');
+      verifiedLiveEmployeeUuidCache.set(`emp-${padded}`, canonical);
+      verifiedLiveEmployeeUuidCache.set(buildHexUuidForSeq(seq), canonical);
+      const det = getDeterministicEmployeeUuid(`emp-${padded}`);
+      if (det) {
+        verifiedLiveEmployeeUuidCache.set(det.toLowerCase(), canonical);
+      }
+    }
+  }
+}
+
+export function clearLiveEmployeeUuidCache(): void {
+  resolvedUuidCache.clear();
+  verifiedLiveEmployeeUuidCache.clear();
+}
+
+/**
+ * Synchronous resolution using verified DB aliases, in-memory cache, stored employees, and deterministic formula.
  */
 export function syncResolveEmployeeUuid(
   employeeId?: string | null,
@@ -98,9 +157,44 @@ export function syncResolveEmployeeUuid(
   if (!employeeId && !fallbackEmail) return null;
 
   const rawId = (employeeId || '').trim();
+  const rawLower = rawId.toLowerCase();
+  const emailLower = (fallbackEmail || '').trim().toLowerCase();
+
+  if (rawLower && verifiedLiveEmployeeUuidCache.has(rawLower)) {
+    return verifiedLiveEmployeeUuidCache.get(rawLower)!;
+  }
+  if (emailLower && verifiedLiveEmployeeUuidCache.has(emailLower)) {
+    return verifiedLiveEmployeeUuidCache.get(emailLower)!;
+  }
+
+  // Check stored employee store first in case Postgres UUID (e.g. ...005f) is already hydrated locally
+  try {
+    const stored = getStoredEmployees();
+    const matched = stored.find((e) => {
+      const eId = (e.id || '').trim().toLowerCase();
+      if (rawLower && eId === rawLower) return true;
+      if (emailLower && (e.email || '').trim().toLowerCase() === emailLower) return true;
+      if (rawLower && (e.employee_code || '').trim().toLowerCase() === rawLower) return true;
+      const rawSeq = rawLower ? extractSeqDigitsLocal(rawLower) : null;
+      const empSeq = extractSeqDigitsLocal(eId);
+      return rawSeq !== null && empSeq !== null && rawSeq === empSeq && isValidUuid(e.id);
+    });
+    if (matched && isValidUuid(matched.id)) {
+      registerLiveEmployeeUuidAliases(matched.id, [
+        rawId,
+        matched.employee_code,
+        matched.email,
+        fallbackEmail,
+      ]);
+      return matched.id;
+    }
+  } catch {
+    // Ignore localStorage unavailability during SSR/edge
+  }
+
   if (UUID_REGEX.test(rawId)) return rawId;
 
-  const cacheKey = `${rawId}::${(fallbackEmail || '').trim().toLowerCase()}`;
+  const cacheKey = `${rawId}::${emailLower}`;
   if (resolvedUuidCache.has(cacheKey)) {
     return resolvedUuidCache.get(cacheKey)!;
   }
@@ -122,59 +216,144 @@ export function syncResolveEmployeeUuid(
  * Resolves an employee identifier (UUID, mock ID like "emp-098", or employee code)
  * to a verified Supabase UUID for database queries.
  *
- * Returns null if no valid UUID can be resolved and not in test mode,
- * preventing invalid queries from triggering PostgreSQL 400 Bad Request.
+ * When Supabase is configured and online, checks canonical `employees.id` first so
+ * synthetic IDs like `emp-095` resolve to the live DB row (`...005f` or `...0095`) cleanly.
  */
 export async function resolveLiveEmployeeUuid(
   employeeId?: string | null,
-  fallbackEmail?: string | null
+  fallbackEmail?: string | null,
+  fallbackCode?: string | null
 ): Promise<string | null> {
-  const syncResult = syncResolveEmployeeUuid(employeeId, fallbackEmail);
-  if (syncResult) return syncResult;
-
   const rawId = (employeeId || '').trim();
-  const cacheKey = `${rawId}::${(fallbackEmail || '').trim().toLowerCase()}`;
+  const rawLower = rawId.toLowerCase();
+  const emailLower = (fallbackEmail || '').trim().toLowerCase();
+  const codeTrimmed = (fallbackCode || '').trim();
 
-  // If Supabase is live, attempt remote lookup via TEXT columns (employee_code, email)
-  if (isSupabaseConfigured()) {
+  if (rawLower && verifiedLiveEmployeeUuidCache.has(rawLower)) {
+    return verifiedLiveEmployeeUuidCache.get(rawLower)!;
+  }
+  if (emailLower && verifiedLiveEmployeeUuidCache.has(emailLower)) {
+    return verifiedLiveEmployeeUuidCache.get(emailLower)!;
+  }
+  if (codeTrimmed && verifiedLiveEmployeeUuidCache.has(codeTrimmed.toLowerCase())) {
+    return verifiedLiveEmployeeUuidCache.get(codeTrimmed.toLowerCase())!;
+  }
+
+  const syncResult = syncResolveEmployeeUuid(employeeId, fallbackEmail);
+  const seq = rawId ? extractSeqDigitsLocal(rawId) : null;
+  const detCandidate = seq !== null ? getDeterministicEmployeeUuid(`emp-${String(seq).padStart(3, '0')}`) : null;
+  const hexCandidate = seq !== null ? buildHexUuidForSeq(seq) : null;
+  const needsRemoteVerification =
+    !syncResult ||
+    (seq !== null && detCandidate !== hexCandidate) ||
+    !isValidUuid(rawId);
+
+  const cacheKey = `${rawId}::${emailLower}`;
+
+  // If Supabase is live and transport is healthy, verify/resolve real DB row ID before falling back
+  let hasAuthSession = true;
+  try {
+    const checker = supabaseModule.hasAuthenticatedSupabaseSession;
+    if (typeof checker === 'function') {
+      hasAuthSession = await checker();
+    }
+  } catch {
+    hasAuthSession = true;
+  }
+  if (
+    needsRemoteVerification &&
+    isSupabaseConfigured() &&
+    hasAuthSession &&
+    typeof supabase?.from === 'function' &&
+    (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+    !isCloudTransportCircuitOpen('GET:/rest/v1/employees')
+  ) {
     try {
       const storedEmp = getStoredEmployees().find(
         (e) =>
           e.id === rawId ||
-          (fallbackEmail && e.email?.toLowerCase() === fallbackEmail.toLowerCase())
+          (emailLower && e.email?.toLowerCase() === emailLower) ||
+          (codeTrimmed && e.employee_code?.toLowerCase() === codeTrimmed.toLowerCase())
       );
-      const codeToQuery = storedEmp?.employee_code || (rawId.startsWith('TYB-') ? rawId : null);
+      const codeToQuery = codeTrimmed || storedEmp?.employee_code || (rawId.startsWith('TYB-') ? rawId : null);
       const emailToQuery = fallbackEmail || storedEmp?.email;
 
       if (codeToQuery) {
-        const { data } = await supabase
-          .from('employees')
-          .select('id')
-          .eq('employee_code', codeToQuery)
-          .maybeSingle();
+        const builder = supabase.from('employees');
+        if (builder && typeof builder.select === 'function') {
+          const { data } = await builder
+            .select('id, employee_code, email')
+            .eq('employee_code', codeToQuery)
+            .maybeSingle();
 
-        if (data?.id && isValidUuid(data.id)) {
-          resolvedUuidCache.set(cacheKey, data.id);
-          return data.id;
+          if (data?.id && isValidUuid(data.id)) {
+            registerLiveEmployeeUuidAliases(data.id, [
+              rawId,
+              data.employee_code,
+              data.email,
+              codeToQuery,
+              emailToQuery,
+            ]);
+            resolvedUuidCache.set(cacheKey, data.id);
+            return data.id;
+          }
         }
       }
 
       if (emailToQuery) {
-        const { data } = await supabase
-          .from('employees')
-          .select('id')
-          .eq('email', emailToQuery)
-          .maybeSingle();
+        const builder = supabase.from('employees');
+        if (builder && typeof builder.select === 'function') {
+          const { data } = await builder
+            .select('id, employee_code, email')
+            .eq('email', emailToQuery)
+            .maybeSingle();
 
-        if (data?.id && isValidUuid(data.id)) {
-          resolvedUuidCache.set(cacheKey, data.id);
-          return data.id;
+          if (data?.id && isValidUuid(data.id)) {
+            registerLiveEmployeeUuidAliases(data.id, [
+              rawId,
+              data.employee_code,
+              data.email,
+              emailToQuery,
+            ]);
+            resolvedUuidCache.set(cacheKey, data.id);
+            return data.id;
+          }
+        }
+      }
+
+      // Check candidate deterministic/hex UUIDs (e.g. seq=95 ...0095 vs ...005f) when non-test or uncached
+      const uuidCandidates = Array.from(
+        new Set(
+          [detCandidate, hexCandidate, isValidUuid(rawId) ? rawId : null].filter(
+            (v): v is string => Boolean(v && isValidUuid(v))
+          )
+        )
+      );
+      if (uuidCandidates.length > 0 && !isTestEnv()) {
+        const builder = supabase.from('employees');
+        if (builder && typeof builder.select === 'function') {
+          const { data } = await builder
+            .select('id, employee_code, email')
+            .in('id', uuidCandidates)
+            .limit(1);
+          const matchedRow = Array.isArray(data) ? data[0] : null;
+          if (matchedRow?.id && isValidUuid(matchedRow.id)) {
+            registerLiveEmployeeUuidAliases(matchedRow.id, [
+              rawId,
+              matchedRow.employee_code,
+              matchedRow.email,
+            ]);
+            resolvedUuidCache.set(cacheKey, matchedRow.id);
+            return matchedRow.id;
+          }
         }
       }
     } catch {
-      // Remote lookup failed; return null
+      // Remote lookup failed; fall through to syncResult / null
     }
   }
+
+  if (syncResult) return syncResult;
 
   if (isTestEnv() && rawId) {
     return rawId;

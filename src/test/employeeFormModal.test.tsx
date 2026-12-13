@@ -377,4 +377,110 @@ describe('EmployeeFormModal Component', () => {
     // Trigger should now show Bank Muamalat
     expect(bankCombobox).toHaveTextContent('Bank Muamalat');
   });
+
+  it('maintains identical locked modal geometry, resets scroll, centers active tab, and unifies section anatomy across all 5 tabs', () => {
+    render(
+      <EmployeeFormModal
+        isOpen={true}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+        initialTab="identitas"
+      />
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('overflow-hidden');
+    expect(dialog.className).not.toContain('overflow-y-auto');
+
+    const modalCard = screen.getByTestId('employee-form-modal-card');
+    const scrollBody = screen.getByTestId('employee-form-scroll-body');
+
+    // Locked height across mobile bottom sheet & desktop centered modal prevents jumping between tall and short tabs
+    expect(modalCard.className).toContain('h-[92dvh]');
+    expect(modalCard.className).toContain('max-h-[92dvh]');
+    expect(modalCard.className).toContain('md:h-[min(86dvh,760px)]');
+    expect(modalCard.className).toContain('md:max-h-[90dvh]');
+    expect(modalCard.className).toContain('w-full');
+    expect(modalCard.className).toContain('max-w-3xl');
+    expect(scrollBody.className).toContain('[scrollbar-gutter:stable]');
+
+    const baselineCardClassName = modalCard.className;
+
+    const tabsSpec = [
+      {
+        id: 'identitas',
+        tabName: /1\. Identitas Pokok/i,
+        footerLabel: 'Identitas Pokok',
+        heading: 'Identitas Diri & Gelar Akademik',
+      },
+      {
+        id: 'kepegawaian',
+        tabName: /2\. Kepegawaian & SK/i,
+        footerLabel: 'Kepegawaian & SK',
+        heading: 'Penempatan, SK Pengangkatan & Mesin Fingerprint',
+      },
+      {
+        id: 'kontak',
+        tabName: /3\. Kontak & Domisili/i,
+        footerLabel: 'Kontak & Domisili',
+        heading: 'Kontak Aktif & Domisili Pegawai',
+      },
+      {
+        id: 'keluarga_bank',
+        tabName: /4\. Keluarga & Bank/i,
+        footerLabel: 'Keluarga & Bank',
+        heading: 'Susunan Keluarga & Rekening Bank Gaji',
+      },
+      {
+        id: 'pendidikan',
+        tabName: /5\. Riwayat Pendidikan/i,
+        footerLabel: 'Riwayat Pendidikan',
+        heading: 'Riwayat Pendidikan & Kualifikasi Akademik',
+      },
+    ];
+
+    const scrollIntoViewMock = vi.fn();
+    tabsSpec.forEach((spec) => {
+      const tabBtn = screen.getByRole('tab', { name: spec.tabName });
+      tabBtn.scrollIntoView = scrollIntoViewMock;
+    });
+
+    for (const spec of tabsSpec) {
+      // Simulate scrolling down inside the form body before switching tab
+      scrollBody.scrollTop = 240;
+
+      const tabBtn = screen.getByRole('tab', { name: spec.tabName });
+      fireEvent.click(tabBtn);
+
+      // 1. Outer modal card class & fixed height remain 100% identical on every tab
+      expect(modalCard.className).toBe(baselineCardClassName);
+
+      // 2. Scroll body resets cleanly to top on tab switch
+      expect(scrollBody.scrollTop).toBe(0);
+
+      // 3. Proper ARIA tabpanel wiring & active tab state
+      expect(tabBtn).toHaveAttribute('aria-selected', 'true');
+      expect(tabBtn).toHaveAttribute('aria-controls', `employee-tabpanel-${spec.id}`);
+      const panel = screen.getByRole('tabpanel');
+      expect(panel).toHaveAttribute('id', `employee-tabpanel-${spec.id}`);
+      expect(panel).toHaveAttribute('aria-labelledby', `employee-tab-${spec.id}`);
+
+      // 4. Unified section heading styling (nx-card-title) & grouped card structure across all 5 tabs
+      const headingEl = screen.getByText(spec.heading).closest('h3');
+      expect(headingEl).not.toBeNull();
+      expect(headingEl?.className).toContain('nx-card-title');
+      expect(panel.querySelector('.rounded-\\[16px\\]')).not.toBeNull();
+
+      // 5. Footer displays clean formatted tab label (never raw snake_case like "Keluarga Bank")
+      const footerStatus = screen.getByText(/Bagian aktif:/i).parentElement;
+      expect(footerStatus).toHaveTextContent(`Bagian aktif:${spec.footerLabel}`);
+    }
+
+    // Active tab pill centers smoothly during navigation
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({
+      behavior: 'smooth',
+      inline: 'center',
+      block: 'nearest',
+    });
+  });
 });

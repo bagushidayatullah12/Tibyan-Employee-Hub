@@ -12,10 +12,12 @@ import {
 } from 'lucide-react';
 import { useNativeModalStore } from '@/stores/useNativeModalStore';
 import { useUIStore } from '@/stores/useUIStore';
+import { useOverlayBackHandler } from '@/hooks/useOverlayBackHandler';
 import { ModalPortal } from '@/components/common';
+import { runAnimeModalEntrance, schedulePostLayoutFrame } from '@/utils/motionEngine';
 
 export const NativeModal: React.FC = () => {
-  const { isOpen, options, handleConfirm, handleCancel } = useNativeModalStore();
+  const { isOpen, options, handleConfirm, handleSecondary, handleCancel } = useNativeModalStore();
   const { locale } = useUIStore();
   const isAr = locale === 'ar';
 
@@ -31,6 +33,10 @@ export const NativeModal: React.FC = () => {
       setInputValue(options.promptDefaultValue || '');
       setInputError(false);
 
+      const cancelEntrance = schedulePostLayoutFrame(() =>
+        runAnimeModalEntrance(dialogRef.current)
+      );
+
       const timer = setTimeout(() => {
         if (options.type === 'prompt') {
           inputRef.current?.focus();
@@ -40,6 +46,7 @@ export const NativeModal: React.FC = () => {
       }, 20);
 
       return () => {
+        cancelEntrance();
         clearTimeout(timer);
         const prev = previousFocusRef.current;
         if (prev && typeof prev.focus === 'function' && prev.isConnected) {
@@ -49,11 +56,20 @@ export const NativeModal: React.FC = () => {
     }
   }, [isOpen, options]);
 
+  useOverlayBackHandler({
+    isOpen,
+    onClose: handleCancel,
+    id: 'native-modal-dialog',
+    priority: 40,
+  });
+
   // Handle Escape & focus trap
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         handleCancel();
         return;
       }
@@ -81,6 +97,7 @@ export const NativeModal: React.FC = () => {
   if (!isOpen || !options) return null;
 
   const isPrompt = options.type === 'prompt';
+  const isChoice = options.type === 'choice';
   const isConfirm =
     options.type === 'confirm' || options.type === 'warning' || options.type === 'danger';
   const isDanger = options.type === 'danger';
@@ -99,39 +116,40 @@ export const NativeModal: React.FC = () => {
     switch (options.type) {
       case 'success':
         return (
-          <div className="mx-auto mb-5 w-28 h-28 rounded-full bg-[var(--nx-success-bg)] text-[var(--nx-success)] flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-10 h-10 stroke-[1.5]" />
+          <div className="mx-auto mb-4 nx-sheet-icon-medallion w-16 h-16 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-7 h-7 stroke-[1.6]" />
           </div>
         );
       case 'warning':
         return (
-          <div className="mx-auto mb-5 w-28 h-28 rounded-full bg-[var(--nx-warning-bg)] text-[var(--nx-warning)] flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-10 h-10 stroke-[1.5]" />
+          <div className="mx-auto mb-4 nx-sheet-icon-medallion w-16 h-16 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-7 h-7 stroke-[1.6]" />
           </div>
         );
       case 'danger':
         return (
-          <div className="mx-auto mb-5 w-28 h-28 rounded-full bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] flex items-center justify-center shrink-0">
-            <AlertOctagon className="w-10 h-10 stroke-[1.5]" />
+          <div className="mx-auto mb-4 nx-sheet-icon-medallion w-16 h-16 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] flex items-center justify-center shrink-0">
+            <AlertOctagon className="w-7 h-7 stroke-[1.6]" />
           </div>
         );
       case 'prompt':
         return (
-          <div className="mx-auto mb-5 w-28 h-28 rounded-full bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-            <HelpCircle className="w-10 h-10 stroke-[1.5]" />
+          <div className="mx-auto mb-4 nx-sheet-icon-medallion w-16 h-16 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] flex items-center justify-center shrink-0">
+            <HelpCircle className="w-7 h-7 stroke-[1.6]" />
           </div>
         );
       case 'confirm':
+      case 'choice':
         return (
-          <div className="mx-auto mb-5 w-28 h-28 rounded-full bg-[var(--nx-field)] text-[var(--nx-text)] flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-10 h-10 stroke-[1.5]" />
+          <div className="mx-auto mb-4 nx-sheet-icon-medallion w-16 h-16 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-7 h-7 stroke-[1.6]" />
           </div>
         );
       case 'info':
       default:
         return (
-          <div className="mx-auto mb-5 w-28 h-28 rounded-full bg-[var(--nx-info-bg)] text-[var(--nx-info)] flex items-center justify-center shrink-0">
-            <Info className="w-10 h-10 stroke-[1.5]" />
+          <div className="mx-auto mb-4 nx-sheet-icon-medallion w-16 h-16 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] flex items-center justify-center shrink-0">
+            <Info className="w-7 h-7 stroke-[1.6]" />
           </div>
         );
     }
@@ -145,7 +163,7 @@ export const NativeModal: React.FC = () => {
     <ModalPortal>
       {/* Solid scrim without blur */}
       <div
-        className="fixed inset-0 z-[120] bg-black/45 animate-in fade-in duration-150"
+        className="fixed inset-0 z-[160] bg-black/45 animate-in fade-in duration-150"
         onClick={() => {
           if (!isDanger) {
             handleCancel();
@@ -162,7 +180,7 @@ export const NativeModal: React.FC = () => {
         aria-labelledby="native-modal-title"
         aria-describedby="native-modal-description"
         tabIndex={-1}
-        className="fixed inset-x-0 bottom-0 z-[121] mx-auto w-full max-w-[520px] max-h-[90dvh] overflow-y-auto rounded-t-[32px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] px-6 pb-[calc(24px+var(--safe-bottom))] pt-3 shadow-[var(--nx-shadow-float)] animate-in fade-in slide-in-from-bottom duration-[320ms] md:inset-auto md:left-1/2 md:top-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:max-w-[480px] md:rounded-[28px] md:p-7 md:shadow-[var(--nx-shadow-menu)] md:slide-in-from-bottom-0 md:zoom-in-95 focus:outline-none"
+        className="fixed inset-x-0 bottom-0 z-[161] mx-auto w-full max-w-[520px] max-h-[90dvh] overflow-y-auto rounded-t-[32px] bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] px-6 pb-[calc(24px+var(--safe-bottom))] pt-3 shadow-[var(--nx-shadow-float)] animate-in fade-in slide-in-from-bottom duration-320 md:inset-auto md:left-1/2 md:top-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:max-w-[480px] md:rounded-[28px] md:p-7 md:shadow-[var(--nx-shadow-menu)] md:slide-in-from-bottom-0 md:zoom-in-95 focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile sheet handle */}
@@ -171,29 +189,29 @@ export const NativeModal: React.FC = () => {
           aria-hidden="true"
         />
 
-        {/* Close X icon */}
+        {/* Close X icon — strictly dismisses / cancels action */}
         <button
           type="button"
           onClick={handleCancel}
-          className="absolute top-4 end-4 h-9 w-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:bg-[var(--nx-surface-pressed)] hover:text-[var(--nx-text)] inline-flex items-center justify-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus)] cursor-pointer"
+          className="absolute top-4 end-4 h-9 w-9 rounded-full bg-[var(--nx-field)] text-[var(--nx-ink)] hover:bg-[var(--nx-surface-pressed)] inline-flex items-center justify-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus)] cursor-pointer"
           aria-label={isAr ? 'إغلاق' : 'Tutup'}
         >
           <X className="w-4 h-4" />
         </button>
 
         <form onSubmit={onConfirmClick} className="pt-2">
-          {renderIcon()}
+          <div data-nx-modal-icon="true">{renderIcon()}</div>
 
           <h3
             id="native-modal-title"
-            className="text-center text-2xl [font-weight:var(--nx-display-weight,300)] text-[var(--nx-text)] tracking-tight leading-[1.2]"
+            className="text-center text-lg sm:text-xl [font-weight:var(--nx-display-weight,700)] text-[var(--nx-ink)] tracking-tight leading-snug"
           >
             {options.title || (isAr ? 'إشعار' : 'Informasi')}
           </h3>
 
           <p
             id="native-modal-description"
-            className="mx-auto mt-3 max-w-[34ch] text-center text-[15px] text-[var(--nx-text-2)] leading-relaxed whitespace-pre-wrap break-words"
+            className="mx-auto mt-2.5 max-w-[36ch] text-center text-[13px] sm:text-sm text-[var(--nx-ink)] opacity-80 leading-relaxed whitespace-pre-wrap break-words"
           >
             {options.message}
           </p>
@@ -211,14 +229,14 @@ export const NativeModal: React.FC = () => {
                 }}
                 placeholder={options.promptPlaceholder}
                 aria-invalid={inputError}
-                className={`w-full min-h-[48px] px-4 py-3 text-[15px] rounded-[20px] bg-[var(--nx-field)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] transition-colors focus:outline-none focus:ring-2 ${
+                className={`w-full min-h-[44px] px-4 py-2.5 text-[13px] sm:text-sm rounded-[20px] bg-[var(--nx-field)] text-[var(--nx-ink)] placeholder:text-[var(--nx-text-3)] transition-colors focus:outline-none focus:ring-2 ${
                   inputError
-                    ? 'ring-2 ring-[var(--nx-danger)] focus:ring-[var(--nx-danger)]'
+                    ? 'ring-2 ring-[var(--nx-ink)] focus:ring-[var(--nx-ink)]'
                     : 'focus:ring-[var(--nx-focus)]'
                 }`}
               />
               {inputError && (
-                <p className="text-xs text-[var(--nx-danger)] font-medium mt-1.5 text-start">
+                <p className="text-xs text-[var(--nx-ink)] font-medium mt-1.5 text-start">
                   {isAr ? 'هذا الحقل مطلوب' : 'Kolom ini wajib diisi'}
                 </p>
               )}
@@ -226,19 +244,29 @@ export const NativeModal: React.FC = () => {
           )}
 
           {/* Actions Footer */}
-          <div className="mt-7 flex flex-col items-center gap-3">
+          <div className="mt-6 flex flex-col items-center gap-2.5">
             <button
               type="submit"
-              className={`w-[70%] min-w-[200px] h-12 px-6 text-[15px] font-medium rounded-full transition-[transform,opacity] duration-[160ms] active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus)] cursor-pointer ${confirmBtnClass}`}
+              className={`w-[70%] min-w-[180px] h-10 px-5 text-[13px] sm:text-sm font-semibold rounded-full transition-[transform,opacity] duration-160 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus)] cursor-pointer ${confirmBtnClass}`}
             >
               {options.confirmText || (isAr ? 'موافق' : 'Mengerti')}
             </button>
 
-            {(isConfirm || isPrompt) && (
+            {isChoice && options.secondaryText && (
+              <button
+                type="button"
+                onClick={handleSecondary}
+                className="w-[70%] min-w-[180px] h-9 px-5 text-[13px] sm:text-sm font-semibold rounded-full border border-[var(--nx-hairline-strong)] bg-[var(--nx-field)] text-[var(--nx-ink)] hover:bg-[var(--nx-surface-pressed)] transition-[transform,colors] duration-160 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus)] cursor-pointer"
+              >
+                {options.secondaryText}
+              </button>
+            )}
+
+            {(isConfirm || isChoice || isPrompt) && (
               <button
                 type="button"
                 onClick={handleCancel}
-                className="text-[15px] font-medium text-[var(--nx-text)] underline underline-offset-4 hover:opacity-75 transition-opacity py-1.5 px-3 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus)] cursor-pointer"
+                className="h-9 px-4 text-[13px] sm:text-sm font-medium text-[var(--nx-ink)] underline underline-offset-4 hover:opacity-75 transition-opacity rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus)] cursor-pointer"
               >
                 {options.cancelText || (isAr ? 'إلغاء' : 'Batal')}
               </button>

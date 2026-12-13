@@ -236,7 +236,7 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
           <AdminDashboardPage />
         </MemoryRouter>
       );
-      expect(screen.getByText('Dashboard Administrasi Sistem')).toBeInTheDocument();
+      expect(await screen.findByText('Dashboard Administrasi Sistem', {}, { timeout: 5000 })).toBeInTheDocument();
       cleanup();
 
       // Render Sidebar: verify all modules exist
@@ -292,7 +292,7 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
           <AdminDashboardPage />
         </MemoryRouter>
       );
-      expect(screen.getByText('Dashboard Gabungan Yayasan')).toBeInTheDocument();
+      expect(await screen.findByText('Dashboard Gabungan Yayasan', {}, { timeout: 5000 })).toBeInTheDocument();
       cleanup();
 
       // Direct URL check: /payroll_import must be DENIED for Pembina (only Admin Payroll/Super Admin)
@@ -326,7 +326,7 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
           <AdminDashboardPage />
         </MemoryRouter>
       );
-      expect(screen.getByText('Dashboard Operasional HR')).toBeInTheDocument();
+      expect(await screen.findByText('Dashboard Operasional HR', {}, { timeout: 5000 })).toBeInTheDocument();
       expect(screen.queryByText('Dashboard Gabungan Yayasan')).not.toBeInTheDocument();
       cleanup();
 
@@ -342,10 +342,9 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
       expect(screen.getByTestId('scope-guard-denied')).toBeInTheDocument();
       cleanup();
 
-      // Branch Isolation check: trying to switch to unauthorized branch is rejected
+      // Cross-branch HR authority check: Admin HR can inspect both Ikhwan & Akhwat branches
       const switched = useAuthStore.getState().switchInstitution(DEFAULT_INSTITUTIONS[1].id);
-      expect(switched).toBe(false);
-      expect(useAuthStore.getState().error).toContain('Akses ditolak');
+      expect(switched).toBe(true);
     });
 
     it('executes full smoke flow for Admin Payroll (institution payroll, no attendance management)', async () => {
@@ -359,7 +358,7 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
           <AdminDashboardPage />
         </MemoryRouter>
       );
-      expect(screen.getByText('Dashboard Payroll & Paycheck')).toBeInTheDocument();
+      expect(await screen.findByText('Dashboard Payroll & Paycheck', {}, { timeout: 5000 })).toBeInTheDocument();
       cleanup();
 
       // Direct URL check: /attendance must be DENIED for Admin Payroll
@@ -373,6 +372,11 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
       expect(screen.queryByTestId('attendance-page')).not.toBeInTheDocument();
       expect(screen.getByTestId('scope-guard-denied')).toBeInTheDocument();
       cleanup();
+
+      // Branch Isolation check: Admin Payroll cannot switch to another branch
+      const switched = useAuthStore.getState().switchInstitution(DEFAULT_INSTITUTIONS[1].id);
+      expect(switched).toBe(false);
+      expect(useAuthStore.getState().error).toContain('Akses ditolak');
     });
 
     it('executes full smoke flow for Pimpinan Pesantren (branch leader dashboard)', async () => {
@@ -386,7 +390,7 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
           <AdminDashboardPage />
         </MemoryRouter>
       );
-      expect(screen.getByText('Dashboard Pimpinan Unit & Divisi')).toBeInTheDocument();
+      expect(await screen.findByText('Dashboard Pimpinan Unit & Divisi', {}, { timeout: 5000 })).toBeInTheDocument();
       cleanup();
 
       // Direct URL check: /migration must be DENIED
@@ -412,7 +416,7 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
           <AdminDashboardPage />
         </MemoryRouter>
       );
-      expect(screen.getByText('Dashboard Pimpinan Unit & Divisi')).toBeInTheDocument();
+      expect(await screen.findByText('Dashboard Pimpinan Unit & Divisi', {}, { timeout: 5000 })).toBeInTheDocument();
       cleanup();
 
       // Direct URL check: /audit must be DENIED
@@ -438,7 +442,7 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
           <AdminDashboardPage />
         </MemoryRouter>
       );
-      expect(screen.getByText('Dashboard Kepala Unit')).toBeInTheDocument();
+      expect(await screen.findByText('Dashboard Kepala Unit', {}, { timeout: 5000 })).toBeInTheDocument();
       cleanup();
 
       // Direct URL check: /payroll_import must be DENIED
@@ -464,7 +468,7 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
           <AdminDashboardPage />
         </MemoryRouter>
       );
-      expect(screen.getByText('Dashboard Rekrutmen & Pelamar')).toBeInTheDocument();
+      expect(await screen.findByText('Dashboard Rekrutmen & Pelamar', {}, { timeout: 5000 })).toBeInTheDocument();
       cleanup();
 
       // Direct URL check: /attendance must be DENIED
@@ -523,7 +527,8 @@ describe('Tahap 9 — Regression, UX, dan Accessibility Suite', () => {
           <AppShell />
         </MemoryRouter>
       );
-      // Admin sidebar must NOT exist for regular pegawai
+      // Wait for lazy EmployeeShell to mount, then confirm Admin sidebar does NOT exist for regular pegawai
+      await screen.findByText(fixture.profile.full_name, {}, { timeout: 5000 });
       expect(screen.queryByTestId('admin-sidebar')).not.toBeInTheDocument();
       cleanup();
     });

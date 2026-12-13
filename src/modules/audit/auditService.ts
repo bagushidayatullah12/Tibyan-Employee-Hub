@@ -1,7 +1,35 @@
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import * as supabaseModule from '../../lib/supabase';
+import { isTestEnv } from '../../utils/uuid';
+
+async function canUseAuthenticatedCloud(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  try {
+    const checker = supabaseModule.hasAuthenticatedSupabaseSession;
+    if (typeof checker === 'function') {
+      return await checker();
+    }
+  } catch {
+    // Partial test mocks of lib/supabase may omit hasAuthenticatedSupabaseSession
+  }
+  return true;
+}
 import type { AuditLog, AuditLogFilter } from '../../types/audit';
 
 export const AUDIT_STORAGE_KEY = 'tibyan_audit_logs';
+const LEGACY_MOCK_AUDIT_IDS = new Set([
+  'aud-001',
+  'aud-002',
+  'aud-003',
+  'aud-004',
+  'aud-005',
+  'aud-006',
+  'aud-007',
+  'aud-008',
+]);
+
+const useLiveAuditMode = (): boolean =>
+  !import.meta.env.DEV || (isSupabaseConfigured() && !isTestEnv());
 
 interface RawAuditDbRow {
   id: string;
@@ -22,7 +50,7 @@ interface RawAuditDbRow {
   } | null;
 }
 
-export const INITIAL_AUDIT_LOGS: AuditLog[] = [
+export const INITIAL_AUDIT_LOGS: AuditLog[] = import.meta.env.DEV ? [
   {
     id: 'aud-001',
     action: 'LOGIN_SUCCESS',
@@ -182,24 +210,38 @@ export const INITIAL_AUDIT_LOGS: AuditLog[] = [
     ip_address: '192.168.1.1',
     created_at: new Date(Date.now() - 345600000).toISOString(),
   },
-];
+] : [];
 
 export function getStoredAuditLogs(): AuditLog[] {
-  if (typeof window === 'undefined') return [...INITIAL_AUDIT_LOGS];
+  const liveMode = useLiveAuditMode();
+  if (typeof window === 'undefined') return liveMode ? [] : [...INITIAL_AUDIT_LOGS];
   try {
     const raw = localStorage.getItem(AUDIT_STORAGE_KEY);
     if (!raw) {
+      if (liveMode || !import.meta.env.DEV) return [];
       localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(INITIAL_AUDIT_LOGS));
       return [...INITIAL_AUDIT_LOGS];
     }
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+    if (Array.isArray(parsed)) {
+      if (liveMode) {
+        const cleaned = parsed.filter(
+          (l: AuditLog) => l && l.id && !LEGACY_MOCK_AUDIT_IDS.has(String(l.id).toLowerCase())
+        );
+        if (cleaned.length !== parsed.length) {
+          localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(cleaned));
+        }
+        return cleaned;
+      }
+      if (parsed.length > 0) {
+        return parsed;
+      }
     }
+    if (liveMode || !import.meta.env.DEV) return [];
     localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(INITIAL_AUDIT_LOGS));
     return [...INITIAL_AUDIT_LOGS];
   } catch {
-    return [...INITIAL_AUDIT_LOGS];
+    return liveMode || !import.meta.env.DEV ? [] : [...INITIAL_AUDIT_LOGS];
   }
 }
 
@@ -256,7 +298,7 @@ export const auditService = {
    * Resilient to offline / local dev mode with graceful fallback to stored logs.
    */
   async getAuditLogs(filter: AuditLogFilter = {}): Promise<AuditLog[]> {
-    if (!isSupabaseConfigured()) {
+    if (!(await canUseAuthenticatedCloud())) {
       const localLogs = getStoredAuditLogs();
       return filterAndSortLocalLogs(localLogs, filter);
     }
@@ -298,7 +340,7 @@ export const auditService = {
       }
 
       const { data, error } = await query;
-      if (!error && data && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         const raw = data as unknown as RawAuditDbRow[];
         cloudLogs = raw.map((r) => ({
           ...r,
@@ -309,11 +351,12 @@ export const auditService = {
       cloudLogs = null;
     }
 
-    // Determine dataset: cloud logs or local offline fallback
-    let allLogs = cloudLogs !== null && cloudLogs.length > 0 ? cloudLogs : getStoredAuditLogs();
+    // In live/production mode, empty Supabase result is valid (0 rows) and must never fall back to mock logs
+    const useCloudEmpty = cloudLogs !== null && (cloudLogs.length > 0 || useLiveAuditMode());
+    let allLogs = useCloudEmpty ? (cloudLogs as AuditLog[]) : getStoredAuditLogs();
 
     // If local fallback was used, apply filters in-memory
-    if (cloudLogs === null || cloudLogs.length === 0) {
+    if (!useCloudEmpty) {
       if (filter.actorId) {
         allLogs = allLogs.filter((l) => l.actor_id === filter.actorId);
       }
@@ -357,7 +400,7 @@ export const auditService = {
    * Get single audit log record by ID
    */
   async getAuditLogById(id: string): Promise<AuditLog | null> {
-    if (!isSupabaseConfigured()) {
+    if (!(await canUseAuthenticatedCloud())) {
       const localLogs = getStoredAuditLogs();
       return localLogs.find((l) => l.id === id) || null;
     }
@@ -412,7 +455,7 @@ export const auditService = {
     saveStoredAuditLogs([newLog, ...current]);
 
     // 2. Sync to Supabase in background without throwing
-    if (isSupabaseConfigured()) {
+    if (await canUseAuthenticatedCloud()) {
       try {
         const actorUuid =
           newLog.actor_id && validUuidRegex.test(newLog.actor_id) ? newLog.actor_id : null;

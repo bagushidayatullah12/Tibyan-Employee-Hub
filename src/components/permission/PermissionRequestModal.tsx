@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useRef } from 'react';
 import {
   ClockAlert,
   Building2,
@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { ModalPortal } from '../common/ModalPortal';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import {
   type PermissionTypeCode,
   PERMISSION_TYPES_METADATA,
@@ -19,8 +20,7 @@ import {
 import { permissionService } from '../../services/permissionService';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
-import { getStoredEmployees } from '../../modules/employees/initialEmployees';
-import { mockCurrentUser } from '../../data/mockData';
+import { useActorDivisionContext } from '../../hooks/useActorDivisionContext';
 
 interface PermissionRequestModalProps {
   isOpen: boolean;
@@ -46,27 +46,34 @@ export function PermissionRequestModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
 
-  // Resolve matching employee to get division & unit info
-  const currentEmployee = useMemo(() => {
-    const list = getStoredEmployees();
-    return (
-      list.find(
-        (e) =>
-          (profile?.employee_id && e.id === profile.employee_id) ||
-          (profile?.email && e.email?.toLowerCase() === profile.email.toLowerCase()) ||
-          (profile?.full_name && e.full_name?.toLowerCase() === profile.full_name.toLowerCase())
-      ) || null
-    );
-  }, [profile]);
+  const handleClose = () => {
+    setErrorMsg(null);
+    setIsSuccess(false);
+    setAlsoSkipFingerprint(false);
+    onClose();
+  };
 
-  const employeeName = currentEmployee?.full_name || profile?.full_name || mockCurrentUser.fullName;
-  const employeeCode = currentEmployee?.employee_code || mockCurrentUser.employeeCode || 'TYB-EMP-001';
-  const divisionId = currentEmployee?.primary_assignment?.division?.id || 'div-dik';
-  const divisionName = currentEmployee?.primary_assignment?.division?.name || 'Pendidikan & Pengajaran';
-  const unitId = currentEmployee?.primary_assignment?.unit?.id || 'u-dik-kur';
-  const unitName = currentEmployee?.primary_assignment?.unit?.name || 'Kurikulum & Guru MTs/MA';
-  const positionName = currentEmployee?.primary_assignment?.position?.name || 'Guru';
+  useDialogAccessibility({
+    isOpen,
+    onClose: handleClose,
+    containerRef: dialogCardRef,
+  });
+
+  // Resolve matching employee & division reactively (syncs on tibyan:employees-updated)
+  const {
+    employee: currentEmployee,
+    divisionId,
+    divisionName,
+    unitId,
+    unitName,
+    positionName,
+  } = useActorDivisionContext();
+
+  const employeeId = profile?.employee_id || currentEmployee?.id || '';
+  const employeeName = currentEmployee?.full_name || profile?.full_name || '';
+  const employeeCode = currentEmployee?.employee_code || '-';
   const institutionId = currentEmployee?.institution_id || activeInstitution?.id || '11111111-1111-1111-1111-111111111111';
   const institutionName = activeInstitution?.name || 'Ponpes At Tibyan Ikhwan';
 
@@ -86,7 +93,7 @@ export function PermissionRequestModal({
     setIsSubmitting(true);
     try {
       await permissionService.createPermission({
-        employee_id: currentEmployee?.id || profile?.employee_id || 'emp-current',
+        employee_id: employeeId || profile?.email || 'emp-current',
         employee_code: employeeCode,
         employee_name: employeeName,
         institution_id: institutionId,
@@ -115,13 +122,6 @@ export function PermissionRequestModal({
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  const handleClose = () => {
-    setErrorMsg(null);
-    setIsSuccess(false);
-    setAlsoSkipFingerprint(false);
-    onClose();
   };
 
   // Dynamic submit button label and approval notice
@@ -179,7 +179,9 @@ export function PermissionRequestModal({
         onClick={handleClose}
       >
         <div
-          className="relative w-full max-w-xl bg-[var(--nx-surface)] text-[var(--nx-text)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden flex flex-col max-h-[92dvh] my-auto animate-in fade-in zoom-in-95 duration-200"
+          ref={dialogCardRef}
+          tabIndex={-1}
+          className="relative w-full max-w-xl bg-[var(--nx-surface)] text-[var(--nx-ink)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden flex flex-col max-h-[92dvh] my-auto animate-in fade-in zoom-in-95 duration-200 focus:outline-none"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Mobile Sheet Handle Pill */}
@@ -188,17 +190,15 @@ export function PermissionRequestModal({
           {/* Modal Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--nx-hairline)] bg-[var(--nx-surface)] shrink-0">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-                <ClockAlert className="w-5 h-5" />
-              </div>
+              <ClockAlert className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
               <div className="min-w-0">
                 <h2
                   id="permission-modal-title"
-                  className="text-lg font-medium text-[var(--nx-text)] truncate"
+                  className="text-lg font-medium text-[var(--nx-ink)] truncate"
                 >
                   {isAr ? 'تقديم طلب استئذان رسمي' : 'Formulir Permohonan Izin Pegawai'}
                 </h2>
-                <p className="text-xs text-[var(--nx-text-2)] mt-0.5 truncate">
+                <p className="text-xs text-[var(--nx-ink)] mt-0.5 truncate">
                   {isAr
                     ? 'سير العمل التلقائي وفق الضوابط الشرعية والإدارية للمعهد'
                     : `Divisi: ${divisionName} (${unitName})`}
@@ -209,7 +209,7 @@ export function PermissionRequestModal({
               type="button"
               onClick={handleClose}
               aria-label={isAr ? 'إغلاق' : 'Tutup'}
-              className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer shrink-0"
+              className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--nx-field)] text-[var(--nx-ink)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -218,13 +218,11 @@ export function PermissionRequestModal({
           {/* Modal Content */}
           {isSuccess ? (
             <div className="p-8 text-center space-y-3 bg-[var(--nx-surface)]">
-              <div className="w-16 h-16 rounded-full bg-[var(--nx-success-bg)] text-[var(--nx-success)] flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-8 h-8" />
-              </div>
-              <h3 className="text-lg font-medium text-[var(--nx-text)]">
+              <CheckCircle2 className="w-10 h-10 text-[var(--nx-ink)] mx-auto" />
+              <h3 className="text-lg font-medium text-[var(--nx-ink)]">
                 {isAr ? 'تم إرسال طلب الاستئذان بنجاح!' : 'Permohonan Izin Berhasil Terkirim!'}
               </h3>
-              <p className="text-xs text-[var(--nx-text-2)] max-w-sm mx-auto leading-relaxed">
+              <p className="text-xs text-[var(--nx-ink)] max-w-sm mx-auto leading-relaxed">
                 Permohonan Anda telah masuk ke antrean otorisasi sesuai jenis izin yang dipilih. Anda dapat memantau status persetujuan secara langsung.
               </p>
             </div>
@@ -233,20 +231,20 @@ export function PermissionRequestModal({
               <div className="p-6 overflow-y-auto space-y-4 flex-1">
                 {/* Error Message */}
                 {errorMsg && (
-                  <div className="p-3.5 rounded-[16px] bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] text-xs flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  <div className="p-3.5 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-[var(--nx-ink)]" />
                     <span>{errorMsg}</span>
                   </div>
                 )}
 
                 {/* Dynamic Approval Authority Notice */}
-                <div className="p-4 rounded-[20px] bg-[var(--nx-field)] flex items-start gap-3 text-[var(--nx-text)]">
-                  <NoticeIcon className="w-5 h-5 shrink-0 mt-0.5 text-[var(--nx-brand)]" />
+                <div className="p-4 rounded-[20px] bg-[var(--nx-field)] flex items-start gap-3 text-[var(--nx-ink)]">
+                  <NoticeIcon className="w-5 h-5 shrink-0 mt-0.5 text-[var(--nx-ink)]" />
                   <div className="text-xs space-y-1">
                     <div className="font-semibold">
                       {approvalNotice.title}
                     </div>
-                    <div className="text-[var(--nx-text-2)] leading-relaxed">
+                    <div className="text-[var(--nx-ink)] leading-relaxed">
                       {approvalNotice.description}
                     </div>
                   </div>
@@ -254,8 +252,8 @@ export function PermissionRequestModal({
 
                 {/* 1. Pilih Jenis Izin (4 Jenis Resmi) */}
                 <div className="space-y-2">
-                  <label className="text-[13px] font-medium text-[var(--nx-text)] block">
-                    Pilih Jenis Izin <span className="text-[var(--nx-danger)]">*</span>
+                  <label className="text-[13px] font-medium text-[var(--nx-ink)] block">
+                    Pilih Jenis Izin <span className="text-[var(--nx-ink)]">*</span>
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {(Object.keys(PERMISSION_TYPES_METADATA) as PermissionTypeCode[]).map((code) => {
@@ -285,20 +283,20 @@ export function PermissionRequestModal({
                             className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                               isSelected
                                 ? 'bg-[var(--nx-ink)] text-[var(--nx-on-ink)]'
-                                : 'bg-[var(--nx-field)] text-[var(--nx-text-2)]'
+                                : 'bg-[var(--nx-field)] text-[var(--nx-ink)]'
                             }`}
                           >
                             <IconComponent className="w-4 h-4" />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <span className="text-xs font-semibold leading-tight text-[var(--nx-text)] block">
+                            <span className="text-xs font-semibold leading-tight text-[var(--nx-ink)] block">
                               {meta.labelId}
                             </span>
-                            <div className="text-[11px] mt-1 line-clamp-2 leading-tight text-[var(--nx-text-2)]">
+                            <div className="text-[11px] mt-1 line-clamp-2 leading-tight text-[var(--nx-ink)]">
                               {meta.descriptionId}
                             </div>
                             <div className="mt-2">
-                              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)]">
+                              <span className="text-[10px] font-semibold text-[var(--nx-ink)]">
                                 Approval: {meta.approverLabel}
                               </span>
                             </div>
@@ -311,20 +309,20 @@ export function PermissionRequestModal({
 
                 {/* Opsi Khusus: Izin Meninggalkan Komplek Pesantren -> Pilihan Izin Tidak Fingerprint */}
                 {selectedType === 'leave_campus' && (
-                  <div className="p-4 rounded-[20px] bg-[var(--nx-gold-wash)] border border-[var(--nx-hairline)] flex items-start gap-3">
+                  <div className="p-4 rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] flex items-start gap-3">
                     <input
                       type="checkbox"
                       id="also-skip-fingerprint"
                       checked={alsoSkipFingerprint}
                       onChange={(e) => setAlsoSkipFingerprint(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 rounded accent-[var(--nx-brand)] cursor-pointer"
+                      className="mt-0.5 w-4 h-4 rounded accent-[var(--nx-ink)] cursor-pointer"
                     />
                     <label htmlFor="also-skip-fingerprint" className="cursor-pointer select-none space-y-1 text-xs flex-1">
-                      <div className="font-semibold text-[var(--nx-text)] flex items-center gap-1.5">
-                        <Fingerprint className="w-4 h-4 text-[var(--nx-gold-ink)]" />
+                      <div className="font-semibold text-[var(--nx-ink)] flex items-center gap-1.5">
+                        <Fingerprint className="w-4 h-4 text-[var(--nx-ink)]" />
                         <span>Sertakan Pilihan Izin Tidak Fingerprint (Dispensasi Mesin Solution P208)</span>
                       </div>
-                      <p className="text-[var(--nx-text-2)] leading-relaxed">
+                      <p className="text-[var(--nx-ink)] leading-relaxed">
                         Centang opsi ini jika selama meninggalkan komplek pesantren Anda juga tidak dapat melakukan tapping presensi fingerprint Solution P208.
                       </p>
                     </label>
@@ -334,16 +332,16 @@ export function PermissionRequestModal({
                 {/* 2. Tanggal Izin */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] space-y-1.5">
-                    <label className="text-xs font-medium text-[var(--nx-text-2)] flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                    <label className="text-xs font-medium text-[var(--nx-ink)] flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                       <span>Tanggal Pelaksanaan</span>
-                      <span className="text-[var(--nx-danger)]">*</span>
+                      <span className="text-[var(--nx-ink)]">*</span>
                     </label>
                     <input
                       type="date"
                       value={date}
                       onChange={(e) => setDate(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                      className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
                       required
                     />
                   </div>
@@ -352,54 +350,54 @@ export function PermissionRequestModal({
                   {currentMeta.requiresTimeRange ? (
                     <div className="grid grid-cols-2 gap-2.5">
                       <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] space-y-1.5">
-                        <label className="text-xs font-medium text-[var(--nx-text-2)] flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-[var(--nx-brand)]" />
+                        <label className="text-xs font-medium text-[var(--nx-ink)] flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-[var(--nx-ink)]" />
                           <span>Jam Keluar</span>
                         </label>
                         <input
                           type="time"
                           value={startTime}
                           onChange={(e) => setStartTime(e.target.value)}
-                          className="w-full px-2.5 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                          className="w-full px-2.5 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
                           required
                         />
                       </div>
                       <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] space-y-1.5">
-                        <label className="text-xs font-medium text-[var(--nx-text-2)] flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-[var(--nx-brand)]" />
+                        <label className="text-xs font-medium text-[var(--nx-ink)] flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-[var(--nx-ink)]" />
                           <span>Jam Kembali</span>
                         </label>
                         <input
                           type="time"
                           value={endTime}
                           onChange={(e) => setEndTime(e.target.value)}
-                          className="w-full px-2.5 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                          className="w-full px-2.5 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
                           required
                         />
                       </div>
                     </div>
                   ) : currentMeta.requiresArrivalTime ? (
                     <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] space-y-1.5">
-                      <label className="text-xs font-medium text-[var(--nx-text-2)] flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+                      <label className="text-xs font-medium text-[var(--nx-ink)] flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                         <span>Estimasi Jam Tiba</span>
-                        <span className="text-[var(--nx-danger)]">*</span>
+                        <span className="text-[var(--nx-ink)]">*</span>
                       </label>
                       <input
                         type="time"
                         value={endTime}
                         onChange={(e) => setEndTime(e.target.value)}
-                        className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                        className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
                         required
                       />
                     </div>
                   ) : (
                     <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] space-y-1.5">
-                      <label className="text-xs font-medium text-[var(--nx-text-2)] flex items-center gap-1.5">
-                        <Fingerprint className="w-3.5 h-3.5 text-[var(--nx-gold-ink)]" />
+                      <label className="text-xs font-medium text-[var(--nx-ink)] flex items-center gap-1.5">
+                        <Fingerprint className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                         <span>Cakupan Presensi</span>
                       </label>
-                      <div className="px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)]">
+                      <div className="px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)]">
                         Dispensasi presensi Solution P208 seharian penuh
                       </div>
                     </div>
@@ -408,11 +406,11 @@ export function PermissionRequestModal({
 
                 {/* 3. Alasan / Keperluan */}
                 <div className="space-y-1.5 pt-1">
-                  <label className="text-[13px] font-medium text-[var(--nx-text)] flex items-center justify-between">
+                  <label className="text-[13px] font-medium text-[var(--nx-ink)] flex items-center justify-between">
                     <span>
-                      Alasan / Keterangan Keperluan <span className="text-[var(--nx-danger)]">*</span>
+                      Alasan / Keterangan Keperluan <span className="text-[var(--nx-ink)]">*</span>
                     </span>
-                    <span className="text-xs text-[var(--nx-text-3)] font-normal">
+                    <span className="text-xs text-[var(--nx-ink)] font-normal">
                       Min. 5 karakter
                     </span>
                   </label>
@@ -421,7 +419,7 @@ export function PermissionRequestModal({
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="Jelaskan keperluan dinas atau alasan mendesak yang mendasari izin ini secara jelas..."
-                    className="w-full px-4 py-3 text-xs rounded-[20px] bg-[var(--nx-field)] border-0 text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)] resize-none leading-relaxed"
+                    className="w-full px-4 py-3 text-xs rounded-[20px] bg-[var(--nx-field)] border-0 text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)] resize-none leading-relaxed"
                     required
                   />
                 </div>
@@ -433,7 +431,7 @@ export function PermissionRequestModal({
                   type="button"
                   onClick={handleClose}
                   disabled={isSubmitting}
-                  className="h-11 px-5 rounded-full text-[13px] font-medium text-[var(--nx-text)] bg-[var(--nx-surface-pressed)] hover:opacity-90 transition-opacity cursor-pointer"
+                  className="h-11 px-5 rounded-full text-[13px] font-medium text-[var(--nx-ink)] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-field)] transition-colors cursor-pointer"
                 >
                   Batal
                 </button>

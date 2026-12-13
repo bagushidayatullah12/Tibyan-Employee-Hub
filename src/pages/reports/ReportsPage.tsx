@@ -11,12 +11,16 @@ import {
   Banknote,
   ShieldCheck,
   AlertTriangle,
+  Clock,
+  Award,
+  UserPlus,
 } from 'lucide-react';
 import type { ReportType, ReportFilterOptions } from '../../types/reports';
 import { reportService, ReportResult } from '../../modules/reports/reportService';
 import {
   exportToExcel,
   exportToCsv,
+  exportToPdf,
   triggerBrowserDownload,
 } from '../../modules/reports/reportExporter';
 import { isSuperAdmin } from '../../modules/auth/scopeResolver';
@@ -24,6 +28,7 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { PageHeader } from '../../components/common';
 import { NativeSelect } from '../../components/ui';
+import { TableRowSkeleton } from '../../components/feedback/LoadingSkeleton';
 import { useStaffMasterConfig } from '../../hooks/useStaffMasterConfig';
 
 export function ReportsPage() {
@@ -57,6 +62,9 @@ export function ReportsPage() {
     { id: 'contracts', labelId: 'Kontrak Kerja', labelAr: 'عقود العمل', icon: FileBadge },
     { id: 'leave', labelId: 'Rekap Izin & Cuti', labelAr: 'سجل الإجازات', icon: Calendar },
     { id: 'payroll', labelId: 'Penggajian & Paycheck', labelAr: 'كشف الرواتب', icon: Banknote },
+    { id: 'attendance', labelId: 'Presensi Harian', labelAr: 'تقرير الحضور', icon: Clock },
+    { id: 'performance', labelId: 'Penilaian Kinerja', labelAr: 'تقييم الأداء', icon: Award },
+    { id: 'recruitment', labelId: 'Rekrutmen Pelamar', labelAr: 'تقرير التوظيف', icon: UserPlus },
     { id: 'audit', labelId: 'Audit Trail & Keamanan', labelAr: 'سجل التدقيق', icon: ShieldCheck },
   ];
 
@@ -92,6 +100,15 @@ export function ReportsPage() {
           break;
         case 'payroll':
           res = await reportService.generatePayrollReport(combinedFilter, isPrivileged);
+          break;
+        case 'attendance':
+          res = await reportService.generateAttendanceReport(combinedFilter);
+          break;
+        case 'performance':
+          res = await reportService.generatePerformanceReport(combinedFilter);
+          break;
+        case 'recruitment':
+          res = await reportService.generateRecruitmentReport(combinedFilter);
           break;
         case 'audit':
           res = await reportService.generateAuditReport(combinedFilter);
@@ -151,6 +168,28 @@ export function ReportsPage() {
     }
   };
 
+  const handleExportPdf = () => {
+    if (!reportResult) return;
+    try {
+      setIsExporting(true);
+      const filename = `${reportResult.title.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`;
+      const branchName =
+        institutions.find((i) => i.id === filter.institutionId)?.name ||
+        'Seluruh Yayasan (Konsolidasian)';
+      const pdfBytes = exportToPdf(
+        reportResult.title,
+        reportResult.headers,
+        reportResult.rows,
+        `Cabang: ${branchName}`
+      );
+      triggerBrowserDownload(pdfBytes, filename, 'application/pdf');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghasilkan berkas PDF.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const handlePrint = () => {
     window.print();
   };
@@ -168,11 +207,11 @@ export function ReportsPage() {
           }
           icon={FileText}
           actions={
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 onClick={handlePrint}
                 disabled={isLoading || !reportResult || reportResult.rows.length === 0}
-                className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--nx-surface-raised)] text-[var(--nx-text)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-sunken)] transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="h-9 px-3.5 rounded-full text-xs sm:text-[13px] font-semibold bg-[var(--nx-surface-raised)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-sunken)] transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
                 title="Cetak Format A4"
               >
                 <Printer className="w-3.5 h-3.5" />
@@ -182,7 +221,7 @@ export function ReportsPage() {
               <button
                 onClick={handleExportCsv}
                 disabled={isLoading || !reportResult || reportResult.rows.length === 0}
-                className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--nx-surface-raised)] text-[var(--nx-text)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-sunken)] transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="h-9 px-3.5 rounded-full text-xs sm:text-[13px] font-semibold bg-[var(--nx-surface-raised)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-sunken)] transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
                 title="Ekspor CSV UTF-8"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -190,9 +229,19 @@ export function ReportsPage() {
               </button>
 
               <button
+                onClick={handleExportPdf}
+                disabled={isLoading || isExporting || !reportResult || reportResult.rows.length === 0}
+                className="h-9 px-3.5 rounded-full text-xs sm:text-[13px] font-semibold bg-[var(--nx-surface-raised)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-sunken)] transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
+                title="Unduh Laporan PDF Asli (Multi-halaman A4)"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>PDF (.pdf)</span>
+              </button>
+
+              <button
                 onClick={handleExportExcel}
                 disabled={isLoading || isExporting || !reportResult || reportResult.rows.length === 0}
-                className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--nx-brand)] text-white hover:opacity-95 transition-all inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="h-9 px-4 rounded-full text-xs sm:text-[13px] font-semibold bg-[var(--nx-brand)] text-white hover:opacity-95 transition-all inline-flex items-center gap-1.5 disabled:opacity-50"
                 title="Ekspor Spreadsheet Excel"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -211,7 +260,7 @@ export function ReportsPage() {
         <h1 className="text-lg font-bold mt-0.5">
           {reportResult?.title || 'LAPORAN EKSEKUTIF'}
         </h1>
-        <div className="text-xs text-gray-600 mt-1 flex justify-between">
+        <div className="text-xs text-black mt-1 flex justify-between">
           <span>
             Cabang:{' '}
             {institutions.find((i) => i.id === filter.institutionId)?.name || 'Seluruh Yayasan (Konsolidasian)'}
@@ -221,7 +270,7 @@ export function ReportsPage() {
       </div>
 
       {/* Report Types Navigation Tabs */}
-      <div className="flex items-center gap-1.5 p-1.5 bg-[var(--nx-surface-raised)] border border-[var(--nx-hairline)] rounded-full overflow-x-auto no-scrollbar w-fit max-w-full print:hidden">
+      <div className="flex items-center gap-1.5 p-1.5 bg-[var(--nx-surface)] border border-[var(--nx-hairline)] rounded-full overflow-x-auto no-scrollbar w-fit max-w-full print:hidden">
         {reportTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeReportType === tab.id;
@@ -234,10 +283,10 @@ export function ReportsPage() {
                 setActiveReportType(tab.id);
                 setStatusFilter('');
               }}
-              className={`flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-full transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none ${
+              className={`flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-full transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none ${
                 isActive
-                  ? 'bg-[#064e3b] text-white'
-                  : 'text-text-secondary hover:text-[var(--nx-text)] hover:bg-black/5 dark:hover:bg-white/5'
+                  ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
@@ -252,7 +301,7 @@ export function ReportsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
           {/* Branch Selector */}
           <div>
-            <label className="block text-[11px] font-semibold text-[var(--nx-text-muted)] mb-1">
+            <label className="block text-[11px] font-semibold text-[var(--nx-ink)] mb-1">
               Cabang Yayasan
             </label>
             <NativeSelect
@@ -272,7 +321,7 @@ export function ReportsPage() {
 
           {/* Unit Kerja Filter from Master Config */}
           <div>
-            <label className="block text-[11px] font-semibold text-[var(--nx-text-muted)] mb-1">
+            <label className="block text-[11px] font-semibold text-[var(--nx-ink)] mb-1">
               Unit Kerja
             </label>
             <NativeSelect
@@ -292,7 +341,7 @@ export function ReportsPage() {
 
           {/* Status Filter */}
           <div>
-            <label className="block text-[11px] font-semibold text-[var(--nx-text-muted)] mb-1">
+            <label className="block text-[11px] font-semibold text-[var(--nx-ink)] mb-1">
               Status Filter
             </label>
             <NativeSelect
@@ -344,32 +393,61 @@ export function ReportsPage() {
                   <option value="cancelled">Dibatalkan</option>
                 </>
               )}
+              {activeReportType === 'attendance' && (
+                <>
+                  <option value="present">Hadir Tepat Waktu</option>
+                  <option value="late">Terlambat</option>
+                  <option value="early_leave">Pulang Awal</option>
+                  <option value="absent">Alpa / Tidak Hadir</option>
+                  <option value="leave">Cuti</option>
+                  <option value="permit">Izin Resmi</option>
+                </>
+              )}
+              {activeReportType === 'performance' && (
+                <>
+                  <option value="released">Dirilis ke Pegawai</option>
+                  <option value="approved">Disetujui</option>
+                  <option value="submitted">Menunggu Persetujuan</option>
+                  <option value="draft">Draf</option>
+                </>
+              )}
+              {activeReportType === 'recruitment' && (
+                <>
+                  <option value="applied">Pelamar Baru</option>
+                  <option value="shortlist">Shortlist</option>
+                  <option value="interview">Wawancara</option>
+                  <option value="practical_test">Tes Praktik</option>
+                  <option value="hired">Diterima</option>
+                  <option value="converted">Dikonversi ke Pegawai</option>
+                  <option value="rejected">Ditolak</option>
+                </>
+              )}
             </NativeSelect>
           </div>
 
           {/* Date Range Start */}
           <div>
-            <label className="block text-[11px] font-semibold text-[var(--nx-text-muted)] mb-1">
+            <label className="block text-[11px] font-semibold text-[var(--nx-ink)] mb-1">
               Dari Tanggal
             </label>
             <input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="w-full px-3 py-1.5 rounded-full text-xs bg-[var(--nx-surface-sunken)] border border-[var(--nx-hairline-strong)] text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-brand)]"
+              className="w-full px-3 py-1.5 rounded-full text-xs bg-[var(--nx-surface-sunken)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-ink)]"
             />
           </div>
 
           {/* Date Range End */}
           <div>
-            <label className="block text-[11px] font-semibold text-[var(--nx-text-muted)] mb-1">
+            <label className="block text-[11px] font-semibold text-[var(--nx-ink)] mb-1">
               Sampai Tanggal
             </label>
             <input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="w-full px-3 py-1.5 rounded-full text-xs bg-[var(--nx-surface-sunken)] border border-[var(--nx-hairline-strong)] text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-brand)]"
+              className="w-full px-3 py-1.5 rounded-full text-xs bg-[var(--nx-surface-sunken)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-ink)]"
             />
           </div>
         </div>
@@ -377,14 +455,14 @@ export function ReportsPage() {
         {/* Search & Privacy Masking Checkbox */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[var(--nx-hairline)] text-xs">
           <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-[var(--nx-text-muted)] pointer-events-none absolute start-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[var(--nx-ink)] pointer-events-none absolute start-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && loadReport()}
               placeholder="Cari dalam laporan (nama, NIP, judul, nomor)..."
-              className="w-full ps-9 pe-3 py-2 neuo-search-input rounded-full text-xs"
+              className="w-full ps-9 pe-3 py-2 neuo-search-input rounded-full text-xs text-[var(--nx-ink)]"
             />
           </div>
 
@@ -394,9 +472,9 @@ export function ReportsPage() {
                 type="checkbox"
                 checked={filter.maskSensitiveData !== false}
                 onChange={(e) => setFilter({ ...filter, maskSensitiveData: e.target.checked })}
-                className="rounded text-[var(--nx-brand)] focus:ring-[var(--nx-brand)] w-4 h-4"
+                className="rounded text-[var(--nx-ink)] accent-[var(--nx-ink)] focus:ring-[var(--nx-focus)] w-4 h-4"
               />
-              <span className="text-[11px] font-medium text-[var(--nx-text)]">
+              <span className="text-[11px] font-medium text-[var(--nx-ink)]">
                 Mask Data Sensitif (NIK & Bank)
               </span>
             </label>
@@ -404,7 +482,7 @@ export function ReportsPage() {
             <button
               onClick={loadReport}
               disabled={isLoading}
-              className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--nx-surface-raised)] text-[var(--nx-text)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-sunken)] transition-colors disabled:opacity-50"
+              className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--nx-surface-raised)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-surface-sunken)] transition-colors disabled:opacity-50"
             >
               Terapkan Filter
             </button>
@@ -413,14 +491,14 @@ export function ReportsPage() {
       </div>
 
       {errorMsg && (
-        <div className="p-3 bg-feedback-danger/10 border border-feedback-danger/20 text-feedback-danger rounded-xl flex items-center justify-between gap-2 text-xs">
+        <div className="p-3 bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] rounded-xl flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 flex-shrink-0" />
             <span className="font-medium">{errorMsg}</span>
           </div>
           <button
             onClick={() => loadReport()}
-            className="px-2.5 py-1 rounded-full bg-feedback-danger text-white font-semibold text-[11px] hover:bg-feedback-danger/90 transition-colors cursor-pointer"
+            className="px-2.5 py-1 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:border-[var(--nx-ink)] text-[var(--nx-ink)] font-semibold text-[11px] transition-colors cursor-pointer"
           >
             Coba Lagi
           </button>
@@ -431,16 +509,16 @@ export function ReportsPage() {
       <div className="bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] rounded-2xl overflow-hidden print:border-none print:shadow-none print:p-0">
         <div className="p-4 border-b border-[var(--nx-hairline)] flex items-center justify-between print:hidden">
           <div className="flex items-center gap-2">
-            <span className="font-bold text-sm text-[var(--nx-text)]">
+            <span className="font-bold text-sm text-[var(--nx-ink)]">
               {reportResult?.title || 'Data Laporan'}
             </span>
-            <span className="text-[10px] bg-[var(--nx-brand)]/10 text-[var(--nx-brand)] font-semibold nx-tabular px-2.5 py-0.5 rounded-full border border-[var(--nx-brand)]/20">
-              {reportResult?.totalCount || 0} Record
+            <span className="text-xs text-[var(--nx-ink)] font-semibold nx-tabular">
+              • {reportResult?.totalCount || 0} Record
             </span>
           </div>
 
           {filter.maskSensitiveData && (
-            <span className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1 font-medium">
+            <span className="text-[11px] text-[var(--nx-ink)] flex items-center gap-1 font-medium">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Privasi Terproteksi (Sensitive Data Masked)</span>
             </span>
@@ -450,7 +528,7 @@ export function ReportsPage() {
         {/* Table Content */}
         <div className="overflow-x-auto">
           <table className="w-full text-start text-xs border-collapse print:text-black print:text-[10px]">
-            <thead className="bg-[var(--nx-surface-sunken)] uppercase font-semibold text-[11px] text-[var(--nx-text-muted)] border-b border-[var(--nx-hairline)] print:bg-gray-100">
+            <thead className="bg-[var(--nx-surface-sunken)] uppercase font-semibold text-[11px] text-[var(--nx-ink)] border-b border-[var(--nx-hairline)] print:bg-gray-100">
               <tr>
                 {reportResult?.headers.map((h, hIdx) => (
                   <th key={hIdx} className="p-3 whitespace-nowrap">
@@ -460,7 +538,14 @@ export function ReportsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--nx-hairline)]">
-              {reportResult?.rows.map((row, rIdx) => (
+              {isLoading ? (
+                <TableRowSkeleton
+                  columns={reportResult?.headers.length || 6}
+                  rows={5}
+                  label="Memuat data laporan..."
+                />
+              ) : (
+                reportResult?.rows.map((row, rIdx) => (
                 <tr
                   key={rIdx}
                   className="hover:bg-[var(--nx-surface-raised)] transition-colors"
@@ -468,7 +553,7 @@ export function ReportsPage() {
                   {row.map((cell, cIdx) => (
                     <td
                       key={cIdx}
-                      className={`p-3 whitespace-nowrap text-[var(--nx-text)] ${
+                      className={`p-3 whitespace-nowrap text-[var(--nx-ink)] ${
                         typeof cell === 'number' && cIdx > 5 ? 'font-semibold nx-tabular text-end' : ''
                       }`}
                     >
@@ -478,19 +563,20 @@ export function ReportsPage() {
                     </td>
                   ))}
                 </tr>
-              ))}
+                ))
+              )}
 
               {/* Empty State */}
               {reportResult?.rows.length === 0 && !isLoading && (
                 <tr>
                   <td
                     colSpan={reportResult.headers.length || 6}
-                    className="p-12 text-center text-[var(--nx-text-muted)]"
+                    className="p-12 text-center text-[var(--nx-ink)]"
                   >
                     <div className="flex flex-col items-center gap-2">
-                      <FileText className="w-8 h-8 text-[var(--nx-text-muted)]/40" />
-                      <p className="font-semibold text-sm text-[var(--nx-text)]">Tidak Ada Data Ditemukan</p>
-                      <p className="text-[11px]">
+                      <FileText className="w-8 h-8 text-[var(--nx-ink)]" />
+                      <p className="font-semibold text-sm text-[var(--nx-ink)]">Tidak Ada Data Ditemukan</p>
+                      <p className="text-[11px] text-[var(--nx-ink)]">
                         Tidak ada entri yang cocok dengan kriteria filter atau rentang tanggal yang dipilih.
                       </p>
                     </div>

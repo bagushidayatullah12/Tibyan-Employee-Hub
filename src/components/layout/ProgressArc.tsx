@@ -1,11 +1,20 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { cn } from '@/utils/cn';
+import {
+  hasCompletedInitialAppPaint,
+  runAnimeSvgArcDraw,
+  schedulePostLayoutFrame,
+} from '@/utils/motionEngine';
 
 export interface ProgressArcProps {
   value: number;
   label: string;
   sublabel?: string;
   centerValueText?: string;
+  /** Optional unit suffix rendered inline at baseline next to `centerValueText` (e.g. "WIB") */
+  centerUnitText?: string;
+  /** Optional tertiary caption seated cleanly across the open bottom mouth of the 240° arc */
+  bottomNote?: string;
   variant?: 'on-hero' | 'on-canvas';
   size?: number;
   strokeWidth?: number;
@@ -27,16 +36,18 @@ function polarToCartesian(cx: number, cy: number, radius: number, angleDeg: numb
  * - Track in `--nx-hero-divider` (hero) or `--nx-hairline-strong` (canvas)
  * - Active arc in white (hero) or `--nx-ink` (canvas) with `stroke-dashoffset` transition
  * - Gold-2 (`--nx-gold-2`) r=8 endpoint dot
- * - Horizontal centered numeric readout (`tabular-nums`, font-weight >= 500)
+ * - Proportional chord-safe 3-tier hierarchy inside the circle + optional open-mouth bottom note
  */
 export function ProgressArc({
   value,
   label,
   sublabel,
   centerValueText,
+  centerUnitText,
+  bottomNote,
   variant = 'on-hero',
-  size = 196,
-  strokeWidth = 6,
+  size = 216,
+  strokeWidth = 5,
   topIcon,
   ariaLabel,
   className,
@@ -44,9 +55,14 @@ export function ProgressArc({
   const clamped = Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0));
   const roundedValue = Math.round(clamped);
 
+  // Explicit geometric safe-zone computation so inner text & bottom open-mouth note never collide with the arc
+  const dotOverhang = 11; // Covers r=8 tip medallion + 2.5px halo stroke
+  const radius = Math.max(24, (size - dotOverhang * 2) / 2);
+  const topBadgeSize = topIcon ? Math.round(Math.min(34, Math.max(26, size * 0.145))) : 0;
+  const arcTopOffset = topIcon ? Math.ceil(topBadgeSize / 2) + 2 : dotOverhang;
+
   const cx = size / 2;
-  const cy = size / 2;
-  const radius = Math.max(24, (size - 32) / 2);
+  const cy = arcTopOffset + radius;
 
   // 240° sweep from 150° (bottom-left) clockwise over top apex (270°) to 390° (bottom-right)
   const startDeg = 150;
@@ -62,26 +78,58 @@ export function ProgressArc({
 
   const tipDeg = startDeg + (clamped / 100) * sweepDeg;
   const tipPt = polarToCartesian(cx, cy, radius, tipDeg);
+  const activePathRef = useRef<SVGPathElement>(null);
+  const tipCircleRef = useRef<SVGCircleElement>(null);
+  const prevOffsetRef = useRef<number>(totalLength);
+
+  useEffect(() => {
+    const previous = prevOffsetRef.current;
+    prevOffsetRef.current = progressOffset;
+    if (!hasCompletedInitialAppPaint()) return;
+    return schedulePostLayoutFrame(() =>
+      runAnimeSvgArcDraw(
+        activePathRef.current,
+        tipCircleRef.current,
+        progressOffset,
+        previous,
+        totalLength
+      )
+    );
+  }, [progressOffset, totalLength]);
+
+  // Bottom arc tips lie at cy + radius * sin(30°) = cy + 0.5 * radius
+  const bottomTipY = cy + radius * 0.5;
+  const svgHeight = Math.ceil(bottomTipY + (bottomNote ? 28 : dotOverhang + 6));
+
+  // Inner stack vertical & lateral safe chord bounds
+  const innerTopInset = topIcon ? arcTopOffset + Math.ceil(topBadgeSize / 2) + 6 : arcTopOffset + Math.round(size * 0.08);
+  const innerBottomInset = bottomNote ? 28 : 12;
+  const safeInnerWidth = Math.round(radius * 1.62);
+  const safeEyebrowWidth = Math.round(radius * 1.38);
+  const safeBottomMouthWidth = Math.round(radius * 1.56);
 
   const onHero = variant === 'on-hero';
+  const isCompactCenter = Boolean(centerUnitText) || (centerValueText ? centerValueText.length <= 8 : false);
 
   return (
     <div
       role="img"
       aria-label={ariaLabel || `${label}: ${roundedValue}%`}
+      data-arc-size={size}
+      data-arc-radius={Math.round(radius)}
       className={cn(
-        'relative inline-flex items-center justify-center select-none',
-        onHero ? 'text-[var(--nx-hero-text)]' : 'text-[var(--nx-text)]',
+        'relative inline-block select-none',
+        onHero ? 'text-[var(--nx-hero-text)]' : 'text-[var(--nx-ink)]',
         className
       )}
-      style={{ width: size, height: Math.round(size * 0.88) }}
+      style={{ width: size, height: svgHeight }}
     >
       <svg
         width={size}
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
+        height={svgHeight}
+        viewBox={`0 0 ${size} ${svgHeight}`}
         aria-hidden="true"
-        className="overflow-visible -mt-2"
+        className="block overflow-visible"
       >
         <path
           d={arcPath}
@@ -91,6 +139,7 @@ export function ProgressArc({
           strokeLinecap="round"
         />
         <path
+          ref={activePathRef}
           d={arcPath}
           fill="none"
           stroke={onHero ? '#FFFFFF' : 'var(--nx-ink)'}
@@ -98,14 +147,15 @@ export function ProgressArc({
           strokeLinecap="round"
           strokeDasharray={totalLength}
           strokeDashoffset={progressOffset}
-          className="transition-[stroke-dashoffset] duration-[400ms] ease-[var(--nx-ease)] motion-reduce:transition-none"
+          className="transition-[stroke-dashoffset] duration-400 ease-nx motion-reduce:transition-none"
         />
         <circle
+          ref={tipCircleRef}
           cx={tipPt.x}
           cy={tipPt.y}
           r={8}
-          fill="var(--nx-gold-2)"
-          stroke={onHero ? '#0B3E22' : 'var(--nx-surface)'}
+          fill={onHero ? 'var(--nx-gold-2)' : 'var(--nx-ink)'}
+          stroke={onHero ? 'var(--nx-hero-ink-accent, #0B3E22)' : 'var(--nx-surface)'}
           strokeWidth={2.5}
         />
       </svg>
@@ -113,10 +163,16 @@ export function ProgressArc({
       {topIcon && (
         <div
           aria-hidden="true"
+          data-arc-slot="top-icon"
+          style={{
+            top: Math.max(0, arcTopOffset - Math.round(topBadgeSize / 2)),
+            width: topBadgeSize,
+            height: topBadgeSize,
+          }}
           className={cn(
-            'absolute top-0 left-1/2 -translate-x-1/2 w-10 h-10 rounded-full flex items-center justify-center border',
+            'absolute left-1/2 -translate-x-1/2 rounded-full flex items-center justify-center border-2',
             onHero
-              ? 'bg-[var(--nx-hero-text)] text-[#0F4C2A] border-white/40'
+              ? 'bg-white text-[var(--nx-hero-ink-accent,#0F4C2A)] border-[var(--nx-hero-ink-accent,#0F4C2A)]'
               : 'bg-[var(--nx-surface)] text-[var(--nx-ink)] border-[var(--nx-hairline)]'
           )}
         >
@@ -124,35 +180,81 @@ export function ProgressArc({
         </div>
       )}
 
-      {/* Horizontal centered value & label (D7) */}
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 pt-3 pointer-events-none">
+      {/* 3-Tier Hierarchical Center Stack bounded strictly inside the circular chord safe-zone */}
+      <div
+        data-arc-slot="center-stack"
+        style={{
+          top: innerTopInset,
+          bottom: innerBottomInset,
+          maxWidth: safeInnerWidth,
+        }}
+        className="absolute left-1/2 -translate-x-1/2 w-full flex flex-col items-center justify-center text-center px-2 pointer-events-none"
+      >
         {sublabel && (
           <span
+            data-arc-slot="eyebrow"
+            style={{ maxWidth: safeEyebrowWidth }}
             className={cn(
-              'text-[11px] font-normal leading-tight mb-1 truncate max-w-[20ch]',
-              onHero ? 'text-[var(--nx-hero-text)]/85' : 'text-[var(--nx-text-2)]'
+              'text-[11px] font-medium leading-tight mb-1 truncate',
+              onHero ? 'text-[var(--nx-hero-text)]/80' : 'text-[var(--nx-ink)]/75'
             )}
           >
             {sublabel}
           </span>
         )}
-        <span
-          className={cn(
-            'leading-[1.15] font-medium nx-tabular tracking-tight',
-            centerValueText ? 'text-[22px] sm:text-[24px]' : 'text-[30px]'
-          )}
+        <div
+          dir={centerUnitText ? 'ltr' : undefined}
+          className="inline-flex items-baseline justify-center gap-1 max-w-full"
         >
-          {centerValueText ?? `${roundedValue}%`}
-        </span>
+          <span
+            data-arc-slot="primary-value"
+            className={cn(
+              'leading-[1.04] nx-tabular tracking-[-0.025em]',
+              centerValueText
+                ? isCompactCenter
+                  ? 'text-[30px] sm:text-[32px] font-semibold'
+                  : 'text-[23px] sm:text-[25px] font-semibold'
+                : 'text-[34px] sm:text-[36px] font-medium'
+            )}
+          >
+            {centerValueText ?? `${roundedValue}%`}
+          </span>
+          {centerUnitText && (
+            <span
+              data-arc-slot="primary-unit"
+              className={cn(
+                'text-[11px] font-medium tracking-[0.03em] shrink-0',
+                onHero ? 'text-[var(--nx-hero-text)]/75' : 'text-[var(--nx-ink)]/70'
+              )}
+            >
+              {centerUnitText}
+            </span>
+          )}
+        </div>
         <span
+          data-arc-slot="supporting-label"
           className={cn(
-            'text-xs font-normal leading-snug mt-1 max-w-[18ch]',
-            onHero ? 'text-[var(--nx-hero-text)]/85' : 'text-[var(--nx-text-2)]'
+            'text-[12.5px] sm:text-[13px] font-medium leading-[1.3] mt-1.5 nx-tabular max-w-full',
+            onHero ? 'text-[var(--nx-hero-text)]/95' : 'text-[var(--nx-ink)]/90'
           )}
         >
           {label}
         </span>
       </div>
+
+      {bottomNote && (
+        <div
+          data-arc-slot="bottom-note"
+          style={{ maxWidth: safeBottomMouthWidth }}
+          className={cn(
+            'absolute bottom-0.5 left-1/2 -translate-x-1/2 w-full text-center pointer-events-none px-1',
+            'text-[11px] font-normal leading-tight truncate nx-tabular',
+            onHero ? 'text-[var(--nx-hero-text)]/75' : 'text-[var(--nx-ink)]/70'
+          )}
+        >
+          {bottomNote}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Tibyan Hub</string>
-    <string name="title_activity_main">Tibyan Hub</string>
+    <string name="app_name">Tibyan Employee Hub</string>
+    <string name="title_activity_main">Tibyan Employee Hub</string>
     <string name="package_name">id.sch.attibyan.employeehub</string>
     <string name="custom_url_scheme">id.sch.attibyan.employeehub</string>
 </resources>

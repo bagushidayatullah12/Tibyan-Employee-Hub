@@ -133,7 +133,7 @@ Sebagai pelamar, saya ingin melihat lowongan, mengirim formulir/CV tanpa akun, d
 - Responsive mobile-first untuk pegawai; desktop-first untuk admin.
 - Dark mode.
 - Indonesia/Arab dengan RTL untuk tampilan Arab.
-- Plus Jakarta Sans dan Cairo.
+- Tipografi: Plus Jakarta Sans 700 (heading), Inter 400 (body/numerik), dan Cairo (Arab).
 - Glassmorphism elegan tetap menjaga kontras dan aksesibilitas (WCAG AA).
 - A4 print layout.
 - Target query umum <2 detik pada koneksi normal.

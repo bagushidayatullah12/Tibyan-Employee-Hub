@@ -8,6 +8,7 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { NativeSelect } from '../ui/NativeSelect';
 import { ModalPortal } from '../common/ModalPortal';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 
 interface ContractFormModalProps {
   isOpen: boolean;
@@ -51,6 +52,7 @@ export function ContractFormModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     return () => {
@@ -178,6 +180,12 @@ export function ContractFormModal({
     onClose();
   };
 
+  useDialogAccessibility({
+    isOpen,
+    onClose: handleClose,
+    containerRef: dialogCardRef,
+  });
+
   return (
     <ModalPortal>
       <div
@@ -186,17 +194,17 @@ export function ContractFormModal({
         className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 overflow-y-auto animate-fadeIn"
       >
       <div
-        className="rounded-t-[28px] sm:rounded-[24px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] w-full max-w-lg p-5 sm:p-6 space-y-4 animate-scaleIn"
+        ref={dialogCardRef}
+        tabIndex={-1}
+        className="rounded-t-[28px] sm:rounded-[24px] bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] [box-shadow:var(--nx-shadow-menu)] w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden animate-scaleIn focus:outline-none"
         data-testid="contract-form-modal"
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[var(--nx-hairline)]">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-[var(--nx-brand-soft)] border border-[var(--nx-hairline)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-              {isEditMode ? <Pencil className="w-4 h-4" /> : <Briefcase className="w-5 h-5" />}
-            </div>
+        <div className="flex items-center justify-between px-5 sm:px-6 pt-5 pb-3 border-b border-[var(--nx-hairline)] shrink-0">
+          <div className="flex items-center gap-3">
+            {isEditMode ? <Pencil className="w-5 h-5 text-[var(--nx-ink)] shrink-0" /> : <Briefcase className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />}
             <div>
-              <h2 className="text-base font-bold text-[var(--nx-text)]">
+              <h2 className="text-base font-bold text-[var(--nx-ink)]">
                 {isEditMode
                   ? isAr
                     ? 'تعديل عقد العمل'
@@ -205,7 +213,7 @@ export function ContractFormModal({
                     ? 'إصدار عقد عمل جديد'
                     : 'Terbitkan Kontrak Kerja Baru'}
               </h2>
-              <p className="text-xs text-[var(--nx-text-2)]">
+              <p className="text-xs text-[var(--nx-ink)]">
                 {isEditMode
                   ? isAr
                     ? 'تحديث تفاصيل العقد وفترة السريان'
@@ -220,16 +228,16 @@ export function ContractFormModal({
             type="button"
             onClick={handleClose}
             aria-label={isAr ? 'إغلاق' : 'Tutup'}
-            className="p-1.5 rounded-full text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-soft)] transition-colors cursor-pointer"
+            className="p-1.5 rounded-full text-[var(--nx-ink)] hover:bg-[var(--nx-surface-soft)] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {success ? (
-          <div className="py-8 text-center space-y-3">
-            <CheckCircle2 className="w-12 h-12 text-[var(--nx-success)] mx-auto" />
-            <h3 className="text-sm font-bold text-[var(--nx-text)]">
+          <div className="py-8 px-5 sm:px-6 text-center space-y-3">
+            <CheckCircle2 className="w-12 h-12 text-[var(--nx-ink)] mx-auto" />
+            <h3 className="text-sm font-bold text-[var(--nx-ink)]">
               {isEditMode
                 ? isAr
                   ? 'تم حفظ تعديلات العقد بنجاح!'
@@ -238,14 +246,14 @@ export function ContractFormModal({
                   ? 'تم إنشاء عقد العمل بنجاح!'
                   : 'Kontrak Kerja Berhasil Diterbitkan!'}
             </h3>
-            <p className="text-xs text-[var(--nx-text-2)]">
+            <p className="text-xs text-[var(--nx-ink)]">
               Sistem pengingat 3, 2, dan 1 bulan aktif otomatis.
             </p>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4 overflow-y-auto flex-1 px-5 sm:px-6 py-4">
             {errorMsg && (
-              <div className="p-3 rounded-2xl bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline-strong)] text-[var(--nx-danger)] flex items-start gap-2.5 text-xs">
+              <div className="p-3 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] flex items-start gap-2.5 text-xs">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
@@ -253,8 +261,8 @@ export function ContractFormModal({
 
             {/* Employee selection */}
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-[var(--nx-text)]">
-                {isAr ? 'الموظف' : 'Nama Pegawai'} <span className="text-[var(--nx-danger)]">*</span>
+              <label className="text-xs font-semibold text-[var(--nx-ink)]">
+                {isAr ? 'الموظف' : 'Nama Pegawai'} <span className="text-[var(--nx-ink)]">*</span>
               </label>
               <NativeSelect
                 value={employeeId}
@@ -285,22 +293,22 @@ export function ContractFormModal({
             {/* Contract number & type */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-[var(--nx-text)]">
-                  {isAr ? 'رقم العقد' : 'Nomor Kontrak'} <span className="text-[var(--nx-danger)]">*</span>
+                <label className="text-xs font-semibold text-[var(--nx-ink)]">
+                  {isAr ? 'رقم العقد' : 'Nomor Kontrak'} <span className="text-[var(--nx-ink)]">*</span>
                 </label>
                 <input
                   type="text"
                   data-testid="contract-no-input"
                   value={contractNo}
                   onChange={(e) => setContractNo(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-focus)]"
                   required
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-[var(--nx-text)]">
-                  {isAr ? 'نوع العقد' : 'Tipe Kontrak'} <span className="text-[var(--nx-danger)]">*</span>
+                <label className="text-xs font-semibold text-[var(--nx-ink)]">
+                  {isAr ? 'نوع العقد' : 'Tipe Kontrak'} <span className="text-[var(--nx-ink)]">*</span>
                 </label>
                 <NativeSelect
                   value={contractType}
@@ -320,23 +328,23 @@ export function ContractFormModal({
             {/* Start and end dates */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-[var(--nx-text)]">
-                  {isAr ? 'تاريخ البداية' : 'Tanggal Mulai'} <span className="text-[var(--nx-danger)]">*</span>
+                <label className="text-xs font-semibold text-[var(--nx-ink)]">
+                  {isAr ? 'تاريخ البداية' : 'Tanggal Mulai'} <span className="text-[var(--nx-ink)]">*</span>
                 </label>
                 <input
                   type="date"
                   data-testid="contract-start-date-input"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                   required
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-[var(--nx-text)]">
+                <label className="text-xs font-semibold text-[var(--nx-ink)]">
                   {isAr ? 'تاريخ الانتهاء' : 'Tanggal Berakhir'}{' '}
-                  {contractType !== 'pkwtt' && <span className="text-[var(--nx-danger)]">*</span>}
+                  {contractType !== 'pkwtt' && <span className="text-[var(--nx-ink)]">*</span>}
                 </label>
                 <input
                   type="date"
@@ -344,7 +352,7 @@ export function ContractFormModal({
                   value={endDate}
                   disabled={contractType === 'pkwtt'}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)] disabled:opacity-50"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)] disabled:opacity-50"
                   required={contractType !== 'pkwtt'}
                 />
               </div>
@@ -353,21 +361,21 @@ export function ContractFormModal({
             {/* Effective date, status (in edit mode), and salary */}
             <div className={`grid ${isEditMode ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'} gap-3`}>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-[var(--nx-text)]">
-                  {isAr ? 'تاريخ السريان' : 'Tanggal Efektif'} <span className="text-[var(--nx-danger)]">*</span>
+                <label className="text-xs font-semibold text-[var(--nx-ink)]">
+                  {isAr ? 'تاريخ السريان' : 'Tanggal Efektif'} <span className="text-[var(--nx-ink)]">*</span>
                 </label>
                 <input
                   type="date"
                   value={effectiveDate}
                   onChange={(e) => setEffectiveDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                   required
                 />
               </div>
 
               {isEditMode && (
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--nx-text)]">
+                  <label className="text-xs font-semibold text-[var(--nx-ink)]">
                     {isAr ? 'حالة العقد' : 'Status Kontrak'}
                   </label>
                   <NativeSelect
@@ -384,7 +392,7 @@ export function ContractFormModal({
               )}
 
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-[var(--nx-text)]">
+                <label className="text-xs font-semibold text-[var(--nx-ink)]">
                   {isAr ? 'الراتب الأساسي (اختياري)' : 'Gaji Pokok / Rate (Rp)'}
                 </label>
                 <input
@@ -394,14 +402,14 @@ export function ContractFormModal({
                   placeholder="Contoh: 3500000"
                   value={salaryRate}
                   onChange={(e) => setSalaryRate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] nx-tabular focus:outline-none focus:border-[var(--nx-focus)]"
                 />
               </div>
             </div>
 
             {/* Notes */}
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-[var(--nx-text)]">
+              <label className="text-xs font-semibold text-[var(--nx-ink)]">
                 {isAr ? 'ملاحظات العقد' : 'Catatan / Ketentuan Khusus'}
               </label>
               <textarea
@@ -410,7 +418,7 @@ export function ContractFormModal({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Ketentuan evaluasi kinerja per semester atau komitmen asrama..."
-                className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] focus:outline-none focus:border-[var(--nx-focus)]"
+                className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] focus:outline-none focus:border-[var(--nx-focus)]"
               />
             </div>
 
@@ -420,7 +428,7 @@ export function ContractFormModal({
                 type="button"
                 onClick={handleClose}
                 disabled={isSubmitting}
-                className="rounded-full bg-[var(--nx-surface-soft)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-[var(--nx-text)] px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
+                className="rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
               >
                 {isAr ? 'إلغاء' : 'Batal'}
               </button>

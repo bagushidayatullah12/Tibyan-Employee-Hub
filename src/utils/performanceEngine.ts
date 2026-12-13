@@ -65,31 +65,31 @@ export function getGradeLabel(grade: PerformanceGrade): { id: string; ar: string
       return {
         id: 'Istimewa (Mumtaz)',
         ar: 'ممتاز',
-        badgeClass: 'bg-transparent text-emerald-700 dark:text-emerald-400 border border-emerald-500/30',
+        badgeClass: 'bg-transparent text-emerald-700 dark:text-emerald-400',
       };
     case 'B':
       return {
         id: 'Baik (Jayyid Jiddan)',
         ar: 'جيد جداً',
-        badgeClass: 'bg-transparent text-sky-700 dark:text-sky-400 border border-sky-500/30',
+        badgeClass: 'bg-transparent text-sky-700 dark:text-sky-400',
       };
     case 'C':
       return {
         id: 'Cukup (Jayyid)',
         ar: 'جيد',
-        badgeClass: 'bg-transparent text-amber-700 dark:text-amber-400 border border-amber-500/30',
+        badgeClass: 'bg-transparent text-amber-700 dark:text-amber-400',
       };
     case 'D':
       return {
         id: 'Kurang (Maqbul)',
         ar: 'مقبول',
-        badgeClass: 'bg-transparent text-orange-700 dark:text-orange-400 border border-orange-500/30',
+        badgeClass: 'bg-transparent text-orange-700 dark:text-orange-400',
       };
     case 'E':
       return {
         id: 'Sangat Kurang (Dhaif)',
         ar: 'ضعيف',
-        badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400 border border-rose-500/30',
+        badgeClass: 'bg-transparent text-rose-700 dark:text-rose-400',
       };
   }
 }

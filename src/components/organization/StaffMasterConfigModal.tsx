@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import { ModalPortal } from '../common';
 import { StaffMasterConfigManager, type ConfigTabType } from './StaffMasterConfigManager';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 
 export { type ConfigTabType };
 
@@ -14,6 +16,13 @@ export function StaffMasterConfigModal({
   onClose,
   initialTab = 'divisions',
 }: StaffMasterConfigModalProps) {
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+  useDialogAccessibility({
+    isOpen,
+    onClose,
+    containerRef: dialogCardRef,
+  });
+
   if (!isOpen) return null;
 
   return (
@@ -22,12 +31,14 @@ export function StaffMasterConfigModal({
         role="dialog"
         aria-modal="true"
         aria-label="Konfigurasi Master 5 Kolom Kepegawaian"
-        className="fixed inset-0 z-50 flex items-end md:items-center justify-center p-0 md:p-4 bg-black/45 overflow-y-auto animate-fadeIn"
+        className="fixed inset-0 z-[120] flex items-end md:items-center justify-center p-0 md:p-4 bg-black/45 overflow-y-auto animate-fadeIn"
         onClick={onClose}
         data-testid="staff-master-config-modal-backdrop"
       >
         <div
-          className="relative w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-[var(--nx-surface)] text-[var(--nx-text)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] p-4 sm:p-6 md:my-auto"
+          ref={dialogCardRef}
+          tabIndex={-1}
+          className="relative w-full max-w-4xl max-h-[92dvh] overflow-y-auto bg-[var(--nx-surface)] text-[var(--nx-ink)] rounded-t-[32px] md:rounded-[28px] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] p-4 sm:p-6 md:my-auto focus:outline-none"
           onClick={(e) => e.stopPropagation()}
           data-testid="staff-master-config-modal-content"
         >

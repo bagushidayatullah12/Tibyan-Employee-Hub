@@ -2,14 +2,30 @@ export interface ApprovalStepDef {
   step_number: number;
   step_label: string;
   approver_role: string;
+  target_unit_id?: string;
+  target_unit_name?: string;
+  target_division_id?: string;
+  target_division_name?: string;
+  approver_name?: string;
+  approver_employee_id?: string;
 }
 
 export interface WorkflowRuleInput {
   applicantPositionCode?: string;
   applicantRoleCode?: string;
+  applicantRoles?: string[];
   applicantIsUnitHead?: boolean;
   applicantIsDivisionHead?: boolean;
   applicantIsBranchHead?: boolean;
+  applicantIsAdminHR?: boolean;
+  unitId?: string;
+  unitName?: string;
+  unitHeadName?: string;
+  unitHeadEmployeeId?: string;
+  divisionId?: string;
+  divisionName?: string;
+  divisionHeadName?: string;
+  divisionHeadEmployeeId?: string;
   durationDays: number;
   leaveTypeCode: string;
   requiresAttachment?: boolean;
@@ -117,122 +133,304 @@ export function validateLeaveBalance(
   return { valid: true, remainingAvailable: available };
 }
 
+function resolveApplicantTierFlags(
+  input: Pick<
+    WorkflowRuleInput,
+    | 'applicantRoleCode'
+    | 'applicantRoles'
+    | 'applicantPositionCode'
+    | 'applicantIsUnitHead'
+    | 'applicantIsDivisionHead'
+    | 'applicantIsBranchHead'
+    | 'applicantIsAdminHR'
+  >
+) {
+  const roleSet = new Set<string>(
+    [...(input.applicantRoles || []), input.applicantRoleCode || '']
+      .map((r) => r.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const posLower = (input.applicantPositionCode || '').trim().toLowerCase();
+
+  const isAdminHR =
+    Boolean(input.applicantIsAdminHR) ||
+    roleSet.has('admin_hr') ||
+    posLower.includes('admin hr') ||
+    posLower.includes('kepegawaian') ||
+    posLower.includes('sdm');
+
+  const isDivisionHead =
+    Boolean(input.applicantIsDivisionHead) ||
+    roleSet.has('kepala_divisi') ||
+    posLower.includes('kepala divisi') ||
+    posLower.includes('kepala bagian');
+
+  const isUnitHead =
+    Boolean(input.applicantIsUnitHead) ||
+    roleSet.has('kepala_unit') ||
+    posLower.includes('kepala unit');
+
+  const isBranchHead =
+    Boolean(input.applicantIsBranchHead) ||
+    roleSet.has('pimpinan_pesantren') ||
+    roleSet.has('kepala_cabang') ||
+    posLower.includes('pimpinan') ||
+    posLower.includes('mudir') ||
+    posLower.includes('kepala cabang');
+
+  return { isAdminHR, isDivisionHead, isUnitHead, isBranchHead };
+}
+
 /**
- * Resolves dynamic approval chain based on organizational hierarchy,
- * leave duration, leave type, and special governance conditions (e.g. Pembina Yayasan).
+ * Returns lower managerial approval roles automatically skipped/auto-passed because
+ * the applicant account already holds Kepala Unit and/or Kepala Divisi roles.
+ */
+export function getBypassedSelfRolesForApplicant(
+  input: Pick<
+    WorkflowRuleInput,
+    | 'applicantRoleCode'
+    | 'applicantRoles'
+    | 'applicantPositionCode'
+    | 'applicantIsUnitHead'
+    | 'applicantIsDivisionHead'
+    | 'applicantIsBranchHead'
+    | 'applicantIsAdminHR'
+  >
+): Array<'kepala_unit' | 'kepala_divisi'> {
+  const { isDivisionHead, isUnitHead, isBranchHead } = resolveApplicantTierFlags(input);
+  if (isBranchHead) {
+    return ['kepala_unit', 'kepala_divisi'];
+  }
+  if (isDivisionHead) {
+    return ['kepala_unit', 'kepala_divisi'];
+  }
+  if (isUnitHead) {
+    return ['kepala_unit'];
+  }
+  return [];
+}
+
+/**
+ * Resolves strict tiered approval chain based on applicant hierarchy:
+ * 1. Staff -> Kepala Unit -> Kepala Divisi -> Pimpinan Pesantren -> Admin HR
+ * 2. Kepala Unit (or Pegawai merangkap Kepala Unit) -> Kepala Divisi -> Pimpinan Pesantren -> Admin HR
+ * 3. Kepala Divisi (or Pegawai merangkap Kepala Divisi / Kaunit+Kadiv) -> Pimpinan Pesantren -> Admin HR
+ * 4. Admin HR:
+ *    - If also Kepala Unit (not Kepala Divisi) -> Kepala Divisi -> Pimpinan Pesantren -> Admin HR
+ *    - Otherwise -> Pimpinan Pesantren -> Admin HR
+ * (Branch Head / Pimpinan Pesantren -> Pembina Yayasan -> Admin HR)
  */
 export function resolveApprovalChain(input: WorkflowRuleInput): ApprovalStepDef[] {
-  // 1. Special Case: Branch Head / Mudir Cabang -> Directly to Pembina Yayasan
-  if (input.applicantIsBranchHead) {
+  const { isAdminHR, isDivisionHead, isUnitHead, isBranchHead } = resolveApplicantTierFlags(input);
+
+  const buildUnitStep = (stepNumber: number): ApprovalStepDef => ({
+    step_number: stepNumber,
+    step_label: 'Persetujuan Kepala Unit',
+    approver_role: 'kepala_unit',
+    ...(input.unitId ? { target_unit_id: input.unitId } : {}),
+    ...(input.unitName ? { target_unit_name: input.unitName } : {}),
+    ...(input.divisionId ? { target_division_id: input.divisionId } : {}),
+    ...(input.divisionName ? { target_division_name: input.divisionName } : {}),
+    ...(input.unitHeadName ? { approver_name: input.unitHeadName } : {}),
+    ...(input.unitHeadEmployeeId ? { approver_employee_id: input.unitHeadEmployeeId } : {}),
+  });
+
+  const buildDivisionStep = (stepNumber: number): ApprovalStepDef => ({
+    step_number: stepNumber,
+    step_label: 'Persetujuan Kepala Divisi',
+    approver_role: 'kepala_divisi',
+    ...(input.divisionId ? { target_division_id: input.divisionId } : {}),
+    ...(input.divisionName ? { target_division_name: input.divisionName } : {}),
+    ...(input.divisionHeadName ? { approver_name: input.divisionHeadName } : {}),
+    ...(input.divisionHeadEmployeeId ? { approver_employee_id: input.divisionHeadEmployeeId } : {}),
+  });
+
+  // Aturan 4: Admin HR mengajukan cuti
+  if (isAdminHR && !isBranchHead) {
+    if (isUnitHead && !isDivisionHead) {
+      return [
+        buildDivisionStep(1),
+        {
+          step_number: 2,
+          step_label: 'Persetujuan Pimpinan Pesantren',
+          approver_role: 'pimpinan_pesantren',
+        },
+        {
+          step_number: 3,
+          step_label: 'Verifikasi & Pencatatan Kuota Admin HR',
+          approver_role: 'admin_hr',
+        },
+      ];
+    }
+
+    return [
+      {
+        step_number: 1,
+        step_label: 'Persetujuan Pimpinan Pesantren',
+        approver_role: 'pimpinan_pesantren',
+      },
+      {
+        step_number: 2,
+        step_label: 'Verifikasi & Pencatatan Kuota Admin HR',
+        approver_role: 'admin_hr',
+      },
+    ];
+  }
+
+  // Kasus khusus: Pimpinan Pesantren / Mudir Cabang -> Pembina Yayasan -> Admin HR
+  if (isBranchHead) {
     return [
       {
         step_number: 1,
         step_label: 'Persetujuan Pembina Yayasan',
         approver_role: 'pembina_yayasan',
       },
+      {
+        step_number: 2,
+        step_label: 'Verifikasi & Pencatatan Kuota Admin HR',
+        approver_role: 'admin_hr',
+      },
     ];
   }
 
-  // 2. Special Case: Division Head -> Branch Head -> Admin HR
-  if (input.applicantIsDivisionHead) {
-    const steps: ApprovalStepDef[] = [
+  // Aturan 3: Kepala Divisi (termasuk Pegawai merangkap Kepala Divisi / Kepala Unit) -> Pimpinan Pesantren -> Admin HR
+  if (isDivisionHead) {
+    return [
       {
         step_number: 1,
-        step_label: 'Persetujuan Pimpinan Pesantren (Mudir)',
+        step_label: 'Persetujuan Pimpinan Pesantren',
         approver_role: 'pimpinan_pesantren',
       },
       {
         step_number: 2,
-        step_label: 'Verifikasi & Catatan Admin HR',
+        step_label: 'Verifikasi & Pencatatan Kuota Admin HR',
         approver_role: 'admin_hr',
       },
     ];
-    // If duration > 14 days or Pilgrimage/Long Leave, escalate to Pembina Yayasan
-    const isLongOrPilgrimage =
-      input.durationDays > 14 ||
-      ['cuti_ibadah_umrah_haji', 'cuti_haji', 'cuti_umrah', 'cuti_sakit_berkepanjangan', 'cuti_melahirkan'].includes(
-        input.leaveTypeCode
-      );
-    if (isLongOrPilgrimage) {
-      steps.push({
-        step_number: 3,
-        step_label: 'Konfirmasi Pembina Yayasan',
-        approver_role: 'pembina_yayasan',
-      });
-    }
-    return steps;
   }
 
-  // 3. Special Case: Unit Head -> Division Head -> Admin HR
-  if (input.applicantIsUnitHead) {
-    const steps: ApprovalStepDef[] = [
-      {
-        step_number: 1,
-        step_label: 'Persetujuan Kepala Divisi',
-        approver_role: 'kepala_divisi',
-      },
+  // Aturan 2: Kepala Unit (termasuk Pegawai merangkap Kepala Unit) -> Kepala Divisi -> Pimpinan Pesantren -> Admin HR
+  if (isUnitHead) {
+    return [
+      buildDivisionStep(1),
       {
         step_number: 2,
-        step_label: 'Verifikasi & Catatan Admin HR',
+        step_label: 'Persetujuan Pimpinan Pesantren',
+        approver_role: 'pimpinan_pesantren',
+      },
+      {
+        step_number: 3,
+        step_label: 'Verifikasi & Pencatatan Kuota Admin HR',
         approver_role: 'admin_hr',
       },
     ];
-    const isLongOrPilgrimage =
-      input.durationDays > 14 ||
-      ['cuti_ibadah_umrah_haji', 'cuti_haji', 'cuti_umrah', 'cuti_sakit_berkepanjangan', 'cuti_melahirkan'].includes(
-        input.leaveTypeCode
-      );
-    if (isLongOrPilgrimage) {
-      steps.push({
-        step_number: 3,
-        step_label: 'Konfirmasi Pembina Yayasan',
-        approver_role: 'pembina_yayasan',
-      });
-    }
-    return steps;
   }
 
-  // 4. Standard Employee Flow:
-  // Step 1: Kepala Unit (Immediate manager)
-  const steps: ApprovalStepDef[] = [
+  // Aturan 1: Staff / Pegawai -> Kepala Unit -> Kepala Divisi -> Pimpinan Pesantren -> Admin HR
+  return [
+    buildUnitStep(1),
+    buildDivisionStep(2),
     {
-      step_number: 1,
-      step_label: 'Persetujuan Awal Kepala Unit',
-      approver_role: 'kepala_unit',
+      step_number: 3,
+      step_label: 'Persetujuan Pimpinan Pesantren',
+      approver_role: 'pimpinan_pesantren',
+    },
+    {
+      step_number: 4,
+      step_label: 'Verifikasi & Pencatatan Kuota Admin HR',
+      approver_role: 'admin_hr',
     },
   ];
+}
 
-  // If duration > 3 days, require intermediate Division Head approval
-  if (input.durationDays > 3) {
-    steps.push({
-      step_number: steps.length + 1,
-      step_label: 'Persetujuan Lanjutan Kepala Divisi (> 3 Hari)',
-      approver_role: 'kepala_divisi',
-    });
+export interface SequentialStepCheckInput {
+  step_number: number;
+  step_label?: string | null;
+  approver_role: string;
+  status?: string | null;
+}
+
+export interface SequentialValidationResult {
+  valid: boolean;
+  error?: string;
+  currentStep?: SequentialStepCheckInput;
+}
+
+/**
+ * Checks whether an actor's roles match the required step approver role
+ * (or equivalent pimpinan_pesantren/kepala_cabang, active delegation, or super_admin).
+ */
+export function doesActorMatchApproverRole(
+  requiredRole: string,
+  actorRoles: string[],
+  options?: { allowSuperAdmin?: boolean; isDelegatedToActor?: boolean }
+): boolean {
+  if (options?.isDelegatedToActor) return true;
+  const normalized = (actorRoles || []).map((r) => r.trim().toLowerCase()).filter(Boolean);
+  if (normalized.length === 0) return false;
+  if (options?.allowSuperAdmin !== false && normalized.includes('super_admin')) {
+    return true;
+  }
+  const req = (requiredRole || '').trim().toLowerCase();
+  if (normalized.includes(req)) return true;
+  if (req === 'pimpinan_pesantren' && normalized.includes('kepala_cabang')) return true;
+  if (req === 'kepala_cabang' && normalized.includes('pimpinan_pesantren')) return true;
+  return false;
+}
+
+/**
+ * Enforces strict sequential bottom-up approval progression:
+ * - Current step must exist and be pending
+ * - Every step below currentStepNumber must already be 'approved' (no skipping!)
+ * - When actorRoles is provided, actor must hold the active step's required role
+ */
+export function validateSequentialStepTransition(
+  steps: SequentialStepCheckInput[],
+  currentStepNumber: number,
+  actorRoles?: string[],
+  options?: { allowSuperAdmin?: boolean; isDelegatedToActor?: boolean }
+): SequentialValidationResult {
+  if (!steps || steps.length === 0) {
+    return { valid: false, error: 'Alur persetujuan belum memiliki tahapan.' };
   }
 
-  // Step final standard: Admin HR
-  steps.push({
-    step_number: steps.length + 1,
-    step_label: 'Verifikasi & Validasi Kuota Admin HR',
-    approver_role: 'admin_hr',
-  });
+  const sorted = [...steps].sort((a, b) => a.step_number - b.step_number);
+  const currentStep = sorted.find((s) => s.step_number === currentStepNumber);
 
-  // Long leave (> 14 days) or Umrah/Haji/Extended -> Escalation to Pembina Yayasan
-  const isLongOrPilgrimage =
-    input.durationDays > 14 ||
-    ['cuti_ibadah_umrah_haji', 'cuti_haji', 'cuti_umrah', 'cuti_sakit_berkepanjangan', 'cuti_melahirkan'].includes(
-      input.leaveTypeCode
-    );
-  if (isLongOrPilgrimage) {
-    steps.push({
-      step_number: steps.length + 1,
-      step_label: 'Konfirmasi Pembina Yayasan (Cuti Panjang)',
-      approver_role: 'pembina_yayasan',
-    });
+  if (!currentStep) {
+    return { valid: false, error: 'Tahap persetujuan saat ini tidak ditemukan.' };
   }
 
-  return steps;
+  if (currentStep.status && currentStep.status !== 'pending') {
+    return {
+      valid: false,
+      error: 'Tahap persetujuan saat ini tidak aktif atau sudah diproses.',
+    };
+  }
+
+  const unmetPrevious = sorted.find(
+    (s) => s.step_number < currentStepNumber && s.status !== 'approved'
+  );
+  if (unmetPrevious) {
+    const prevLabel = unmetPrevious.step_label || unmetPrevious.approver_role.replace(/_/g, ' ');
+    return {
+      valid: false,
+      error: `Alur persetujuan berjenjang tidak boleh dilompati. Tahap sebelumnya (${prevLabel}) belum memberikan persetujuan.`,
+    };
+  }
+
+  if (actorRoles && actorRoles.length > 0) {
+    const authorized = doesActorMatchApproverRole(currentStep.approver_role, actorRoles, options);
+    if (!authorized) {
+      const roleLabel = currentStep.approver_role.replace(/_/g, ' ');
+      return {
+        valid: false,
+        error: `Belum giliran Anda untuk menyetujui. Tahap ${currentStep.step_number} (${currentStep.step_label || roleLabel}) harus disetujui oleh ${roleLabel} terlebih dahulu.`,
+      };
+    }
+  }
+
+  return { valid: true, currentStep };
 }
 
 /**

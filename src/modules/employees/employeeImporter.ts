@@ -117,12 +117,19 @@ export function normalizeNik(input: unknown): string {
   return String(input || '').replace(/\D/g, '').trim();
 }
 
+const MAX_SPREADSHEET_BYTES = 30 * 1024 * 1024; // 30 MB cap (supports real HR workbooks with photos while preventing zip-bomb DoS)
+const MAX_SPREADSHEET_ROWS = 5000;
+
 /**
  * Smartly parse Excel or CSV buffer into standard raw rows.
  * Supports both standard system template and the canonical Ponpes At Tibyan Master Database format (DATA MASTER & PEGAWAI AKTIF).
  */
 export function parseSpreadsheetBuffer(buffer: ArrayBuffer | Uint8Array): Record<string, unknown>[] {
-  const workbook = XLSX.read(buffer, { type: 'array' });
+  const byteLength = buffer instanceof Uint8Array ? buffer.byteLength : buffer.byteLength;
+  if (byteLength > MAX_SPREADSHEET_BYTES) {
+    throw new Error('Ukuran file spreadsheet melebihi batas maksimum 30 MB.');
+  }
+  const workbook = XLSX.read(buffer, { type: 'array', sheetRows: MAX_SPREADSHEET_ROWS });
 
   // 1. Sheet selection: prefer DATA MASTER, PEGAWAI AKTIF, or sheets with employee headers
   let targetSheetName = workbook.SheetNames[0];

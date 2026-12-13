@@ -75,7 +75,8 @@ describe('Contract Reminders & Expiry Calculation', () => {
     const format = formatContractStatus('active', 'urgent_1mo');
     expect(format.labelId).toContain('1 Bulan');
     expect(format.labelAr).toContain('شهر واحد');
-    expect(format.badgeClass).toContain('animate-pulse');
+    expect(format.badgeClass).toContain('text-rose-700');
+    expect(format.badgeClass).toContain('bg-transparent');
   });
 
   it('properly formats status badge for renewed contract', () => {

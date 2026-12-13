@@ -66,19 +66,19 @@ describe('AdminEmployeesPage - Master Data Pegawai & Detailed Views', () => {
 
     const searchInput = screen.getByPlaceholderText('Cari nama pegawai, NIK, NIP, atau wilayah...');
 
-    // Search for Faisal
-    fireEvent.change(searchInput, { target: { value: 'FAISAL' } });
+    // Search for Farhan Hakim (emp-002)
+    fireEvent.change(searchInput, { target: { value: 'FARHAN' } });
 
-    expect(screen.getByText(/FAISAL/)).toBeInTheDocument();
-    expect(screen.queryByText(/NASRUL AMIN/)).not.toBeInTheDocument();
+    expect(screen.getByText(/FARHAN HAKIM/)).toBeInTheDocument();
+    expect(screen.queryByText(/AHMAD ZAKI/)).not.toBeInTheDocument();
   });
 
   it('opens rich dedicated detail view when clicking an employee row and returns when clicking back', () => {
     render(<AdminEmployeesPage />);
 
-    // Click on SUHENDRI row
-    const suhendri = screen.getByText('SUHENDRI, S.Pd.I, M.Sos.');
-    fireEvent.click(suhendri);
+    // Click on emp-001 synthetic fixture row
+    const emp001 = screen.getByText('AHMAD ZAKI, S.Pd.I, M.Sos.');
+    fireEvent.click(emp001);
 
     // Detail view elements from Image 2 should appear
     expect(screen.getByText('← Kembali ke Daftar Pegawai')).toBeInTheDocument();
@@ -117,8 +117,8 @@ describe('AdminEmployeesPage - Master Data Pegawai & Detailed Views', () => {
   it('allows switching tabs in detail view', () => {
     render(<AdminEmployeesPage />);
 
-    const faisal = screen.getByText('FAISAL, S.Pd., M.Pd.');
-    fireEvent.click(faisal);
+    const emp002 = screen.getByText('FARHAN HAKIM, S.Pd., M.Pd.');
+    fireEvent.click(emp002);
 
     // Switch to Identitas tab
     const identitasTab = screen.getByRole('tab', { name: /1\. Identitas Pokok/i });
@@ -139,9 +139,9 @@ describe('AdminEmployeesPage - Master Data Pegawai & Detailed Views', () => {
   it('allows toggling status between Aktif and Nonaktif in detail view', () => {
     render(<AdminEmployeesPage />);
 
-    // Open detail of FAISAL (initially Aktif)
-    const faisal = screen.getByText('FAISAL, S.Pd., M.Pd.');
-    fireEvent.click(faisal);
+    // Open detail of FARHAN HAKIM (initially Aktif)
+    const emp002 = screen.getByText('FARHAN HAKIM, S.Pd., M.Pd.');
+    fireEvent.click(emp002);
 
     const ubahStatusBtn = screen.getByText('Ubah Status');
     fireEvent.click(ubahStatusBtn);
@@ -189,7 +189,7 @@ describe('AdminEmployeesPage - Master Data Pegawai & Detailed Views', () => {
     // Simulate employee stored with base name in full_name and title in title_suffix
     const modifiedEmployees = INITIAL_EMPLOYEES.map((e) =>
       e.id === 'emp-001'
-        ? { ...e, full_name: 'SUHENDRI', title_prefix: null, title_suffix: 'S.Pd.I, M.Sos.' }
+        ? { ...e, full_name: 'AHMAD ZAKI', title_prefix: null, title_suffix: 'S.Pd.I, M.Sos.' }
         : e
     );
     localStorage.setItem('tibyan_master_employees_v1', JSON.stringify(modifiedEmployees));
@@ -197,13 +197,13 @@ describe('AdminEmployeesPage - Master Data Pegawai & Detailed Views', () => {
     render(<AdminEmployeesPage />);
 
     // Outer table MUST render the complete name with titles, not just the base name
-    expect(screen.getByText('SUHENDRI, S.Pd.I, M.Sos.')).toBeInTheDocument();
+    expect(screen.getByText('AHMAD ZAKI, S.Pd.I, M.Sos.')).toBeInTheDocument();
 
     // Searching by academic degree "M.Sos." finds the employee in outer table
     const searchInput = screen.getByPlaceholderText('Cari nama pegawai, NIK, NIP, atau wilayah...');
     fireEvent.change(searchInput, { target: { value: 'M.Sos.' } });
 
-    expect(screen.getByText('SUHENDRI, S.Pd.I, M.Sos.')).toBeInTheDocument();
+    expect(screen.getByText('AHMAD ZAKI, S.Pd.I, M.Sos.')).toBeInTheDocument();
   });
 });
 

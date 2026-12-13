@@ -4,40 +4,42 @@ import { useUIStore } from '../../stores/useUIStore';
 import { isSuperAdmin, isPembinaYayasan } from '../../modules/auth/scopeResolver';
 import { NativeSelect } from '../ui/NativeSelect';
 import { cn } from '../../utils/cn';
+import { formatInstitutionDisplayName } from '../../utils/institutionFormat';
 
 export interface ScopeSelectorProps {
   className?: string;
   showIconOnlyOnMobile?: boolean;
 }
 
-export function ScopeSelector({ className, showIconOnlyOnMobile = true }: ScopeSelectorProps) {
+export function ScopeSelector({ className }: ScopeSelectorProps) {
   const { locale } = useUIStore();
   const { roles, activeInstitution, institutions, switchInstitution } = useAuthStore();
   const isAr = locale === 'ar';
   const canSwitchBranch = isSuperAdmin(roles) || isPembinaYayasan(roles);
 
+  const activeBranchLabel =
+    formatInstitutionDisplayName(activeInstitution?.name) ||
+    (isAr ? 'فرع الإخوان' : 'Ponpes At Tibyan Ikhwan');
+
   if (!canSwitchBranch) {
     return (
-      <div
+      <span
+        data-testid="scope-branch-label"
         className={cn(
-          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--nx-field)] text-[var(--nx-brand)] text-xs font-medium select-none border border-[var(--nx-hairline)]',
-          showIconOnlyOnMobile && 'hidden sm:inline-flex',
+          'inline-block max-w-full truncate font-heading text-[13px] sm:text-sm md:text-[15px] font-semibold leading-snug tracking-tight rtl:tracking-normal text-[var(--nx-ink)] select-none',
           className
         )}
-        title={isAr ? 'الفرع النشط' : 'Cabang Aktif'}
+        title={activeBranchLabel}
       >
-        <MapPin className="w-3.5 h-3.5 shrink-0 text-[var(--nx-brand)]" />
-        <span className="truncate max-w-[140px]">
-          {activeInstitution?.name || (isAr ? 'فرع الإخوان' : 'Cabang Ikhwan')}
-        </span>
-      </div>
+        {activeBranchLabel}
+      </span>
     );
   }
 
   const branchOptions = institutions.map((inst) => ({
     value: inst.id,
-    label: inst.name,
-    icon: <MapPin className="w-3.5 h-3.5 text-[var(--nx-brand)] shrink-0" />,
+    label: formatInstitutionDisplayName(inst.name) || inst.name,
+    icon: <MapPin className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />,
   }));
 
   return (
@@ -45,12 +47,12 @@ export function ScopeSelector({ className, showIconOnlyOnMobile = true }: ScopeS
       value={activeInstitution?.id}
       onValueChange={(val) => switchInstitution(val)}
       options={branchOptions}
-      variant="well"
+      variant="ghost"
       size="sm"
-      icon={<MapPin className="w-3.5 h-3.5 shrink-0 text-[var(--nx-brand)]" />}
       aria-label={isAr ? 'اختر الفرع' : 'Pilih Cabang Institusi'}
       className={cn('max-w-full shrink min-w-0', className)}
-      triggerClassName="text-xs font-medium text-[var(--nx-brand)] rounded-full max-w-[140px] xs:max-w-[170px] sm:max-w-[210px] truncate"
+      triggerClassName="h-auto py-1 px-1.5 -ms-1.5 rounded-full gap-1 border-0 bg-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+      labelClassName="font-heading text-[13px] sm:text-sm md:text-[15px] font-semibold leading-snug tracking-tight rtl:tracking-normal text-[var(--nx-ink)]"
       menuClassName="min-w-[14rem]"
     />
   );

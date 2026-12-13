@@ -3,7 +3,8 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { Building2, CheckCircle2, Sparkles } from 'lucide-react';
+import { Building2, CheckCircle2 } from 'lucide-react';
+import { RiSettings3Line } from '@remixicon/react';
 import {
   Badge,
   Button,
@@ -42,14 +43,17 @@ import {
   getAvatarInitials,
 } from '@/components/common';
 import {
+  AppAuthLoader,
   CardSkeleton,
   EmptyState,
   ErrorBoundary,
   NativeModal,
   PageLoadingSkeleton,
   PwaUpdateToast,
+  SectionLoadingState,
   Skeleton,
 } from '@/components/feedback';
+import { DashboardSkeleton } from '@/components/dashboard/common/DashboardStateWidgets';
 import { RouteErrorFallback } from '@/components/feedback/RouteErrorFallback';
 import { LocaleToggle } from '@/components/layout/LocaleToggle';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
@@ -187,7 +191,7 @@ describe('Fase 2 — Nusuk Style Primitives & CSS Neumorphism Removal', () => {
           <Button size="sm">Kecil</Button>
           <Button size="lg">Besar</Button>
           <Button size="icon" aria-label="Aksi ikon">
-            <Sparkles />
+            <RiSettings3Line className="w-4 h-4" />
           </Button>
           <Button disabled>Nonaktif</Button>
           <Button asChild>
@@ -255,7 +259,8 @@ describe('Fase 2 — Nusuk Style Primitives & CSS Neumorphism Removal', () => {
       const card = screen.getByTestId('nx-card');
       expect(card.className).toContain('rounded-[24px]');
       expect(card.className).toContain('shadow-none');
-      expect(screen.getByText('Disetujui').className).toContain('rounded-full');
+      expect(screen.getByText('Disetujui').className).toContain('bg-transparent');
+      expect(screen.getByText('Disetujui').className).toContain('text-feedback-success');
       expect(screen.getByText('Info')).toBeInTheDocument();
     });
 
@@ -380,7 +385,7 @@ describe('Fase 2 — Nusuk Style Primitives & CSS Neumorphism Removal', () => {
 
       expect(screen.getByText('Kepegawaian').className).toContain('nx-eyebrow');
       const h1 = screen.getByRole('heading', { level: 1, name: 'Data Pegawai' });
-      expect(h1.className).toContain('[font-weight:var(--nx-display-weight,300)]');
+      expect(h1.className).toContain('[font-weight:var(--nx-display-weight,700)]');
       expect(screen.getByText('Ponpes At Tibyan Ikhwan')).toBeInTheDocument();
       expect(screen.getByPlaceholderText('Cari cepat...').className).toContain('neuo-search-input');
       expect(screen.getByText('Aktif')).toBeInTheDocument();
@@ -410,7 +415,7 @@ describe('Fase 2 — Nusuk Style Primitives & CSS Neumorphism Removal', () => {
       expect(screen.getByText('U')).toBeInTheDocument();
     });
 
-    it('renders EmptyState with 112px circle, weight-300 title, and CTA callback', () => {
+    it('renders EmptyState with 112px circle, weight-700 title, and CTA callback', () => {
       const onAction = vi.fn();
       const { container } = render(
         <EmptyState
@@ -421,24 +426,124 @@ describe('Fase 2 — Nusuk Style Primitives & CSS Neumorphism Removal', () => {
       );
 
       expect(container.querySelector('.w-28.h-28.rounded-full')).toBeInTheDocument();
-      expect(screen.getByText('Belum ada pengajuan').className).toContain('[font-weight:var(--nx-display-weight,300)]');
+      expect(screen.getByText('Belum ada pengajuan').className).toContain('[font-weight:var(--nx-display-weight,700)]');
       fireEvent.click(screen.getByRole('button', { name: 'Ajukan Cuti' }));
       expect(onAction).toHaveBeenCalledTimes(1);
     });
 
-    it('renders LoadingSkeleton, PageLoadingSkeleton, and CardSkeleton without bounce or inset well', () => {
+    it('renders AppAuthLoader for app auth transitions and skeleton placeholders for PageLoadingSkeleton, CardSkeleton, SectionLoadingState, and DashboardSkeleton elegantly without bounce or inset well', () => {
       const { container } = render(
         <div>
+          <AppAuthLoader />
           <Skeleton data-testid="skel" className="h-4 w-20" />
           <CardSkeleton />
           <PageLoadingSkeleton />
+          <SectionLoadingState label="Memuat daftar dokumen..." />
+          <DashboardSkeleton count={2} />
         </div>
       );
 
-      expect(screen.getByTestId('skel').className).toContain('bg-[var(--nx-field)]');
-      expect(screen.getByText('Memuat data...')).toBeInTheDocument();
+      const skel = screen.getByTestId('skel');
+      expect(skel.className).toContain('bg-[var(--nx-field)]');
+      expect(skel.className).toContain('nx-skeleton-shimmer');
+
+      // Branded Tibyan crest loader renders ONLY in AppAuthLoader
+      const authLoader = screen.getByTestId('app-auth-loader');
+      expect(authLoader).toHaveAttribute('role', 'status');
+      expect(authLoader).toHaveAttribute('aria-busy', 'true');
+      expect(authLoader.className).toContain('bg-[var(--nx-canvas)]');
+      expect(authLoader.querySelector('.nx-loading-logo-pulse')).toBeInTheDocument();
+      expect(authLoader.querySelector('[data-testid="loading-dots"]')).toBeInTheDocument();
+      expect(authLoader.querySelectorAll('[data-testid="loading-dots"] .nx-loading-dot')).toHaveLength(3);
+      expect(authLoader.querySelector('circle')).toBeNull();
+      expect(authLoader.querySelector('.nx-loading-orbit')).toBeNull();
+      expect(authLoader.querySelector('img[src="/tibyan-icon.svg"]')).toBeInTheDocument();
+      expect(authLoader.querySelector('.nx-skeleton-shimmer')).toBeNull();
+      expect(authLoader.querySelector('.nx-loading-track-bar')).toBeNull();
+      const authBrand = authLoader.querySelector('[data-testid="loading-brand-title"]') as HTMLElement | null;
+      expect(authBrand).toHaveTextContent('Tibyan Employee Hub');
+      expect(authBrand?.style.fontFamily).toContain('Plus Jakarta Sans');
+
+      // In-app components use skeleton placeholders — NEVER the branded crest loader
+      const pageSkel = screen.getByTestId('page-loading-skeleton');
+      expect(pageSkel).toHaveAttribute('role', 'status');
+      expect(pageSkel).toHaveAttribute('aria-busy', 'true');
+      expect(pageSkel.querySelectorAll('.nx-skeleton-shimmer').length).toBeGreaterThan(0);
+      expect(pageSkel.querySelector('.nx-loading-logo-pulse')).toBeNull();
+      expect(pageSkel.querySelector('[data-testid="loading-dots"]')).toBeNull();
+      expect(pageSkel.querySelector('img[src="/tibyan-icon.svg"]')).toBeNull();
+      expect(pageSkel.querySelector('[data-testid="loading-brand-title"]')).toBeNull();
+
+      const sectionLoader = screen.getByTestId('section-loading-skeleton');
+      expect(sectionLoader).toHaveAttribute('aria-busy', 'true');
+      expect(sectionLoader).toHaveAttribute('aria-label', 'Memuat daftar dokumen...');
+      expect(sectionLoader.querySelectorAll('.nx-skeleton-shimmer').length).toBeGreaterThan(0);
+      expect(sectionLoader.querySelector('.nx-loading-logo-pulse')).toBeNull();
+      expect(sectionLoader.querySelector('[data-testid="loading-dots"]')).toBeNull();
+      expect(sectionLoader.querySelector('img[src="/tibyan-icon.svg"]')).toBeNull();
+      expect(sectionLoader.querySelector('[data-testid="loading-brand-title"]')).toBeNull();
+
+      const dashSkel = screen.getByTestId('dashboard-skeleton');
+      expect(dashSkel).toHaveAttribute('aria-busy', 'true');
+      expect(dashSkel.querySelectorAll('.nx-skeleton-shimmer').length).toBeGreaterThan(0);
+      expect(dashSkel.querySelector('.nx-loading-logo-pulse')).toBeNull();
+      expect(dashSkel.querySelector('[data-testid="loading-dots"]')).toBeNull();
+      expect(dashSkel.querySelector('img[src="/tibyan-icon.svg"]')).toBeNull();
+      expect(dashSkel.querySelector('[data-testid="loading-brand-title"]')).toBeNull();
+
+      // Only the app auth loader renders the branded "Tibyan Employee Hub" title
+      expect(screen.getAllByText('Tibyan Employee Hub')).toHaveLength(1);
       expect(container.innerHTML).not.toContain('animate-bounce');
       expect(container.innerHTML).not.toContain('neuo-well');
+
+      // Bilingual Arabic RTL localization for AppAuthLoader and PageLoadingSkeleton
+      act(() => {
+        useUIStore.setState({ locale: 'ar' });
+      });
+      expect(screen.getAllByText('جاري تحميل البيانات...').length).toBeGreaterThanOrEqual(2);
+
+      // CSS shimmer / pulse / dot-wave keyframes + dark fallback + index.html boot splash brand & theme sync
+      expect(indexCss).toContain('@keyframes nxShimmerSweep');
+      expect(indexCss).toContain('@keyframes nxLoadingTrackSweep');
+      expect(indexCss).toContain('@keyframes nxLogoPulse');
+      expect(indexCss).toContain('@keyframes nxLoadingDotWave');
+      expect(indexCss).toContain(':root:not(.light)');
+      const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf-8');
+      expect(indexHtml).toContain('nx-boot-shell');
+      expect(indexHtml).toContain('nx-boot-crest');
+      expect(indexHtml).toContain('nx-boot-badge');
+      expect(indexHtml).toContain('nx-boot-brand');
+      expect(indexHtml).toContain('nx-boot-dots');
+      expect(indexHtml).toContain('nxBootPulse');
+      expect(indexHtml).toContain('nxBootDotWave');
+      const bootThemeJs = fs.readFileSync(path.join(rootDir, 'public', 'boot-theme.js'), 'utf-8');
+      expect(indexHtml).toContain('Tibyan Employee Hub');
+      expect(indexHtml).toContain('Plus Jakarta Sans');
+      expect(indexHtml).toContain('<script src="/boot-theme.js"></script>');
+      expect(bootThemeJs).toContain('tibyan_theme');
+      expect(indexHtml).toContain('/tibyan-icon.svg');
+      expect(indexHtml).not.toContain('<circle');
+      expect(indexHtml).not.toContain('nxBootOrbit');
+      expect(indexHtml).not.toContain('nx-boot-track');
+      expect(indexHtml).not.toContain('Menyiapkan ruang kerja');
+    });
+
+    it('synchronizes .dark and .light classes on documentElement synchronously via useUIStore.setTheme', () => {
+      act(() => {
+        useUIStore.getState().setTheme('dark');
+      });
+      expect(document.documentElement.classList.contains('dark')).toBe(true);
+      expect(document.documentElement.classList.contains('light')).toBe(false);
+      expect(document.documentElement.style.colorScheme).toBe('dark');
+
+      act(() => {
+        useUIStore.getState().setTheme('light');
+      });
+      expect(document.documentElement.classList.contains('dark')).toBe(false);
+      expect(document.documentElement.classList.contains('light')).toBe(true);
+      expect(document.documentElement.style.colorScheme).toBe('light');
+
+      localStorage.removeItem('tibyan_theme');
     });
 
     it('renders NativeModal as responsive bottom sheet, prevents accidental backdrop close on danger, and validates required prompt', async () => {
@@ -504,24 +609,19 @@ describe('Fase 2 — Nusuk Style Primitives & CSS Neumorphism Removal', () => {
       expect(alerted).toBe(true);
     });
 
-    it('renders PwaUpdateToast on update event and invokes applyPwaUpdate / dismiss', () => {
-      render(<PwaUpdateToast />);
+    it('keeps PwaUpdateToast disabled system-wide (renders nothing even if mounted)', () => {
+      const { container } = render(<PwaUpdateToast />);
+      expect(container.firstChild).toBeNull();
       expect(screen.queryByTestId('pwa-update-toast')).not.toBeInTheDocument();
+      expect(screen.queryByText('Pembaruan Aplikasi Tersedia')).not.toBeInTheDocument();
 
       const fakeRegistration = {} as ServiceWorkerRegistration;
       act(() => {
         capturedPwaListener?.({ hasUpdate: true, registration: fakeRegistration });
       });
 
-      const toast = screen.getByTestId('pwa-update-toast');
-      expect(toast).toBeInTheDocument();
-      expect(toast).toHaveAttribute('role', 'status');
-
-      fireEvent.click(screen.getByRole('button', { name: 'Perbarui' }));
-      expect(mockApplyPwaUpdate).toHaveBeenCalledWith(fakeRegistration);
-
-      fireEvent.click(screen.getByRole('button', { name: 'Tutup pemberitahuan' }));
       expect(screen.queryByTestId('pwa-update-toast')).not.toBeInTheDocument();
+      expect(mockApplyPwaUpdate).not.toHaveBeenCalled();
     });
 
     it('renders ErrorBoundary fallback and RouteErrorFallback cleanly without neumorphic classes', () => {

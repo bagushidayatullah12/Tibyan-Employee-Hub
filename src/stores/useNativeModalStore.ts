@@ -3,13 +3,23 @@
 
 import { create } from 'zustand';
 
-export type NativeModalType = 'info' | 'success' | 'warning' | 'danger' | 'confirm' | 'prompt';
+export type NativeModalType =
+  | 'info'
+  | 'success'
+  | 'warning'
+  | 'danger'
+  | 'confirm'
+  | 'choice'
+  | 'prompt';
+
+export type NativeChoiceResult = 'primary' | 'secondary' | 'dismissed';
 
 export interface NativeModalOptions {
   title?: string;
   message: string;
   type?: NativeModalType;
   confirmText?: string;
+  secondaryText?: string;
   cancelText?: string;
   promptPlaceholder?: string;
   promptDefaultValue?: string;
@@ -23,7 +33,14 @@ interface NativeModalState {
   openModal: (options: NativeModalOptions, resolver: (val: unknown) => void) => void;
   closeModal: () => void;
   handleConfirm: (inputValue?: string) => void;
+  handleSecondary: () => void;
   handleCancel: () => void;
+}
+
+function resolveDismissedValue(type?: NativeModalType): unknown {
+  if (type === 'prompt') return null;
+  if (type === 'choice') return 'dismissed';
+  return false;
 }
 
 export const useNativeModalStore = create<NativeModalState>((set, get) => ({
@@ -32,6 +49,10 @@ export const useNativeModalStore = create<NativeModalState>((set, get) => ({
   resolver: null,
 
   openModal: (options, resolver) => {
+    const { resolver: prevResolver, options: prevOptions } = get();
+    if (prevResolver) {
+      prevResolver(resolveDismissedValue(prevOptions?.type));
+    }
     set({
       isOpen: true,
       options,
@@ -49,28 +70,36 @@ export const useNativeModalStore = create<NativeModalState>((set, get) => ({
 
   handleConfirm: (inputValue) => {
     const { resolver, options } = get();
+    set({ isOpen: false, options: null, resolver: null });
     if (resolver) {
       if (options?.type === 'prompt') {
         resolver(inputValue ?? '');
-      } else if (options?.type === 'confirm' || options?.type === 'warning' || options?.type === 'danger') {
-        resolver(true);
+      } else if (options?.type === 'choice') {
+        resolver('primary');
       } else {
         resolver(true);
       }
     }
-    set({ isOpen: false, options: null, resolver: null });
   },
 
-  handleCancel: () => {
+  handleSecondary: () => {
     const { resolver, options } = get();
+    set({ isOpen: false, options: null, resolver: null });
     if (resolver) {
-      if (options?.type === 'prompt') {
-        resolver(null);
+      if (options?.type === 'choice') {
+        resolver('secondary');
       } else {
         resolver(false);
       }
     }
+  },
+
+  handleCancel: () => {
+    const { resolver, options } = get();
     set({ isOpen: false, options: null, resolver: null });
+    if (resolver) {
+      resolver(resolveDismissedValue(options?.type));
+    }
   },
 }));
 
@@ -117,6 +146,33 @@ export function showNativeConfirm(
   });
 }
 
+/** Show an accessible 3-way action modal distinguishing primary action, secondary action, and explicit dismiss/cancel */
+export function showNativeChoice(
+  message: string,
+  options?: Partial<Omit<NativeModalOptions, 'message' | 'type'>>
+): Promise<NativeChoiceResult> {
+  return new Promise((resolve) => {
+    useNativeModalStore.getState().openModal(
+      {
+        title: options?.title || 'Pilih Tindakan',
+        message,
+        type: 'choice',
+        confirmText: options?.confirmText || 'Lanjutkan',
+        secondaryText: options?.secondaryText,
+        cancelText: options?.cancelText || 'Batal',
+        ...options,
+      },
+      (res: unknown) => {
+        if (res === 'primary' || res === 'secondary') {
+          resolve(res);
+        } else {
+          resolve('dismissed');
+        }
+      }
+    );
+  });
+}
+
 /** Show an accessible native app prompt modal with input field (returns input value string or null if cancelled) */
 export function showNativePrompt(
   message: string,
@@ -143,5 +199,6 @@ export function showNativePrompt(
 export const nativeModal = {
   alert: showNativeAlert,
   confirm: showNativeConfirm,
+  choice: showNativeChoice,
   prompt: showNativePrompt,
 };

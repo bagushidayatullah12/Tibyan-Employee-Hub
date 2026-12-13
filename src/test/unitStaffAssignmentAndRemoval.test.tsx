@@ -118,17 +118,23 @@ describe('Unit Staff Assignment & Removal Feature (Tambah / Hapus Staf Unit Kerj
   });
 
   it('4. provides "Keluarkan Staf" button on each member card and removes staff upon confirmation', async () => {
-    // Unit with members
-    const unit = organizationService.addUnit(
+    // Unit with synthetic assigned members
+    const createdUnit = organizationService.addUnit(
       {
         divisionId: 'div-1',
         name: 'Unit Kepegawaian & HR',
         code: 'TU_HR',
-        headName: 'AMINAL FAHRI HARAHAP, S.Pd.',
+        headName: 'AHMAD ZAKI, S.Pd.I, M.Sos.',
         employeeCount: 2,
       },
       'ikhwan'
     );
+    const assigned = await organizationService.addStaffToUnit(createdUnit.id, 'emp-002', {
+      positionName: 'Staf HR',
+      divisionId: 'div-1',
+      branchIdOrSlug: 'ikhwan',
+    });
+    const unit = assigned.unit;
 
     const membersBefore = organizationService.getUnitMembers(unit);
     expect(membersBefore.length).toBeGreaterThan(0);

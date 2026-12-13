@@ -1,3 +1,8 @@
+// [Prinsip: 02. User Interface (UI)] - Tata letak permukaan kartu datar terstandar menggunakan token semantik terpusat (--nx-surface, --nx-hairline, --nx-ink).
+// [Prinsip: 43. Design System] - Komposisi desain konsisten tanpa bayangan ganda atau gaya inline liar.
+// [Prinsip: 44. Component] - Primitif komponen modular (Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter).
+// [Prinsip: 45. Visual Hierarchy] - Hierarki visual jelas melalui bobot judul, garis pemisah hairline, dan ritme padding seragam.
+
 import * as React from 'react';
 import { cn } from '@/utils/cn';
 
@@ -7,8 +12,9 @@ const Card = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
+    data-nx-motion-item="card"
     className={cn(
-      'rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] shadow-none',
+      'rounded-[24px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] shadow-none',
       className
     )}
     {...props}
@@ -34,7 +40,7 @@ const CardTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <h3
     ref={ref}
-    className={cn('text-base font-medium leading-snug tracking-tight text-[var(--nx-text)]', className)}
+    className={cn('text-[15px] sm:text-base font-semibold leading-snug tracking-tight text-[var(--nx-ink)]', className)}
     {...props}
   />
 ));
@@ -46,7 +52,7 @@ const CardDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <p
     ref={ref}
-    className={cn('text-sm text-[var(--nx-text-2)] leading-relaxed', className)}
+    className={cn('text-[13px] sm:text-sm text-[var(--nx-ink)] opacity-80 leading-relaxed', className)}
     {...props}
   />
 ));

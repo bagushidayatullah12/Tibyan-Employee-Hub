@@ -62,7 +62,7 @@ describe('Menu Cuti - Side-Scroll Component & Dark Green Accent Table Header', (
   describe('1. Tabel Override Jatah Cuti Pegawai (Tab employee_overrides)', () => {
     it('menampilkan komponen Side-Scroll Atas dengan kontrol lengkap pada tabel override', async () => {
       render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/leave/config']}>
           <AdminLeaveApprovalsPage />
         </MemoryRouter>
       );
@@ -92,7 +92,7 @@ describe('Menu Cuti - Side-Scroll Component & Dark Green Accent Table Header', (
 
     it('merespons pergeseran slider dan tombol aksi ujung kanan / kiri', async () => {
       render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/leave/config']}>
           <AdminLeaveApprovalsPage />
         </MemoryRouter>
       );
@@ -119,7 +119,7 @@ describe('Menu Cuti - Side-Scroll Component & Dark Green Accent Table Header', (
 
     it('menerapkan aksen warna hijau gelap (emerald) dan teks putih kontras tinggi pada header table override', async () => {
       render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/leave/config']}>
           <AdminLeaveApprovalsPage />
         </MemoryRouter>
       );
@@ -213,7 +213,7 @@ describe('Menu Cuti - Side-Scroll Component & Dark Green Accent Table Header', (
       });
 
       render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/leave/config']}>
           <AdminLeaveApprovalsPage />
         </MemoryRouter>
       );

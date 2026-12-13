@@ -26,7 +26,7 @@ export function DataTable({
   return (
     <div
       className={cn(
-        'w-full overflow-hidden rounded-[20px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] neuo-table-wrapper min-data-surface',
+        'w-full overflow-hidden rounded-[22px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] neuo-table-wrapper min-data-surface',
         className
       )}
     >
@@ -35,7 +35,7 @@ export function DataTable({
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead
             className={cn(
-              'border-b border-[var(--nx-hairline)] bg-[var(--nx-surface)] text-[var(--nx-text-2)] font-medium text-[13px] select-none',
+              'border-b border-[var(--nx-hairline)] bg-[var(--nx-surface)] text-[var(--nx-ink)] font-medium text-[13px] select-none',
               stickyHeader && 'sticky top-0 z-10'
             )}
           >
@@ -56,7 +56,7 @@ export function DataTable({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--nx-hairline)] font-normal text-[var(--nx-text)] tabular-nums">
+          <tbody className="divide-y divide-[var(--nx-hairline)] font-normal text-[var(--nx-ink)] tabular-nums">
             {children}
           </tbody>
         </table>

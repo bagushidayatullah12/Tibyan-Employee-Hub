@@ -1,10 +1,12 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { AdminUsersPage } from '../pages/admin/AdminUsersPage';
 import { useAuthStore } from '../stores/useAuthStore';
 import { useUIStore } from '../stores/useUIStore';
 import { useNativeModalStore } from '../stores/useNativeModalStore';
 import { userManagementService } from '../services/userManagementService';
+import { cloudSyncService } from '../services/cloudSyncService';
+import { employeeService } from '../modules/employees/employeeService';
 
 describe('AdminUsersPage - Table Side-Scroll / Swipe Suite', () => {
   beforeEach(() => {
@@ -90,8 +92,12 @@ describe('AdminUsersPage - Table Side-Scroll / Swipe Suite', () => {
     expect(jumpButtons[0]).toHaveTextContent('الطرف الأيسر');
   });
 
-  it('provides options for Nama Lengkap + Kode / Nomor ID Mesin in Email Configuration Modal', async () => {
+  it('displays hardcoded read-only email template without dropdown choices in Email Configuration Modal', async () => {
     render(<AdminUsersPage />);
+
+    // Main bootstrap panel should be locked without edit button
+    expect(screen.queryByRole('button', { name: /Ubah Password/i })).toBeNull();
+    expect(screen.getByText(/Terkunci/i)).toBeInTheDocument();
 
     // Click config modal button
     const configBtn = screen.getByTitle('Konfigurasi Format Email');
@@ -99,19 +105,58 @@ describe('AdminUsersPage - Table Side-Scroll / Swipe Suite', () => {
       fireEvent.click(configBtn);
     });
 
-    // Modal should be open
-    expect(screen.getByText('Konfigurasi Email Placeholder')).toBeInTheDocument();
-    expect(screen.getByText('Format Awalan Nama Pengguna (Username)')).toBeInTheDocument();
+    // Modal should be open showing hardcoded template fields
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByText('Konfigurasi Email Placeholder')).toBeInTheDocument();
+    expect(within(dialog).getByText('Format Awalan Nama Pengguna (Username)')).toBeInTheDocument();
+    expect(within(dialog).getByText('@attibyan.sch.id')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(/Nama Lengkap \+ Kode \/ Nomor ID Mesin/i);
+    expect(dialog).toHaveTextContent('Attibyan2026');
 
-    // Verify option exists in the NativeSelect dropdown
-    expect(
-      screen.getByText(/Nama Lengkap \+ Kode \/ Nomor ID Mesin/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Nama Lengkap \+ Nomor ID Mesin/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Nama Lengkap \+ Kode Pegawai/i)
-    ).toBeInTheDocument();
+    // No editable inputs, combobox/select controls, or save configuration button
+    expect(dialog.querySelector('select')).toBeNull();
+    expect(dialog.querySelector('input')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /Simpan Konfigurasi/i })).toBeNull();
+  });
+
+  it('displays hardcoded template in Bulk User Creation modal even with legacy localStorage cache', async () => {
+    localStorage.setItem(
+      'tibyan_email_config',
+      JSON.stringify({
+        domain: 'tibyan.sch.id',
+        usernamePattern: 'employee_code',
+        defaultPasswordPattern: 'code_year',
+        fixedPassword: 'LegacyPassword!',
+        autoDetectRoleFromPosition: false,
+      })
+    );
+
+    vi.spyOn(cloudSyncService, 'pullAllCloudConfigs').mockResolvedValueOnce(undefined);
+    vi.spyOn(userManagementService, 'syncPendingLocalAccountsToSupabase').mockResolvedValueOnce({
+      uploaded: 0,
+      remainingPending: 0,
+    });
+    vi.spyOn(employeeService, 'syncEmployeesFromRemote').mockResolvedValueOnce({
+      success: true,
+      remoteCount: 0,
+      updatedCount: 0,
+    });
+    vi.spyOn(userManagementService, 'fetchRemoteSupabaseProfiles').mockResolvedValueOnce(
+      userManagementService.getUserAccounts()
+    );
+
+    render(<AdminUsersPage />);
+
+    const bulkBtn = screen.getByRole('button', { name: /Buat Akun Massal/i });
+    await act(async () => {
+      fireEvent.click(bulkBtn);
+    });
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Buat Akun Pengguna Massal')).toBeInTheDocument();
+    expect(within(dialog).getByText('@attibyan.sch.id')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(/Nama Lengkap \+ Kode \/ ID Mesin/i);
+    expect(within(dialog).getByText('Attibyan2026')).toBeInTheDocument();
   });
 });

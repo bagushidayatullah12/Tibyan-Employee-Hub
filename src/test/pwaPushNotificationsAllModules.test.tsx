@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { notificationService } from '../services/notificationService';
 import { leaveService } from '../modules/leave/leaveService';
 import { permissionService } from '../services/permissionService';
 import { announcementService } from '../services/announcementService';
 import { payrollService } from '../modules/payroll/payrollService';
 import { NotificationBell } from '../components/layout/NotificationBell';
+import { NotificationsPage } from '../pages/notifications/NotificationsPage';
 import { ForegroundPushToast } from '../components/notifications/ForegroundPushToast';
 import {
   resolveNotificationCategory,
@@ -294,12 +295,16 @@ describe('PWA Push Notifications across All 4 Modules (Cuti, Izin, Pengumuman, P
   describe('2. Module Cuti (Leave) Push & In-App Notification Flow', () => {
     it('dispatches leave.submitted to applicant and approver when leave request is created', async () => {
       const applicantEmployeeId = 'emp-cuti-100';
+      const futureStart = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+      const futureEnd = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);
+      const toYmd = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       const req = await leaveService.createLeaveRequest({
         employee_id: applicantEmployeeId,
         institution_id: IKHWAN_ID,
         leave_type_id: '50000000-0000-0000-0000-000000000001',
-        start_date: '2026-11-20',
-        end_date: '2026-11-22',
+        start_date: toYmd(futureStart),
+        end_date: toYmd(futureEnd),
         reason: 'Keperluan keluarga di luar kota',
       });
 
@@ -324,41 +329,79 @@ describe('PWA Push Notifications across All 4 Modules (Cuti, Izin, Pengumuman, P
       expect(submittedForApprover).toBeDefined();
     });
 
-    it('dispatches leave.approved when leave request is approved', async () => {
+    it('dispatches leave.approved across all sequential tiers up to final Admin HR approval', async () => {
       const applicantEmployeeId = 'emp-cuti-approve-1';
+      const toYmd = (offsetDays: number) => {
+        const d = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      };
       const req = await leaveService.createLeaveRequest({
         employee_id: applicantEmployeeId,
         institution_id: IKHWAN_ID,
         leave_type_id: '50000000-0000-0000-0000-000000000001',
-        start_date: '2026-11-25',
-        end_date: '2026-11-26',
+        start_date: toYmd(4),
+        end_date: toYmd(5),
         reason: 'Urusan pribadi',
       });
 
+      // Step 1: Kepala Unit
       await leaveService.processApprovalStep({
         request_id: req.id,
         action: 'approve',
-        notes: 'Disetujui, silakan serahkan amanah mengajar.',
+        notes: 'Disetujui Kepala Unit.',
+        actor_profile_id: 'usr-kaunit-1',
+        actor_roles: ['kepala_unit'],
+      });
+
+      // Step 2: Kepala Divisi
+      await leaveService.processApprovalStep({
+        request_id: req.id,
+        action: 'approve',
+        notes: 'Disetujui Kepala Divisi.',
         actor_profile_id: 'usr-kadiv-1',
+        actor_roles: ['kepala_divisi'],
+      });
+
+      // Step 3: Pimpinan Pesantren
+      await leaveService.processApprovalStep({
+        request_id: req.id,
+        action: 'approve',
+        notes: 'Disetujui Pimpinan Pesantren.',
+        actor_profile_id: 'usr-pimpinan-1',
+        actor_roles: ['pimpinan_pesantren'],
+      });
+
+      // Step 4: Admin HR (Final)
+      await leaveService.processApprovalStep({
+        request_id: req.id,
+        action: 'approve',
+        notes: 'Disetujui penuh & kuota dicatat.',
+        actor_profile_id: 'usr-hr-1',
+        actor_roles: ['admin_hr'],
       });
 
       const applicantNotifs = await notificationService.getNotifications({
         employeeId: applicantEmployeeId,
       });
-      const approvedNotif = applicantNotifs.find((n) => n.event_type === 'leave.approved');
-      expect(approvedNotif).toBeDefined();
-      expect(approvedNotif?.title).toBe('Pengajuan Cuti Disetujui');
-      expect(approvedNotif?.action_url).toBe('/leave');
+      const finalApprovedNotif = applicantNotifs.find(
+        (n) => n.event_type === 'leave.approved' && n.title === 'Pengajuan Cuti Disetujui'
+      );
+      expect(finalApprovedNotif).toBeDefined();
+      expect(finalApprovedNotif?.action_url).toBe('/leave');
     });
 
-    it('dispatches leave.rejected with rejection reason when leave request is rejected', async () => {
+    it('dispatches leave.rejected with rejection reason when leave request is rejected on active step', async () => {
       const applicantEmployeeId = 'emp-cuti-reject-1';
+      const toYmd = (offsetDays: number) => {
+        const d = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      };
       const req = await leaveService.createLeaveRequest({
         employee_id: applicantEmployeeId,
         institution_id: IKHWAN_ID,
         leave_type_id: '50000000-0000-0000-0000-000000000001',
-        start_date: '2026-11-28',
-        end_date: '2026-11-29',
+        start_date: toYmd(7),
+        end_date: toYmd(8),
         reason: 'Keperluan pribadi',
       });
 
@@ -366,7 +409,8 @@ describe('PWA Push Notifications across All 4 Modules (Cuti, Izin, Pengumuman, P
         request_id: req.id,
         action: 'reject',
         notes: 'Jadwal bertabrakan dengan ujian semester.',
-        actor_profile_id: 'usr-kadiv-1',
+        actor_profile_id: 'usr-kaunit-1',
+        actor_roles: ['kepala_unit'],
       });
 
       const applicantNotifs = await notificationService.getNotifications({
@@ -718,8 +762,12 @@ describe('PWA Push Notifications across All 4 Modules (Cuti, Izin, Pengumuman, P
       });
 
       render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/']}>
           <NotificationBell />
+          <Routes>
+            <Route path="/" element={<div data-testid="home-placeholder" />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
+          </Routes>
         </MemoryRouter>
       );
 
@@ -728,12 +776,14 @@ describe('PWA Push Notifications across All 4 Modules (Cuti, Izin, Pengumuman, P
         expect(screen.getByText('4')).toBeInTheDocument();
       });
 
-      // Open notification panel
+      // Clicking bell navigates to full Notifications page instead of opening a dropdown
       const bellBtn = screen.getByRole('button', { name: /notifikasi/i });
       fireEvent.click(bellBtn);
 
-      // Verify all category tabs are present using exact regex
-      expect(screen.getByRole('button', { name: /^semua$/i })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByTestId('notifications-full-page')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^semua$/i })).toBeInTheDocument();
+      });
       expect(screen.getByRole('button', { name: /^cuti$/i })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /^izin$/i })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /^slip gaji$/i })).toBeInTheDocument();

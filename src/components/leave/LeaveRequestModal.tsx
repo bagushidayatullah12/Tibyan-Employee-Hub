@@ -1,16 +1,26 @@
+// [Prinsip: 07. User Flow] & [Prinsip: 09. Pain Point] - Alur pengajuan cuti terpandu dengan auto-save draf lokal, validasi real-time, dan pelacakan langkah.
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { Calendar, X, AlertCircle, CheckCircle2, Clock, FileText, ChevronRight, Info, Upload } from 'lucide-react';
+import { Calendar, X, AlertCircle, Clock, FileText, Info, Upload, RotateCcw } from 'lucide-react';
+import {
+  LeaveSubmittedFlowModal,
+  type LeaveSubmittedFlowData,
+} from './LeaveSubmittedFlowModal';
 import type { LeaveType, LeaveBalance } from '../../types/leave';
 import {
   calculateLeaveDuration,
   validateRetroactiveLeave,
   resolveApprovalChain,
+  getBypassedSelfRolesForApplicant,
 } from '../../utils/leaveWorkflowEngine';
 import { leaveService } from '../../modules/leave/leaveService';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { NativeSelect } from '../ui/NativeSelect';
 import { ModalPortal } from '../common/ModalPortal';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
+import { useFormAutoSave } from '../../hooks/useFormAutoSave';
+import { uxTelemetryService } from '../../services/uxTelemetryService';
+import { FieldValidationHint, StepperTimeline, triggerPostActionSurvey } from '../ux';
 
 interface LeaveRequestModalProps {
   isOpen: boolean;
@@ -35,11 +45,24 @@ export function LeaveRequestModal({
   annualLeaveAvailable,
   employeeId,
 }: LeaveRequestModalProps) {
-  const { profile, activeInstitution } = useAuthStore();
+  const { profile, activeInstitution, roles, assignedRoles } = useAuthStore();
   const effectiveEmployeeId = employeeId || profile?.employee_id;
+  const actorRoleCodes = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [...(assignedRoles || []), ...(roles || [])]
+            .map((r) => (r?.role_code ? String(r.role_code).toLowerCase() : ''))
+            .filter((rc): rc is string => rc.length > 0)
+        )
+      ),
+    [assignedRoles, roles]
+  );
   const { locale } = useUIStore();
   const isAr = locale === 'ar';
 
+  const [hierarchyTick, setHierarchyTick] = useState(0);
+  const [liveApplicantRoles, setLiveApplicantRoles] = useState<string[]>([]);
   const [selectedTypeId, setSelectedTypeId] = useState(leaveTypes[0]?.id || '');
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
@@ -50,20 +73,61 @@ export function LeaveRequestModal({
   const [isUploading, setIsUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [submittedReceipt, setSubmittedReceipt] = useState<LeaveSubmittedFlowData | null>(null);
+  const [reasonTouched, setReasonTouched] = useState(false);
+  const [qualitativeOpen, setQualitativeOpen] = useState(false);
+  const [qualitativeIssue, setQualitativeIssue] = useState('');
+  const [qualitativeSent, setQualitativeSent] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dialogContainerRef = useRef<HTMLDivElement>(null);
+  const prevIsOpenRef = useRef(isOpen);
+
+  const showFormModal = isOpen && !submittedReceipt;
+
+  interface LeaveDraftPayload {
+    selectedTypeId: string;
+    startDate: string;
+    endDate: string;
+    reason: string;
+    attachmentUrl: string;
+  }
+
+  // [Prinsip: 09. Pain Point] - Auto-save draf lokal saat pengisian agar isian cuti aman jika browser dimuat ulang
+  const draftState = useMemo<LeaveDraftPayload>(
+    () => ({ selectedTypeId, startDate, endDate, reason, attachmentUrl }),
+    [selectedTypeId, startDate, endDate, reason, attachmentUrl]
+  );
+
+  const isDraftDirty = Boolean(reason.trim() || attachmentUrl.trim());
+  const {
+    hasSavedDraft,
+    lastAutoSavedAt,
+    restoreDraft,
+    dismissDraftPrompt,
+    clearDraft,
+  } = useFormAutoSave<LeaveDraftPayload>({
+    storageKey: `tibyan_draft_leave_${effectiveEmployeeId || 'anon'}`,
+    data: draftState,
+    step: reason.trim() ? 'review' : 'dates',
+    enabled: showFormModal,
+    isDirty: isDraftDirty,
+  });
 
   useEffect(() => {
-    return () => {
-      if (successTimerRef.current) {
-        clearTimeout(successTimerRef.current);
-      }
-    };
-  }, []);
+    if (!showFormModal) return;
+    uxTelemetryService.startTaskTimer('leave_request_flow');
+    uxTelemetryService.recordFunnelStep('leave_request_flow', 'open_modal', 0);
+  }, [showFormModal]);
 
   // Sync selectedTypeId with available leaveTypes when modal opens or types update
   useEffect(() => {
+    const wasOpen = prevIsOpenRef.current;
+    prevIsOpenRef.current = isOpen;
+
+    if (isOpen && !wasOpen) {
+      setSubmittedReceipt(null);
+    }
+
     if (isOpen) {
       if (!selectedTypeId || !leaveTypes.some((t) => t.id === selectedTypeId)) {
         if (leaveTypes.length > 0) {
@@ -72,7 +136,6 @@ export function LeaveRequestModal({
       }
       setErrorMsg(null);
       setFileUploadError(null);
-      setSuccess(false);
     }
   }, [isOpen, leaveTypes, selectedTypeId]);
 
@@ -80,15 +143,109 @@ export function LeaveRequestModal({
   const currentBalance = balances.find((b) => b.leave_type_id === currentType?.id);
   const duration = calculateLeaveDuration(startDate, endDate);
 
-  // Dynamic preview of approval chain (unconditional hook execution)
-  const approvalPreview = useMemo(() => {
-    if (!currentType) return [];
-    return resolveApprovalChain({
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    let cancelled = false;
+
+    const handleHierarchyRefresh = () => setHierarchyTick((n) => n + 1);
+    window.addEventListener('tibyan:employees-updated', handleHierarchyRefresh);
+    window.addEventListener('tibyan:organization-updated', handleHierarchyRefresh);
+    window.addEventListener('tibyan:org-divisions-updated', handleHierarchyRefresh);
+    window.addEventListener('tibyan:users-updated', handleHierarchyRefresh);
+
+    if (effectiveEmployeeId && typeof leaveService.fetchLiveApplicantRoles === 'function') {
+      leaveService
+        .fetchLiveApplicantRoles(effectiveEmployeeId, profile?.email, profile?.full_name)
+        .then((codes) => {
+          if (!cancelled && Array.isArray(codes) && codes.length > 0) {
+            setLiveApplicantRoles(codes);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('tibyan:employees-updated', handleHierarchyRefresh);
+      window.removeEventListener('tibyan:organization-updated', handleHierarchyRefresh);
+      window.removeEventListener('tibyan:org-divisions-updated', handleHierarchyRefresh);
+      window.removeEventListener('tibyan:users-updated', handleHierarchyRefresh);
+    };
+  }, [isOpen, effectiveEmployeeId, profile?.email, profile?.full_name]);
+
+  // Dynamic preview of hierarchical approval chain (unconditional hook execution)
+  const { approvalPreview, applicantTierLabel, bypassedSelfRoles, resolvedUnitName } = useMemo(() => {
+    void hierarchyTick;
+    if (!currentType) {
+      return {
+        approvalPreview: [],
+        applicantTierLabel: 'Staff / Pegawai',
+        bypassedSelfRoles: [] as Array<'kepala_unit' | 'kepala_divisi'>,
+        resolvedUnitName: unitName,
+      };
+    }
+    const mergedExplicitRoles = Array.from(new Set([...actorRoleCodes, ...liveApplicantRoles]));
+    const hierarchy = leaveService.resolveApplicantHierarchy(
+      effectiveEmployeeId || '',
+      mergedExplicitRoles.length > 0 ? mergedExplicitRoles : undefined,
+      undefined,
+      profile?.full_name
+    );
+    const tierLabel = hierarchy.applicantIsBranchHead
+      ? 'Pimpinan Pesantren'
+      : hierarchy.applicantIsAdminHR && hierarchy.applicantIsDivisionHead
+        ? 'Admin HR (Kepala Divisi)'
+        : hierarchy.applicantIsAdminHR && hierarchy.applicantIsUnitHead
+          ? 'Admin HR (Kepala Unit)'
+          : hierarchy.applicantIsAdminHR
+            ? 'Admin HR'
+            : hierarchy.applicantIsDivisionHead
+              ? 'Kepala Divisi'
+              : hierarchy.applicantIsUnitHead
+                ? 'Kepala Unit'
+                : 'Staff / Pegawai';
+
+    const chainInput = {
+      applicantPositionCode: hierarchy.applicantPositionCode,
+      applicantRoleCode: hierarchy.applicantRoleCode,
+      applicantRoles: hierarchy.applicantRoles,
+      applicantIsUnitHead: hierarchy.applicantIsUnitHead,
+      applicantIsDivisionHead: hierarchy.applicantIsDivisionHead,
+      applicantIsBranchHead: hierarchy.applicantIsBranchHead,
+      applicantIsAdminHR: hierarchy.applicantIsAdminHR,
+      unitId: hierarchy.unitId,
+      unitName: hierarchy.unitName || unitName,
+      unitHeadName: hierarchy.unitHeadName,
+      unitHeadEmployeeId: hierarchy.unitHeadEmployeeId,
+      divisionId: hierarchy.divisionId,
+      divisionName: hierarchy.divisionName,
+      divisionHeadName: hierarchy.divisionHeadName,
+      divisionHeadEmployeeId: hierarchy.divisionHeadEmployeeId,
+    };
+
+    const bypassed = getBypassedSelfRolesForApplicant(chainInput);
+    const steps = resolveApprovalChain({
+      ...chainInput,
       durationDays: duration || 1,
       leaveTypeCode: currentType.code,
       requiresAttachment: currentType.requires_attachment,
     });
-  }, [currentType, duration]);
+    return {
+      approvalPreview: steps,
+      applicantTierLabel: tierLabel,
+      bypassedSelfRoles: bypassed,
+      resolvedUnitName: unitName || hierarchy.unitName,
+    };
+  }, [
+    currentType,
+    duration,
+    effectiveEmployeeId,
+    actorRoleCodes,
+    liveApplicantRoles,
+    profile?.full_name,
+    hierarchyTick,
+    unitName,
+  ]);
 
   const isUnifiedAnnualPool = [
     'cuti_tahunan',
@@ -104,17 +261,46 @@ export function LeaveRequestModal({
       ? currentBalance.entitlement - currentBalance.used - currentBalance.pending
       : currentType?.default_quota || 12;
 
-  const handleClose = () => {
+  const resetFormFields = () => {
     setErrorMsg(null);
     setReason('');
+    setReasonTouched(false);
+    setQualitativeOpen(false);
+    setQualitativeIssue('');
+    setQualitativeSent(false);
     setAttachmentUrl('');
     setSelectedFile(null);
     setFileUploadError(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-    setSuccess(false);
+  };
+
+  const handleClose = () => {
+    uxTelemetryService.recordFunnelDropOff(
+      'leave_request_flow',
+      reason.trim() ? 'pre_submit' : 'form_entry',
+      reason.trim() ? 1 : 0,
+      qualitativeIssue.trim() || undefined
+    );
+    resetFormFields();
     onClose();
+  };
+
+  useDialogAccessibility({
+    isOpen: showFormModal,
+    onClose: handleClose,
+    containerRef: dialogContainerRef,
+  });
+
+  const handleRestoreDraft = () => {
+    const recovered = restoreDraft();
+    if (!recovered?.data) return;
+    if (recovered.data.selectedTypeId) setSelectedTypeId(recovered.data.selectedTypeId);
+    if (recovered.data.startDate) setStartDate(recovered.data.startDate);
+    if (recovered.data.endDate) setEndDate(recovered.data.endDate);
+    if (recovered.data.reason) setReason(recovered.data.reason);
+    if (recovered.data.attachmentUrl) setAttachmentUrl(recovered.data.attachmentUrl);
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -164,8 +350,32 @@ export function LeaveRequestModal({
     }
   };
 
-  // Safe early exit for closed modal - strictly placed after all React hooks
-  if (!isOpen) return null;
+  // Safe early exit for closed modals - strictly placed after all React hooks
+  if (!isOpen && !submittedReceipt) return null;
+
+  const isDateStepReady = Boolean(currentType?.id) && duration > 0 && duration <= remainingAvailable;
+  const attachmentOk =
+    !currentType?.requires_attachment || Boolean(selectedFile || attachmentUrl.trim());
+  const isDetailsReady = isDateStepReady && Boolean(reason.trim()) && attachmentOk;
+  const journeyStepIndex = isDetailsReady ? 2 : isDateStepReady ? 1 : 0;
+
+  const dateRangeInlineError =
+    duration <= 0
+      ? isAr
+        ? 'تاريخ النهاية يجب أن يكون مساوياً أو بعد تاريخ البداية.'
+        : 'Tanggal selesai harus sama atau lebih besar dari tanggal mulai.'
+      : duration > remainingAvailable
+      ? isAr
+        ? `المدة (${duration} يوم) تتجاوز الرصيد المتاح (${remainingAvailable} يوم).`
+        : `Durasi (${duration} hari) melebihi sisa kuota tersedia (${remainingAvailable} hari).`
+      : null;
+
+  const reasonInlineError =
+    reasonTouched && !reason.trim()
+      ? isAr
+        ? 'يرجى كتابة سبب واضح لطلب الإجازة.'
+        : 'Tuliskan alasan singkat agar atasan dapat meninjau permohonan dengan cepat.'
+      : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,14 +455,28 @@ export function LeaveRequestModal({
         profile?.id
       );
 
-      setSuccess(true);
-      if (successTimerRef.current) {
-        clearTimeout(successTimerRef.current);
-      }
-      successTimerRef.current = setTimeout(() => {
-        onSuccess();
-        handleClose();
-      }, 1000);
+      const receiptSnapshot: LeaveSubmittedFlowData = {
+        leaveTypeName: currentType.name,
+        startDate,
+        endDate,
+        duration,
+        remainingAvailable,
+        isUnifiedAnnualPool,
+        requiresAttachment: Boolean(currentType.requires_attachment),
+        hasAttachment: Boolean(finalAttachmentUrl),
+        unitName: resolvedUnitName,
+        approvalPreview,
+        applicantTierLabel,
+        bypassedSelfRoles,
+      };
+
+      clearDraft();
+      uxTelemetryService.completeTaskTimer('leave_request_flow', 'submitted');
+      triggerPostActionSurvey('leave_request');
+      resetFormFields();
+      setSubmittedReceipt(receiptSnapshot);
+      onSuccess();
+      onClose();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengirimkan pengajuan cuti.');
     } finally {
@@ -262,68 +486,104 @@ export function LeaveRequestModal({
   };
 
   return (
-    <ModalPortal>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="leave-modal-title"
-        className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn"
-        onClick={handleClose}
-      >
-        <div
-          className="w-full max-w-md sm:max-w-lg rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col animate-scaleIn"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Mobile Sheet Handle Pill */}
-          <div className="mx-auto mt-3 mb-1 h-1 w-10 rounded-full bg-[var(--nx-hairline-strong)] md:hidden shrink-0" aria-hidden="true" />
-
-          {/* Header */}
-          <div className="px-6 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between gap-3 shrink-0 bg-[var(--nx-surface)]">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[var(--nx-field)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-                <Calendar className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h2
-                  id="leave-modal-title"
-                  className="text-lg font-medium text-[var(--nx-text)] truncate"
-                >
-                  {isAr ? 'تقديم طلب إجازة' : 'Ajukan Permohonan Izin / Cuti'}
-                </h2>
-                <p className="text-xs text-[var(--nx-text-2)] mt-0.5 truncate">
-                  {isAr ? 'سير العمل التلقائي ومتابعة الرصيد' : 'Alur persetujuan bertingkat sesuai hierarki organisasi'}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleClose}
-              aria-label={isAr ? 'إغلاق' : 'Tutup'}
-              className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--nx-field)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer shrink-0"
+    <>
+      {showFormModal && (
+        <ModalPortal>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="leave-modal-title"
+            className="fixed inset-0 z-[100] flex items-end md:items-center justify-center p-0 md:p-6 bg-black/45 overflow-y-auto animate-fadeIn"
+            onClick={handleClose}
+          >
+            <div
+              ref={dialogContainerRef}
+              className="w-full max-w-md sm:max-w-lg rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden max-h-[92dvh] flex flex-col animate-scaleIn"
+              onClick={(e) => e.stopPropagation()}
             >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+              {/* Mobile Sheet Handle Pill */}
+              <div className="mx-auto mt-3 mb-1 h-1 w-10 rounded-full bg-[var(--nx-hairline-strong)] md:hidden shrink-0" aria-hidden="true" />
 
-          {success ? (
-            <div className="p-8 text-center space-y-3">
-              <div className="w-16 h-16 rounded-full bg-[var(--nx-success-bg)] text-[var(--nx-success)] flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-8 h-8" />
+              {/* Header */}
+              <div className="px-6 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between gap-3 shrink-0 bg-[var(--nx-surface)]">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Calendar className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
+                  <div className="min-w-0">
+                    <h2
+                      id="leave-modal-title"
+                      className="text-lg font-medium text-[var(--nx-ink)] truncate"
+                    >
+                      {isAr ? 'تقديم طلب إجازة' : 'Ajukan Permohonan Izin / Cuti'}
+                    </h2>
+                    <p className="text-xs text-[var(--nx-ink)] mt-0.5 truncate">
+                      {isAr ? 'سير العمل التلقائي ومتابعة الرصيد' : 'Alur persetujuan bertingkat sesuai hierarki organisasi'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  aria-label={isAr ? 'إغلاق' : 'Tutup'}
+                  className="w-11 h-11 rounded-full flex items-center justify-center bg-[var(--nx-field)] text-[var(--nx-ink)] hover:bg-[var(--nx-surface-pressed)] transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <h3 className="text-lg font-medium text-[var(--nx-text)]">
-                {isAr ? 'تم إرسال طلبك بنجاح!' : 'Pengajuan Berhasil Terkirim!'}
-              </h3>
-              <p className="text-xs text-[var(--nx-text-2)] max-w-xs mx-auto leading-relaxed">
-                Permohonan telah masuk ke antrean persetujuan atasan Anda secara berjenjang.
-              </p>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
+
+              <form onSubmit={handleSubmit} noValidate className="flex flex-col flex-1 overflow-hidden">
               {/* Scrollable Form Body */}
-              <div className="p-6 space-y-4 overflow-y-auto flex-1">
+              <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
+                {/* [Prinsip: 20. Journey Map] - Garis waktu progres pengisian secara real-time */}
+                <StepperTimeline
+                  currentStepIndex={journeyStepIndex}
+                  steps={[
+                    { id: 'type-date', label: isAr ? 'النوع والتاريخ' : 'Jenis & Tanggal' },
+                    { id: 'reason-doc', label: isAr ? 'السبب والمرفق' : 'Alasan & Bukti' },
+                    { id: 'review', label: isAr ? 'المراجعة والإرسال' : 'Siap Kirim' },
+                  ]}
+                />
+
+                {/* [Prinsip: 09. Pain Point] - Pemulihan draf lokal otomatis agar isian sebelumnya tidak hilang */}
+                {hasSavedDraft && (
+                  <div
+                    role="status"
+                    data-testid="leave-draft-recovery-banner"
+                    className="p-3.5 rounded-[18px] bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[var(--nx-ink)]"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span className="font-medium">
+                        {isAr ? 'تم العثور على مسودة سابقة غير مكتملة.' : 'Draf pengajuan sebelumnya ditemukan.'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleRestoreDraft}
+                        className="min-h-[36px] px-3 rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] text-xs font-semibold cursor-pointer"
+                      >
+                        {isAr ? 'استعادة' : 'Pulihkan Draf'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          dismissDraftPrompt();
+                          clearDraft();
+                        }}
+                        className="min-h-[36px] px-2.5 rounded-full border border-[var(--nx-hairline)] text-xs font-medium cursor-pointer"
+                      >
+                        {isAr ? 'تجاهل' : 'Abaikan'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {errorMsg && (
-                  <div className="p-3.5 rounded-[16px] bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] flex items-start gap-2.5 text-xs">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div
+                    role="alert"
+                    className="p-3.5 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] flex items-start gap-2.5 text-xs"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>{errorMsg}</span>
                   </div>
                 )}
@@ -331,10 +591,10 @@ export function LeaveRequestModal({
                 {/* Leave Type Selector */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <label className="text-[13px] font-medium text-[var(--nx-text)]">
-                      {isAr ? 'نوع الإجازة' : 'Jenis Izin / Cuti'} <span className="text-[var(--nx-danger)]">*</span>
+                    <label className="text-[13px] font-medium text-[var(--nx-ink)]">
+                      {isAr ? 'نوع الإجازة' : 'Jenis Izin / Cuti'} <span className="text-[var(--nx-ink)]">*</span>
                     </label>
-                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--nx-field)] text-[var(--nx-text)] text-xs font-medium nx-tabular">
+                    <span className="text-xs font-medium text-[var(--nx-ink)] nx-tabular">
                       Sisa Kuota: {remainingAvailable} Hari
                       {currentType?.code === 'cuti_sakit_berkepanjangan' ? ' (3 Bulan)' : ''}
                       {currentType?.code === 'cuti_melahirkan' ? ' (1 Bulan)' : ''}
@@ -357,19 +617,19 @@ export function LeaveRequestModal({
                     })}
                   </NativeSelect>
                   {isUnifiedAnnualPool && currentType?.code !== 'cuti_tahunan' && (
-                    <p className="text-xs font-normal text-[var(--nx-text-2)] bg-[var(--nx-field)] p-3 rounded-[16px] flex items-start gap-2">
-                      <Info className="w-4 h-4 text-[var(--nx-text-2)] shrink-0 mt-0.5" />
+                    <p className="text-xs font-normal text-[var(--nx-ink)] bg-[var(--nx-field)] p-3 rounded-[16px] flex items-start gap-2">
+                      <Info className="w-4 h-4 text-[var(--nx-ink)] shrink-0 mt-0.5" />
                       <span>Pengajuan {currentType?.name} memotong kuota Cuti Tahunan Anda (Unit {unitName || 'Pegawai'}: {annualLeaveEntitlement || 12} hari/tahun).</span>
                     </p>
                   )}
                   {!isUnifiedAnnualPool && currentType?.code !== 'cuti_tahunan' && (
-                    <p className="text-xs font-normal text-[var(--nx-text-2)] bg-[var(--nx-field)] p-3 rounded-[16px] flex items-start gap-2">
-                      <Info className="w-4 h-4 text-[var(--nx-text-2)] shrink-0 mt-0.5" />
+                    <p className="text-xs font-normal text-[var(--nx-ink)] bg-[var(--nx-field)] p-3 rounded-[16px] flex items-start gap-2">
+                      <Info className="w-4 h-4 text-[var(--nx-ink)] shrink-0 mt-0.5" />
                       <span>Pengajuan {currentType?.name} berada <strong>di luar jatah cuti tahunan</strong> (kuota tersendiri: {remainingAvailable} hari).</span>
                     </p>
                   )}
                   {currentType?.description && (
-                    <p className="text-xs text-[var(--nx-text-3)] leading-relaxed">
+                    <p className="text-xs text-[var(--nx-ink)] leading-relaxed">
                       {currentType.description}
                     </p>
                   )}
@@ -378,29 +638,29 @@ export function LeaveRequestModal({
                 {/* Date Picker 2-Col Tiles */}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] space-y-1.5">
-                    <label htmlFor="leave-start-date" className="text-xs font-medium text-[var(--nx-text-2)] block">
-                      {isAr ? 'من تاريخ' : 'Mulai Tanggal'} <span className="text-[var(--nx-danger)]">*</span>
+                    <label htmlFor="leave-start-date" className="text-xs font-medium text-[var(--nx-ink)] block">
+                      {isAr ? 'من تاريخ' : 'Mulai Tanggal'} <span className="text-[var(--nx-ink)]">*</span>
                     </label>
                     <input
                       id="leave-start-date"
                       type="date"
                       value={startDate}
                       onChange={(e) => setStartDate(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] font-medium focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                      className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] font-medium focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
                       required
                     />
                   </div>
 
                   <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] space-y-1.5">
-                    <label htmlFor="leave-end-date" className="text-xs font-medium text-[var(--nx-text-2)] block">
-                      {isAr ? 'إلى تاريخ' : 'Sampai Tanggal'} <span className="text-[var(--nx-danger)]">*</span>
+                    <label htmlFor="leave-end-date" className="text-xs font-medium text-[var(--nx-ink)] block">
+                      {isAr ? 'إلى تاريخ' : 'Sampai Tanggal'} <span className="text-[var(--nx-ink)]">*</span>
                     </label>
                     <input
                       id="leave-end-date"
                       type="date"
                       value={endDate}
                       onChange={(e) => setEndDate(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-text)] font-medium focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                      className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] font-medium focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
                       required
                     />
                   </div>
@@ -408,37 +668,34 @@ export function LeaveRequestModal({
 
                 {/* Calculated Duration Card */}
                 <div className="p-3.5 rounded-[16px] bg-[var(--nx-field)] flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2 text-[var(--nx-text-2)] font-medium">
-                    <Clock className="w-4 h-4 text-[var(--nx-brand)]" />
+                  <div className="flex items-center gap-2 text-[var(--nx-ink)] font-medium">
+                    <Clock className="w-4 h-4 text-[var(--nx-ink)]" aria-hidden="true" />
                     <span>Total Durasi Permohonan:</span>
                   </div>
-                  <span
-                    className={`text-sm font-semibold nx-tabular ${
-                      duration > remainingAvailable || duration <= 0 ? 'text-[var(--nx-danger)]' : 'text-[var(--nx-brand)]'
-                    }`}
-                  >
+                  <span className="text-sm font-semibold nx-tabular text-[var(--nx-ink)]">
                     {duration} Hari
                   </span>
                 </div>
+                <FieldValidationHint error={dateRangeInlineError} />
 
                 {/* Attachment Section: Required for Berkepanjangan / Melahirkan / Umrah / Haji, Optional for others */}
                 {(currentType?.requires_attachment || !isUnifiedAnnualPool || currentType?.code === 'cuti_sakit_jangka_pendek') && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-[13px] font-medium text-[var(--nx-text)] flex items-center gap-1">
+                      <label className="text-[13px] font-medium text-[var(--nx-ink)] flex items-center gap-1">
                         <span>
                           {isAr ? 'وثيقة الإثبات / التقرير الطبي' : 'Bukti Dokumen / Surat Dokter'}
                         </span>
                         {currentType?.requires_attachment && (
-                          <span className="text-[var(--nx-danger)]">*</span>
+                          <span className="text-[var(--nx-ink)]">*</span>
                         )}
                       </label>
                       {currentType?.requires_attachment ? (
-                        <span className="text-[11px] text-[var(--nx-warning)] font-medium bg-[var(--nx-warning-bg)] px-2.5 py-0.5 rounded-full">
+                        <span className="text-[11px] text-[var(--nx-ink)] font-medium">
                           {isAr ? 'مطلوب (PDF / JPG)' : 'Wajib Lampiran (PDF / JPG)'}
                         </span>
                       ) : (
-                        <span className="text-[11px] text-[var(--nx-text-2)] font-medium bg-[var(--nx-field)] px-2.5 py-0.5 rounded-full">
+                        <span className="text-[11px] text-[var(--nx-ink)] font-medium">
                           {isAr ? 'اختياري (غير إلزامي)' : 'Tidak Wajib Lampiran'}
                         </span>
                       )}
@@ -466,12 +723,12 @@ export function LeaveRequestModal({
                             e.stopPropagation();
                             fileInputRef.current?.click();
                           }}
-                          className="mx-auto px-4 py-2 rounded-full bg-[var(--nx-surface)] text-[var(--nx-brand)] text-xs font-medium inline-flex items-center gap-1.5 border border-[var(--nx-hairline)] transition-colors cursor-pointer"
+                          className="mx-auto px-4 py-2 rounded-full bg-[var(--nx-surface)] text-[var(--nx-ink)] text-xs font-medium inline-flex items-center gap-1.5 border border-[var(--nx-hairline)] transition-colors cursor-pointer"
                         >
                           <Upload className="w-3.5 h-3.5" />
                           <span>{isAr ? 'رفع ملف المرفق (PDF / JPG)' : 'Unggah File Lampiran (PDF / JPG)'}</span>
                         </button>
-                        <p className="text-[11px] text-[var(--nx-text-2)]">
+                        <p className="text-[11px] text-[var(--nx-ink)]">
                           {isAr
                             ? 'صيغ الملفات المعتمدة: PDF, JPG, JPEG (الحد الأقصى 5 ميغابايت)'
                             : 'Format didukung: PDF, JPG, JPEG (Maksimal 5 MB)'}
@@ -480,15 +737,13 @@ export function LeaveRequestModal({
                     ) : (
                       <div className="p-3 rounded-[16px] bg-[var(--nx-field)] flex items-center justify-between text-xs">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-[var(--nx-surface)] text-[var(--nx-brand)] border border-[var(--nx-hairline)]">
-                            <FileText className="w-4 h-4" />
-                          </div>
+                          <FileText className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
                           <div className="min-w-0">
-                            <p className="font-medium text-[var(--nx-text)] truncate max-w-[190px] sm:max-w-[240px]">
+                            <p className="font-medium text-[var(--nx-ink)] truncate max-w-[190px] sm:max-w-[240px]">
                               {selectedFile.name}
                             </p>
-                            <div className="flex items-center gap-1.5 text-[11px] text-[var(--nx-text-2)] nx-tabular">
-                              <span className="font-medium uppercase px-1.5 py-0.2 rounded-full bg-[var(--nx-surface)] text-[var(--nx-text)]">
+                            <div className="flex items-center gap-1.5 text-[11px] text-[var(--nx-ink)] nx-tabular">
+                              <span className="font-semibold uppercase text-[var(--nx-ink)]">
                                 {selectedFile.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'JPG'}
                               </span>
                               <span>•</span>
@@ -500,14 +755,14 @@ export function LeaveRequestModal({
                           <button
                             type="button"
                             onClick={() => fileInputRef.current?.click()}
-                            className="px-3 py-1 rounded-full text-xs font-medium text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface)] cursor-pointer transition-colors"
+                            className="min-h-[44px] px-3.5 py-1.5 rounded-full text-xs font-medium text-[var(--nx-ink)] hover:bg-[var(--nx-surface)] cursor-pointer transition-colors"
                           >
                             {isAr ? 'تغيير' : 'Ganti'}
                           </button>
                           <button
                             type="button"
                             onClick={handleRemoveFile}
-                            className="p-1.5 rounded-full text-[var(--nx-text-3)] hover:text-[var(--nx-danger)] hover:bg-[var(--nx-danger-bg)] cursor-pointer transition-colors"
+                            className="min-w-[44px] min-h-[44px] rounded-full bg-transparent text-[var(--nx-ink)] hover:bg-[var(--nx-surface)] inline-flex items-center justify-center cursor-pointer transition-colors"
                             title={isAr ? 'حذف الملف' : 'Hapus file'}
                             aria-label={isAr ? 'حذف الملف' : 'Hapus file'}
                           >
@@ -519,7 +774,7 @@ export function LeaveRequestModal({
 
                     {/* File Upload Error Alert */}
                     {fileUploadError && (
-                      <div className="p-2.5 rounded-[16px] bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] text-xs flex items-center gap-2">
+                      <div className="p-2.5 rounded-[16px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] text-xs flex items-center gap-2">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                         <span>{fileUploadError}</span>
                       </div>
@@ -528,7 +783,7 @@ export function LeaveRequestModal({
                     {/* Manual URL / Cloud Link Input (Fallback / Alternate) */}
                     <div className="pt-0.5">
                       <div className="relative">
-                        <FileText className="w-3.5 h-3.5 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+                        <FileText className="w-3.5 h-3.5 absolute start-3.5 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
                         <input
                           type="text"
                           value={attachmentUrl}
@@ -538,7 +793,7 @@ export function LeaveRequestModal({
                               ? `File terlampir: ${selectedFile.name}`
                               : 'Atau tempel tautan dokumen/surat dokter di sini...'
                           }
-                          className="w-full ps-9 pe-4 py-2.5 text-xs rounded-[20px] bg-[var(--nx-field)] border-0 text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
+                          className="w-full ps-9 pe-4 py-2.5 text-xs rounded-[20px] bg-[var(--nx-field)] border-0 text-[var(--nx-ink)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)]"
                         />
                       </div>
                     </div>
@@ -547,44 +802,89 @@ export function LeaveRequestModal({
 
                 {/* Reason */}
                 <div className="space-y-1.5">
-                  <label htmlFor="leave-reason" className="text-[13px] font-medium text-[var(--nx-text)] block">
-                    {isAr ? 'سبب الإجازة' : 'Alasan / Keterangan'} <span className="text-[var(--nx-danger)]">*</span>
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="leave-reason" className="text-[13px] font-medium text-[var(--nx-ink)] block">
+                      {isAr ? 'سبب الإجازة' : 'Alasan / Keterangan'} <span className="text-[var(--nx-ink)]">*</span>
+                    </label>
+                    {lastAutoSavedAt && (
+                      <span className="text-[10px] opacity-70" aria-live="polite">
+                        {isAr ? 'تم الحفظ التلقائي' : 'Draf tersimpan otomatis'}
+                      </span>
+                    )}
+                  </div>
                   <textarea
                     id="leave-reason"
                     rows={3}
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
+                    onBlur={() => setReasonTouched(true)}
+                    aria-invalid={Boolean(reasonInlineError)}
+                    aria-describedby={reasonInlineError ? 'leave-reason-hint' : undefined}
                     placeholder="Jelaskan alasan permohonan cuti Anda secara jelas..."
-                    className="w-full px-4 py-3 text-xs rounded-[20px] bg-[var(--nx-field)] border-0 text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)] resize-none leading-relaxed"
+                    className="w-full px-4 py-3 text-xs rounded-[20px] bg-[var(--nx-field)] border-0 text-[var(--nx-ink)] placeholder:text-[var(--nx-text-3)] focus:outline-none focus:ring-2 focus:ring-[var(--nx-focus)] resize-none leading-relaxed"
                     required
                   />
+                  <FieldValidationHint id="leave-reason-hint" error={reasonInlineError} />
                 </div>
 
-                {/* Approval Flow Preview */}
-                <div className="space-y-2 p-4 rounded-[20px] bg-[var(--nx-field)]">
-                  <span className="text-[11px] font-medium text-[var(--nx-text-3)] uppercase tracking-wider block">
-                    {isAr ? 'مسار الموافقة المتوقع' : 'Prakiraan Alur Persetujuan:'}
-                  </span>
-                  <div className="flex items-center gap-1.5 flex-wrap text-xs font-medium text-[var(--nx-text)]">
-                    {approvalPreview.map((step, idx) => (
-                      <div key={idx} className="flex items-center gap-1">
-                        <span className="px-3 py-1 rounded-full bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-xs font-medium text-[var(--nx-text)]">
-                          {step.step_label}
-                        </span>
-                        {idx < approvalPreview.length - 1 && (
-                          <ChevronRight className="w-3.5 h-3.5 text-[var(--nx-text-3)] rtl:rotate-180" />
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                {/* [Prinsip: 16. Qualitative Research] & [Prinsip: 52. Progressive Disclosure] - Masukan kendala opsional saat pengguna ragu/batal */}
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setQualitativeOpen((prev) => !prev)}
+                    aria-expanded={qualitativeOpen}
+                    className="min-h-[36px] text-[11px] font-medium underline underline-offset-4 opacity-75 hover:opacity-100 cursor-pointer"
+                  >
+                    {isAr ? 'هل تواجه صعوبة في تعبئة النموذج؟' : 'Ada kendala saat mengisi formulir?'}
+                  </button>
+                  {qualitativeOpen && (
+                    <div className="mt-2 p-3 rounded-[16px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] space-y-2">
+                      {qualitativeSent ? (
+                        <p className="text-xs font-medium">
+                          Terima kasih, masukan Anda tersimpan untuk evaluasi peningkatan formulir.
+                        </p>
+                      ) : (
+                        <>
+                          <label htmlFor="leave-qualitative-note" className="block text-[11px] font-semibold">
+                            Ceritakan bagian yang membingungkan (opsional)
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              id="leave-qualitative-note"
+                              type="text"
+                              value={qualitativeIssue}
+                              onChange={(e) => setQualitativeIssue(e.target.value)}
+                              placeholder="Mis. kuota cuti unit atau pilihan lampiran kurang jelas..."
+                              className="flex-1 min-h-[40px] px-3 rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-xs text-[var(--nx-ink)]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!qualitativeIssue.trim()) return;
+                                uxTelemetryService.recordQualitativeFeedback({
+                                  source: 'leave_abandon',
+                                  category: 'leave_request_form',
+                                  narrative: qualitativeIssue,
+                                  stepId: reason.trim() ? 'review' : 'dates',
+                                });
+                                setQualitativeSent(true);
+                              }}
+                              className="min-h-[40px] px-3.5 rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] text-xs font-semibold cursor-pointer"
+                            >
+                              Kirim
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Actions Footer */}
-              <div className="px-6 py-4 border-t border-[var(--nx-hairline)] bg-[var(--nx-surface)] space-y-2 shrink-0">
+              {/* Pinned Bottom Actions Footer */}
+              <div className="px-4 sm:px-6 pt-3 pb-4 border-t border-[var(--nx-hairline)] bg-[var(--nx-surface)] space-y-2 shrink-0">
                 {(duration <= 0 || duration > remainingAvailable) && (
-                  <p className="text-xs text-[var(--nx-danger)] text-end">
+                  <p className="text-xs text-[var(--nx-ink)] font-medium text-end">
                     {duration <= 0
                       ? 'Tanggal selesai harus sama atau lebih besar dari tanggal mulai.'
                       : `Durasi (${duration} hari) melebihi sisa kuota tersedia (${remainingAvailable} hari).`}
@@ -595,7 +895,7 @@ export function LeaveRequestModal({
                     type="button"
                     onClick={handleClose}
                     disabled={isSubmitting}
-                    className="h-11 px-5 rounded-full text-[13px] font-medium text-[var(--nx-text)] bg-[var(--nx-surface-pressed)] hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                    className="h-11 px-5 rounded-full text-[13px] font-medium text-[var(--nx-ink)] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] hover:bg-[var(--nx-field)] transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {isAr ? 'إلغاء' : 'Batal'}
                   </button>
@@ -627,9 +927,17 @@ export function LeaveRequestModal({
                 </div>
               </div>
             </form>
-          )}
-        </div>
-      </div>
-    </ModalPortal>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* Modal 2: Tampil terpisah sesaat setelah Modal 1 tertutup pasca-submit */}
+      <LeaveSubmittedFlowModal
+        data={submittedReceipt}
+        isAr={isAr}
+        onClose={() => setSubmittedReceipt(null)}
+      />
+    </>
   );
 }

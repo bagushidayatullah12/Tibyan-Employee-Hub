@@ -17,6 +17,9 @@ import { DocumentUploadModal } from '@/components/documents/DocumentUploadModal'
 import { PerformanceObjectionModal } from '@/components/performance/PerformanceObjectionModal';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUIStore } from '@/stores/useUIStore';
+import { useDevPrayerSimulatorStore } from '@/stores/useDevPrayerSimulatorStore';
+import { usePrayerLocationStore } from '@/stores/usePrayerLocationStore';
+import { getNextPrayerStatus } from '@/utils/prayerTimes';
 import { DEMO_INSTITUTIONS, DEMO_USERS } from '@/modules/auth/demoUsers';
 import { KPI_STORAGE_KEY, INITIAL_KPI_RECORDS } from '@/services/kpiService';
 import { SOP_STORAGE_KEY, INITIAL_WORK_SOPS } from '@/services/sopService';
@@ -75,9 +78,11 @@ describe('Fase 4 — Portal Pegawai Redesign & Parity Verification', () => {
       isMobileMenuOpen: false,
       activeViewMode: 'employee',
     });
+    useDevPrayerSimulatorStore.getState().resetToLiveTime();
   });
 
   afterEach(() => {
+    useDevPrayerSimulatorStore.getState().resetToLiveTime();
     cleanup();
     vi.restoreAllMocks();
     Object.defineProperty(window, 'innerWidth', {
@@ -87,7 +92,7 @@ describe('Fase 4 — Portal Pegawai Redesign & Parity Verification', () => {
     });
   });
 
-  it('renders EmployeeHomePage with HeroHeader, 5 secondary tiles, at most 1 highlight card, carousel with dots, and 4 summary cards in ID & AR RTL', async () => {
+  it('renders EmployeeHomePage with HeroHeader, 4 secondary tiles, at most 1 highlight card, carousel with dots, and 4 summary cards in ID & AR RTL', async () => {
     const { container, rerender } = render(
       <MemoryRouter>
         <EmployeeHomePage />
@@ -98,9 +103,47 @@ describe('Fase 4 — Portal Pegawai Redesign & Parity Verification', () => {
     expect(dashboard).toBeInTheDocument();
     expect(screen.getByTestId('employee-hero-header')).toBeInTheDocument();
 
-    // 5 secondary square quick-access tiles
+    // 4 mobile-only thin-ring circle quick-access tiles (hidden on desktop md:hidden), zero shade, dynamic hero ring
     const secondarySection = screen.getByLabelText('Layanan Cepat Lainnya');
-    expect(secondarySection.querySelectorAll('button')).toHaveLength(5);
+    expect(secondarySection.className).toContain('md:hidden');
+    expect(secondarySection.className).toContain('shadow-none');
+    expect(secondarySection.className).toContain('rounded-b-[32px]');
+    expect(secondarySection.className).not.toContain('md:py-5');
+
+    const secondaryGrid = secondarySection.firstElementChild as HTMLElement | null;
+    expect(secondaryGrid).toBeInTheDocument();
+    expect(secondaryGrid?.className).toContain('grid-cols-4');
+    expect(secondaryGrid?.className).toContain('gap-2');
+    expect(secondaryGrid?.className).toContain('sm:gap-3');
+    expect(secondaryGrid?.className).not.toContain('grid-cols-5');
+    expect(secondaryGrid?.className).not.toContain('md:max-w-[600px]');
+
+    const secondaryButtons = secondarySection.querySelectorAll('button');
+    expect(secondaryButtons).toHaveLength(4);
+    secondaryButtons.forEach((btn) => {
+      expect(btn.className).toContain('shadow-none');
+      expect(btn.className).toContain('gap-2');
+    });
+
+    expect(screen.queryByTestId('secondary-tile-icon-documents')).not.toBeInTheDocument();
+
+    const tileIds = ['employees', 'kpi', 'sop', 'disciplinary'];
+    tileIds.forEach((id) => {
+      const tileIcon = screen.getByTestId(`secondary-tile-icon-${id}`);
+      const tokens = tileIcon.className.split(/\s+/);
+      expect(tokens).toContain('rounded-full');
+      expect(tokens).toContain('bg-transparent');
+      expect(tokens).toContain('border');
+      expect(tokens).not.toContain('border-[1.75px]');
+      expect(tokens).not.toContain('border-2');
+      expect(tokens).toContain('shadow-none');
+      expect(tokens).toContain('w-12');
+      expect(tokens).toContain('h-12');
+      expect(tokens).toContain('sm:w-14');
+      expect(tokens).toContain('sm:h-14');
+      expect(tileIcon.className).not.toContain('bg-neutral-50');
+      expect(tileIcon.className).not.toContain('bg-[var(--nx-field)]');
+    });
 
     // Strictly MAX 1 contextual highlight card
     expect(container.querySelectorAll('.nx-highlight-card').length).toBeLessThanOrEqual(1);
@@ -128,6 +171,61 @@ describe('Fase 4 — Portal Pegawai Redesign & Parity Verification', () => {
     expect(screen.getByLabelText('ملخص الخدمة')).toBeInTheDocument();
   });
 
+  it('dynamically synchronizes the 5 mobile circle ring border colors with HeroBanner prayer theme across phases and light/dark mode', async () => {
+    const normalizeBorderColor = (hex: string) => {
+      const probe = document.createElement('span');
+      probe.style.borderColor = hex;
+      return probe.style.borderColor;
+    };
+
+    act(() => {
+      useDevPrayerSimulatorStore.getState().setSimulatedPhase('subuh');
+    });
+
+    render(
+      <MemoryRouter>
+        <EmployeeHomePage />
+      </MemoryRouter>
+    );
+
+    const coords = usePrayerLocationStore.getState().getActiveCoordinates();
+    const subuhTheme = getNextPrayerStatus(
+      useDevPrayerSimulatorStore.getState().simulatedDate!,
+      coords
+    ).visualTheme;
+
+    const firstIconSubuh = await screen.findByTestId('secondary-tile-icon-employees');
+    expect(firstIconSubuh).toHaveAttribute('data-prayer-phase', subuhTheme.phaseId);
+    const subuhBorderLight = firstIconSubuh.style.borderColor;
+    expect(subuhBorderLight).toBe(normalizeBorderColor(subuhTheme.statusBarHexLight));
+
+    // Switch simulator phase to Syuruq -> circle ring updates immediately with Hero Banner theme
+    act(() => {
+      useDevPrayerSimulatorStore.getState().setSimulatedPhase('syuruq');
+    });
+
+    const syuruqTheme = getNextPrayerStatus(
+      useDevPrayerSimulatorStore.getState().simulatedDate!,
+      coords
+    ).visualTheme;
+
+    const firstIconSyuruq = await screen.findByTestId('secondary-tile-icon-employees');
+    expect(firstIconSyuruq).toHaveAttribute('data-prayer-phase', syuruqTheme.phaseId);
+    const syuruqBorderLight = firstIconSyuruq.style.borderColor;
+    expect(syuruqBorderLight).toBe(normalizeBorderColor(syuruqTheme.statusBarHexLight));
+    expect(syuruqBorderLight).not.toBe(subuhBorderLight);
+
+    // Switch UI theme to Dark Mode -> ring adapts to Hero accent tint for dark surface legibility
+    act(() => {
+      useUIStore.setState({ theme: 'dark' });
+    });
+
+    const firstIconDark = await screen.findByTestId('secondary-tile-icon-employees');
+    const syuruqBorderDark = firstIconDark.style.borderColor;
+    expect(syuruqBorderDark).toBe(normalizeBorderColor(syuruqTheme.prayerAccentColor));
+    expect(syuruqBorderDark).not.toBe(syuruqBorderLight);
+  });
+
   it('renders EmployeeProfilePage gold-framed .nx-id-card WITHOUT any QR code and renders all 6 tabs', async () => {
     const { container } = render(
       <MemoryRouter>
@@ -136,6 +234,26 @@ describe('Fase 4 — Portal Pegawai Redesign & Parity Verification', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Data Pegawai' })).toBeInTheDocument();
+
+    // Verify proportional header hierarchy (h1 > h2), non-truncated full name, and single Edit CTA
+    const pageTitle = screen.getByTestId('employee-profile-page-title');
+    const nameHeading = screen.getByTestId('employee-profile-name-heading');
+    expect(pageTitle.tagName).toBe('H1');
+    expect(pageTitle.className).toContain('nx-display-title');
+    expect(nameHeading.tagName).toBe('H2');
+    expect(nameHeading.className).toContain('text-[15px]');
+    expect(nameHeading.className).not.toContain('nx-display-title');
+    expect(nameHeading.className).not.toContain('truncate');
+
+    const identityRow = screen.getByTestId('employee-profile-identity-row');
+    const avatarEl = identityRow.querySelector('[role="img"]');
+    expect(avatarEl?.className).toContain('w-11 h-11');
+    expect(avatarEl?.className).not.toContain('w-16');
+
+    expect(screen.queryByRole('button', { name: /Perbarui Profil/i })).not.toBeInTheDocument();
+    const editSelfBtn = screen.getByRole('button', { name: /Edit Data Diri Pegawai/i });
+    expect(editSelfBtn.className).toContain('h-9');
+    expect(editSelfBtn.className).toContain('[&_svg]:size-3.5');
 
     const idCard = container.querySelector('.nx-id-card');
     expect(idCard).toBeInTheDocument();

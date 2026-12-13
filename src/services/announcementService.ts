@@ -1,7 +1,11 @@
 // src/services/announcementService.ts
 // Service layer for Targeted Announcements, Mandatory Read, and Read Receipts
 
-import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  hasAuthenticatedSupabaseSession,
+} from '@/lib/supabase';
 import {
   Announcement,
   AnnouncementReadReceipt,
@@ -17,9 +21,10 @@ import {
   isAnnouncementTargetMatched,
   UserTargetContext,
 } from '@/utils/notificationEngine';
-import { isValidUuid } from '@/utils/uuid';
+import { isValidUuid, isTestEnv } from '@/utils/uuid';
 import { notificationService } from './notificationService';
 import { cloudSyncService } from './cloudSyncService';
+import { offlineMutationQueue } from '@/utils/offlineMutationQueue';
 
 function generateUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -32,14 +37,27 @@ function generateUuid(): string {
   });
 }
 
-const useLiveSupabase = () =>
-  typeof import.meta !== 'undefined' &&
-  import.meta.env?.MODE !== 'test' &&
-  isSupabaseConfigured() &&
-  (typeof navigator === 'undefined' || navigator.onLine !== false);
+const isLiveAnnouncementMode = (): boolean =>
+  !import.meta.env.DEV || (isSupabaseConfigured() && !isTestEnv());
 
-// Initial Mock Announcements
-const INITIAL_MOCK_ANNOUNCEMENTS: Announcement[] = [
+const LEGACY_MOCK_ANNOUNCEMENT_IDS = new Set([
+  'a0000000-0000-0000-0000-000000000001',
+  'a0000000-0000-0000-0000-000000000002',
+  'a0000000-0000-0000-0000-000000000003',
+  'ann-001',
+  'ann-002',
+  'ann-003',
+]);
+
+const useLiveSupabase = () =>
+  !import.meta.env.DEV ||
+  (typeof import.meta !== 'undefined' &&
+    import.meta.env?.MODE !== 'test' &&
+    isSupabaseConfigured() &&
+    (typeof navigator === 'undefined' || navigator.onLine !== false));
+
+// Initial Mock Announcements (DEV / test simulation ONLY)
+const INITIAL_MOCK_ANNOUNCEMENTS: Announcement[] = import.meta.env.DEV ? [
   {
     id: 'a0000000-0000-0000-0000-000000000001',
     institution_id: null, // Yayasan-wide (All Cabang & Asatidz)
@@ -49,7 +67,7 @@ const INITIAL_MOCK_ANNOUNCEMENTS: Announcement[] = [
     target_scope: 'yayasan',
     priority: 'urgent',
     starts_at: '2026-10-01T00:00:00Z',
-    ends_at: '2026-11-30T23:59:59Z',
+    ends_at: '2027-12-31T23:59:59Z',
     is_mandatory_read: true,
     status: 'published',
     author_id: 'profile-super-admin',
@@ -68,7 +86,7 @@ const INITIAL_MOCK_ANNOUNCEMENTS: Announcement[] = [
     target_scope: 'institution',
     priority: 'normal',
     starts_at: '2026-10-10T00:00:00Z',
-    ends_at: '2026-11-15T23:59:59Z',
+    ends_at: '2027-12-31T23:59:59Z',
     is_mandatory_read: false,
     status: 'published',
     author_id: 'profile-kepala-cabang-ikhwan',
@@ -88,7 +106,7 @@ const INITIAL_MOCK_ANNOUNCEMENTS: Announcement[] = [
     target_id: '33333333-3333-3333-3333-333333333332',
     priority: 'urgent',
     starts_at: '2026-10-15T00:00:00Z',
-    ends_at: '2026-11-20T23:59:59Z',
+    ends_at: '2027-12-31T23:59:59Z',
     is_mandatory_read: true,
     status: 'published',
     author_id: 'profile-kepala-divisi-pendidikan',
@@ -98,9 +116,10 @@ const INITIAL_MOCK_ANNOUNCEMENTS: Announcement[] = [
     created_at: '2026-10-15T10:00:00Z',
     updated_at: '2026-10-15T10:00:00Z',
   },
-];
+] : [];
 
 function generateInitialMockReceipts(): AnnouncementReadReceipt[] {
+  if (!import.meta.env.DEV) return [];
   let employees: Employee[];
   try {
     employees = getStoredEmployees();
@@ -257,8 +276,10 @@ export function removeDeletedAnnouncementTombstone(id: string): void {
 }
 
 function getStoredAnnouncements(): Announcement[] {
+  const liveMode = isLiveAnnouncementMode();
   const tombstones = getDeletedAnnouncementTombstones();
   if (typeof window === 'undefined') {
+    if (liveMode || !import.meta.env.DEV) return [];
     return JSON.parse(JSON.stringify(INITIAL_MOCK_ANNOUNCEMENTS)).filter(
       (a: Announcement) => !tombstones.has(a.id.toLowerCase())
     );
@@ -268,12 +289,22 @@ function getStoredAnnouncements(): Announcement[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed.filter((a: Announcement) => !tombstones.has(a.id.toLowerCase()));
+        const filtered = (parsed as Announcement[]).filter((a) => {
+          const idLower = String(a?.id || '').toLowerCase();
+          if (!idLower || tombstones.has(idLower)) return false;
+          if (liveMode && LEGACY_MOCK_ANNOUNCEMENT_IDS.has(idLower)) return false;
+          return true;
+        });
+        if (liveMode && filtered.length !== parsed.length) {
+          localStorage.setItem(STORAGE_ANNOUNCEMENTS_KEY, JSON.stringify(filtered));
+        }
+        return filtered;
       }
     }
   } catch {
     // ignore
   }
+  if (liveMode || !import.meta.env.DEV) return [];
   return INITIAL_MOCK_ANNOUNCEMENTS.filter((a) => !tombstones.has(a.id.toLowerCase()));
 }
 
@@ -317,6 +348,7 @@ export const announcementService = {
     }
 
     const now = new Date().toISOString();
+    const liveMode = isLiveAnnouncementMode();
     const tombstones = getDeletedAnnouncementTombstones();
     const list = getStoredAnnouncements();
 
@@ -327,6 +359,9 @@ export const announcementService = {
         return !userContext || isAnnouncementTargetMatched(a, userContext, { ignoreDates: includeExpired });
       })
       .map((a) => {
+        if (liveMode) {
+          return a;
+        }
         const receiptsCount = MOCK_READ_RECEIPTS.filter(
           (r) => r.announcement_id === a.id || (a.id === 'a0000000-0000-0000-0000-000000000001' && r.announcement_id === 'ann-001')
         ).length;
@@ -373,7 +408,7 @@ export const announcementService = {
       const now = new Date().toISOString();
       const tombstones = getDeletedAnnouncementTombstones();
 
-      if (useLiveSupabase() && supabase) {
+      if (useLiveSupabase() && supabase && (await hasAuthenticatedSupabaseSession())) {
         try {
           const query = supabase
             .from('announcements')
@@ -395,8 +430,10 @@ export const announcementService = {
               }
             }
 
+            const liveMode = isLiveAnnouncementMode();
             const remoteAnnouncements: Announcement[] = (data as Record<string, unknown>[])
               .filter((a) => !tombstones.has(String(a.id).toLowerCase()))
+              .filter((a) => !liveMode || !LEGACY_MOCK_ANNOUNCEMENT_IDS.has(String(a.id).toLowerCase()))
               .filter((a) => {
                 const endsAt = typeof a.ends_at === 'string' ? a.ends_at : undefined;
                 if (!includeExpired && endsAt && endsAt < now) return false;
@@ -407,7 +444,7 @@ export const announcementService = {
                 let receiptCount = readReceiptsArr?.[0]?.count ?? 0;
                 const authorObj = a.author as { full_name?: string } | undefined;
                 const annId = String(a.id);
-                if (receiptCount === 0) {
+                if (!liveMode && receiptCount === 0) {
                   const mockCount = MOCK_READ_RECEIPTS.filter((r) => r.announcement_id === annId).length;
                   if (mockCount > 0) {
                     receiptCount = mockCount;
@@ -436,35 +473,39 @@ export const announcementService = {
                   updated_at: String(a.updated_at || now),
                   is_read_by_me:
                     readAnnIds.has(annId) ||
-                    MOCK_READ_RECEIPTS.some(
-                      (r) => r.announcement_id === annId && r.user_id === userId
-                    ),
+                    (!liveMode &&
+                      MOCK_READ_RECEIPTS.some(
+                        (r) => r.announcement_id === annId && r.user_id === userId
+                      )),
                 };
               });
 
-            // Merge any locally stored announcements not yet in remote, strictly excluding tombstones
+            // Reconcile against authoritative remote announcements; avoid resurrecting deleted DB rows or static mock seeds
             const remoteIds = new Set(remoteAnnouncements.map((r) => r.id));
-            const localOnly = MOCK_ANNOUNCEMENTS
-              .filter((m) => !tombstones.has(m.id.toLowerCase()))
-              .filter((m) => !remoteIds.has(m.id))
-              .filter((a) => {
-                if (!includeExpired && a.ends_at && a.ends_at < now) return false;
-                return !userContext || isAnnouncementTargetMatched(a, userContext, { ignoreDates: includeExpired });
-              })
-              .map((a) => {
-                const receiptsCount = MOCK_READ_RECEIPTS.filter(
-                  (r) => r.announcement_id === a.id
-                ).length;
-                const effectiveCount = Math.max(a.read_count || 0, receiptsCount);
-                return {
-                  ...a,
-                  read_count: effectiveCount,
-                  read_receipts_count: effectiveCount,
-                  is_read_by_me: MOCK_READ_RECEIPTS.some(
-                    (r) => r.announcement_id === a.id && r.user_id === userId
-                  ),
-                };
-              });
+            const localOnly = liveMode
+              ? []
+              : MOCK_ANNOUNCEMENTS
+                  .filter((m) => !tombstones.has(m.id.toLowerCase()))
+                  .filter((m) => !remoteIds.has(m.id))
+                  .filter((m) => !m.id.startsWith('ann-') && !isValidUuid(m.id))
+                  .filter((a) => {
+                    if (!includeExpired && a.ends_at && a.ends_at < now) return false;
+                    return !userContext || isAnnouncementTargetMatched(a, userContext, { ignoreDates: includeExpired });
+                  })
+                  .map((a) => {
+                    const receiptsCount = MOCK_READ_RECEIPTS.filter(
+                      (r) => r.announcement_id === a.id
+                    ).length;
+                    const effectiveCount = Math.max(a.read_count || 0, receiptsCount);
+                    return {
+                      ...a,
+                      read_count: effectiveCount,
+                      read_receipts_count: effectiveCount,
+                      is_read_by_me: MOCK_READ_RECEIPTS.some(
+                        (r) => r.announcement_id === a.id && r.user_id === userId
+                      ),
+                    };
+                  });
 
             const combined = [...remoteAnnouncements, ...localOnly];
             MOCK_ANNOUNCEMENTS = combined;
@@ -474,6 +515,15 @@ export const announcementService = {
         } catch {
           // Fallback
         }
+      }
+
+      if (isLiveAnnouncementMode()) {
+        return getStoredAnnouncements()
+          .filter((a) => !tombstones.has(a.id.toLowerCase()))
+          .filter((a) => {
+            if (!includeExpired && a.ends_at && a.ends_at < now) return false;
+            return !userContext || isAnnouncementTargetMatched(a, userContext, { ignoreDates: includeExpired });
+          });
       }
 
       const fallbackList = MOCK_ANNOUNCEMENTS
@@ -1016,24 +1066,62 @@ export const announcementService = {
     MOCK_READ_RECEIPTS.push(receipt);
     announcement.read_count = (announcement.read_count || 0) + 1;
 
-    // Live Supabase sync
+    // Live Supabase sync or offline outbox queue
+    const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     if (useLiveSupabase() && supabase) {
-      try {
-        const dbUserId = isValidUuid(userId) ? userId : null;
-        const dbEmpId = isValidUuid(resolvedEmployeeId) ? resolvedEmployeeId : null;
-        const dbAnnId = isValidUuid(announcement.id) ? announcement.id : null;
+      const dbUserId = isValidUuid(userId) ? userId : null;
+      const dbEmpId = isValidUuid(resolvedEmployeeId) ? resolvedEmployeeId : null;
+      const dbAnnId = isValidUuid(announcement.id) ? announcement.id : null;
 
-        if (dbUserId && dbAnnId) {
-          await supabase.from('announcement_read_receipts').upsert({
-            announcement_id: dbAnnId,
-            user_id: dbUserId,
-            employee_id: dbEmpId,
-            confirmed_read_at: now,
+      if (dbUserId && dbAnnId) {
+        if (isBrowserOffline) {
+          await offlineMutationQueue.enqueue({
+            kind: 'announcement.confirm_read',
+            idempotencyKey: `ann-read:${dbAnnId}:${dbUserId}`,
+            summary: `Konfirmasi Baca: ${announcement.title.slice(0, 42)}`,
+            payload: {
+              announcement_id: dbAnnId,
+              user_id: dbUserId,
+              employee_id: dbEmpId,
+              confirmed_read_at: now,
+            },
           });
+        } else {
+          try {
+            const { error } = await supabase.from('announcement_read_receipts').upsert({
+              announcement_id: dbAnnId,
+              user_id: dbUserId,
+              employee_id: dbEmpId,
+              confirmed_read_at: now,
+            });
+            if (error) throw error;
+          } catch {
+            await offlineMutationQueue.enqueue({
+              kind: 'announcement.confirm_read',
+              idempotencyKey: `ann-read:${dbAnnId}:${dbUserId}`,
+              summary: `Konfirmasi Baca: ${announcement.title.slice(0, 42)}`,
+              payload: {
+                announcement_id: dbAnnId,
+                user_id: dbUserId,
+                employee_id: dbEmpId,
+                confirmed_read_at: now,
+              },
+            });
+          }
         }
-      } catch {
-        // Fallback
       }
+    } else if (isBrowserOffline) {
+      await offlineMutationQueue.enqueue({
+        kind: 'announcement.confirm_read',
+        idempotencyKey: `ann-read:${announcement.id}:${userId}`,
+        summary: `Konfirmasi Baca: ${announcement.title.slice(0, 42)}`,
+        payload: {
+          announcement_id: announcement.id,
+          user_id: userId,
+          employee_id: resolvedEmployeeId,
+          confirmed_read_at: now,
+        },
+      });
     }
 
     return receipt;

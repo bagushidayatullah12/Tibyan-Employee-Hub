@@ -1,5 +1,7 @@
+import * as supabaseModule from '../../lib/supabase';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { resolveLiveEmployeeUuid, isTestEnv } from '../../utils/uuid';
+import { normalizeInstitutionRecord } from '../../utils/institutionFormat';
 import { notificationService } from '../../services/notificationService';
 import type {
   PayrollPeriod,
@@ -11,11 +13,30 @@ import type {
   PaycheckItemRow,
 } from '../../types/payroll';
 import {
-  parsePayrollBuffer,
+  parsePayrollWorkbookSheet,
   dryRunValidatePayrollRows,
+  normalizePayrollAliasKey,
   PayrollDryRunResult,
+  ParsedPayrollSheetResult,
 } from './payrollImporter';
 import { getStoredEmployees } from '../employees/initialEmployees';
+
+async function canUseRemoteSupabase(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  const checker = (
+    supabaseModule as unknown as {
+      hasAuthenticatedSupabaseSession?: () => boolean | Promise<boolean>;
+    }
+  ).hasAuthenticatedSupabaseSession;
+  if (typeof checker === 'function' && !isTestEnv()) {
+    try {
+      return Boolean(await checker());
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
 
 function toPayrollError(err: unknown, fallbackMessage: string): Error {
   if (err instanceof Error) return err;
@@ -29,42 +50,130 @@ function toPayrollError(err: unknown, fallbackMessage: string): Error {
 const LOCAL_PERIODS_KEY = 'tibyan_local_payroll_periods_v1';
 const LOCAL_IMPORTS_KEY = 'tibyan_local_payroll_imports_v1';
 const LOCAL_PAYCHECKS_KEY = 'tibyan_local_paychecks_v1';
+const LOCAL_NAME_ALIASES_KEY = 'tibyan_payroll_name_aliases_v1';
 
-const DEFAULT_FALLBACK_PERIODS: PayrollPeriod[] = [
-  {
-    id: 'dddd1111-1111-1111-1111-111111111111',
-    institution_id: '11111111-1111-1111-1111-111111111111',
-    period_code: '1447-11-IKH',
-    hijri_month: 11,
-    hijri_month_name: "Dzulqa'dah",
-    hijri_year: 1447,
-    gregorian_start: '2026-04-18',
-    gregorian_end: '2026-05-17',
-    status: 'open',
-    created_at: '2026-04-18T00:00:00Z',
-    updated_at: '2026-04-18T00:00:00Z',
-  },
-  {
-    id: 'dddd2222-2222-2222-2222-222222222222',
-    institution_id: '22222222-2222-2222-2222-222222222222',
-    period_code: '1447-11-AKH',
-    hijri_month: 11,
-    hijri_month_name: "Dzulqa'dah",
-    hijri_year: 1447,
-    gregorian_start: '2026-04-18',
-    gregorian_end: '2026-05-17',
-    status: 'open',
-    created_at: '2026-04-18T00:00:00Z',
-    updated_at: '2026-04-18T00:00:00Z',
-  },
-];
+interface StagedRowUiMeta {
+  arabic_name?: string;
+  transliterated_name?: string;
+  department_name?: string;
+  suggested_employee_ids?: string[];
+  match_confidence?: number;
+  match_method?: PayrollRow['match_method'];
+}
+
+// In-memory UI enrichment cache keyed by `${importId}:${rowNumber}` so remote Supabase fetches retain transliteration/suggestions
+const stagedRowMetaCache = new Map<string, StagedRowUiMeta>();
+
+function readAllPayrollAliases(): Record<string, Record<string, string>> {
+  try {
+    const raw = localStorage.getItem(LOCAL_NAME_ALIASES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<string, Record<string, string>>;
+  } catch {
+    return {};
+  }
+}
+
+function getLocalPayrollNameAliases(institutionId: string): Record<string, string> {
+  const all = readAllPayrollAliases();
+  const branchMap = all[institutionId];
+  return branchMap && typeof branchMap === 'object' ? { ...branchMap } : {};
+}
+
+function persistLocalPayrollNameAlias(
+  institutionId: string,
+  sourceName: string,
+  employeeId: string
+): void {
+  const aliasKey = normalizePayrollAliasKey(sourceName);
+  if (!institutionId || !aliasKey || !employeeId) return;
+  try {
+    const all = readAllPayrollAliases();
+    const branchMap =
+      all[institutionId] && typeof all[institutionId] === 'object'
+        ? { ...all[institutionId] }
+        : {};
+    branchMap[aliasKey] = employeeId;
+    all[institutionId] = branchMap;
+    localStorage.setItem(LOCAL_NAME_ALIASES_KEY, JSON.stringify(all));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function recalculateImportSummaryFromRows(
+  rows: Array<{ has_errors: boolean; gross: number; deductions: number; net: number }>,
+  existingStats?: Record<string, unknown>
+): {
+  total_rows: number;
+  valid_count: number;
+  error_count: number;
+  total_gross: number;
+  total_net: number;
+  summary_stats: Record<string, unknown>;
+} {
+  let validCount = 0;
+  let errorCount = 0;
+  let totalGross = 0;
+  let totalDeductions = 0;
+  let totalNet = 0;
+
+  for (const r of rows) {
+    if (r.has_errors) {
+      errorCount += 1;
+    } else {
+      validCount += 1;
+      totalGross += Number(r.gross) || 0;
+      totalDeductions += Number(r.deductions) || 0;
+      totalNet += Number(r.net) || 0;
+    }
+  }
+
+  return {
+    total_rows: rows.length,
+    valid_count: validCount,
+    error_count: errorCount,
+    total_gross: totalGross,
+    total_net: totalNet,
+    summary_stats: {
+      ...(existingStats || {}),
+      totalDeductions,
+      hasBlockingErrors: errorCount > 0,
+    },
+  };
+}
+
+function isResolvableMatchingError(msg: string): boolean {
+  return (
+    msg.includes('tidak ditemukan di database cabang') ||
+    msg.includes('tidak ditemukan secara pasti') ||
+    msg.includes('berstatus tidak aktif') ||
+    msg.includes('Duplikasi entri penggajian')
+  );
+}
+
+const LEGACY_DUMMY_FALLBACK_PERIOD_IDS = new Set([
+  'dddd1111-1111-1111-1111-111111111111',
+  'dddd2222-2222-2222-2222-222222222222',
+]);
 
 function getLocalPeriods(): PayrollPeriod[] {
   try {
     const raw = localStorage.getItem(LOCAL_PERIODS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    const cleaned = parsed.filter(
+      (p): p is PayrollPeriod =>
+        Boolean(p && typeof p === 'object' && 'id' in p) &&
+        !LEGACY_DUMMY_FALLBACK_PERIOD_IDS.has(String((p as { id?: unknown }).id || ''))
+    );
+    if (cleaned.length !== parsed.length) {
+      saveLocalPeriods(cleaned);
+    }
+    return cleaned;
   } catch {
     return [];
   }
@@ -263,13 +372,15 @@ interface RawPayrollImportRow {
 
 export const payrollService = {
   /**
-   * List all Hijri payroll periods, optionally filtered by institution
+   * List all Hijri payroll periods, optionally filtered by institution.
+   * Never fabricates dummy fallback periods when the database/local list is empty.
    */
   async getPayrollPeriods(institutionId?: string): Promise<PayrollPeriod[]> {
     const localPeriods = getLocalPeriods();
     let remotePeriods: PayrollPeriod[] = [];
+    let remoteQueried = false;
 
-    if (isSupabaseConfigured()) {
+    if (await canUseRemoteSupabase()) {
       try {
         let query = supabase
           .from('payroll_periods')
@@ -282,8 +393,9 @@ export const payrollService = {
         }
 
         const { data, error } = await query;
-        if (!error && data) {
+        if (!error && Array.isArray(data)) {
           remotePeriods = data as PayrollPeriod[];
+          remoteQueried = true;
         }
       } catch {
         // fallback below
@@ -295,24 +407,20 @@ export const payrollService = {
       byId.set(p.id, p);
     }
     for (const p of localPeriods) {
-      if (!institutionId || p.institution_id === institutionId) {
-        if (!byId.has(p.id)) {
-          byId.set(p.id, p);
-        } else {
-          // Local override if locked/published locally
-          byId.set(p.id, { ...byId.get(p.id)!, ...p });
-        }
+      if (institutionId && p.institution_id !== institutionId) continue;
+      // When online Supabase succeeded, keep only genuine offline-created periods (period-*)
+      // so remotely deleted periods never reappear from stale local overrides.
+      if (remoteQueried && !p.id.startsWith('period-')) {
+        continue;
+      }
+      if (!byId.has(p.id)) {
+        byId.set(p.id, p);
+      } else {
+        byId.set(p.id, { ...byId.get(p.id)!, ...p });
       }
     }
 
-    let merged = Array.from(byId.values());
-    if (merged.length === 0) {
-      merged = DEFAULT_FALLBACK_PERIODS.filter(
-        (p) => !institutionId || p.institution_id === institutionId
-      );
-    }
-
-    return merged.sort((a, b) => {
+    return Array.from(byId.values()).sort((a, b) => {
       if (b.hijri_year !== a.hijri_year) return b.hijri_year - a.hijri_year;
       return b.hijri_month - a.hijri_month;
     });
@@ -322,7 +430,7 @@ export const payrollService = {
    * Get single Hijri payroll period by ID
    */
   async getPayrollPeriodById(periodId: string): Promise<PayrollPeriod | null> {
-    if (isSupabaseConfigured()) {
+    if ((await canUseRemoteSupabase()) && !periodId.startsWith('period-')) {
       try {
         const { data, error } = await supabase
           .from('payroll_periods')
@@ -338,9 +446,7 @@ export const payrollService = {
       }
     }
 
-    const local = getLocalPeriods().find((p) => p.id === periodId);
-    if (local) return local;
-    return DEFAULT_FALLBACK_PERIODS.find((p) => p.id === periodId) || null;
+    return getLocalPeriods().find((p) => p.id === periodId) || null;
   },
 
   /**
@@ -350,7 +456,8 @@ export const payrollService = {
     const monthPad = String(payload.hijri_month).padStart(2, '0');
     const periodCode = `HP-${payload.hijri_year}-${monthPad}`;
 
-    if (isSupabaseConfigured()) {
+    if (await canUseRemoteSupabase()) {
+      let remoteErr: { code?: string; message?: string } | null = null;
       try {
         const { data, error } = await supabase
           .from('payroll_periods')
@@ -370,9 +477,39 @@ export const payrollService = {
         if (!error && data) {
           return data as PayrollPeriod;
         }
+        if (error) {
+          remoteErr = error as { code?: string; message?: string };
+        }
       } catch {
-        // fallback to local period creation if RLS or offline
+        // offline/network error falls back below
       }
+
+      if (remoteErr) {
+        const msg = String(remoteErr.message || '');
+        if (remoteErr.code === '23505' || msg.toLowerCase().includes('duplicate key')) {
+          throw new Error(
+            `Periode ${payload.hijri_month_name} ${payload.hijri_year} H (${periodCode}) sudah ada untuk cabang ini.`
+          );
+        }
+        if (remoteErr.code === '42501' || msg.toLowerCase().includes('row-level security')) {
+          throw new Error(
+            'Akses ditolak: hanya Super Admin atau Admin Payroll cabang terkait yang dapat membuka periode penggajian.'
+          );
+        }
+      }
+    }
+
+    const existing = getLocalPeriods();
+    const localDup = existing.find(
+      (p) =>
+        p.institution_id === payload.institution_id &&
+        (p.period_code === periodCode ||
+          (p.hijri_year === payload.hijri_year && p.hijri_month === payload.hijri_month))
+    );
+    if (localDup) {
+      throw new Error(
+        `Periode ${payload.hijri_month_name} ${payload.hijri_year} H (${periodCode}) sudah ada untuk cabang ini.`
+      );
     }
 
     const nowIso = new Date().toISOString();
@@ -390,9 +527,106 @@ export const payrollService = {
       updated_at: nowIso,
     };
 
-    const existing = getLocalPeriods();
     saveLocalPeriods([newPeriod, ...existing.filter((p) => p.id !== newPeriod.id)]);
     return newPeriod;
+  },
+
+  /**
+   * Delete an empty, unlocked Hijri payroll period (0 issued paychecks).
+   * Locked/closed periods or periods that already contain paychecks are strictly protected.
+   */
+  async deletePayrollPeriod(periodId: string, reason?: string): Promise<void> {
+    if (!periodId) {
+      throw new Error('ID periode payroll tidak valid.');
+    }
+
+    const isLocalOnlyPeriod = periodId.startsWith('period-');
+
+    // Local guard (covers offline/local staging)
+    const localPeriods = getLocalPeriods();
+    const localPeriod = localPeriods.find((p) => p.id === periodId);
+    if (localPeriod && (localPeriod.status === 'locked' || localPeriod.status === 'closed')) {
+      throw new Error('Periode penggajian yang sudah dikunci tidak dapat dihapus.');
+    }
+    const localPaychecksForPeriod = getLocalPaychecks().filter((pc) => pc.period_id === periodId);
+    if (localPaychecksForPeriod.length > 0) {
+      throw new Error(
+        `Periode ini sudah memiliki ${localPaychecksForPeriod.length} slip gaji sehingga tidak dapat dihapus.`
+      );
+    }
+
+    if (!isLocalOnlyPeriod && (await canUseRemoteSupabase())) {
+      let rpcHandled = false;
+
+      // 1. Prefer SECURITY DEFINER RPC `delete_payroll_period` (Migration 061)
+      if (typeof (supabase as unknown as { rpc?: unknown }).rpc === 'function') {
+        const { error: rpcError } = await supabase.rpc('delete_payroll_period', {
+          p_period_id: periodId,
+          p_reason: reason || null,
+        });
+
+        if (!rpcError) {
+          rpcHandled = true;
+        } else {
+          const code = String((rpcError as { code?: unknown }).code || '');
+          const message = String((rpcError as { message?: unknown }).message || '');
+          const isMissingRpc =
+            code === '42883' ||
+            code === 'PGRST202' ||
+            message.toLowerCase().includes('could not find the function') ||
+            message.toLowerCase().includes('does not exist');
+
+          if (!isMissingRpc) {
+            throw toPayrollError(rpcError, 'Gagal menghapus periode payroll.');
+          }
+        }
+      }
+
+      // 2. Fallback direct delete when Migration 061 RPC is not yet pushed to remote DB
+      if (!rpcHandled) {
+        const { count: paycheckCount, error: countErr } = await supabase
+          .from('paychecks')
+          .select('id', { count: 'exact', head: true })
+          .eq('period_id', periodId);
+
+        if (!countErr && (paycheckCount || 0) > 0) {
+          throw new Error(
+            `Periode ini sudah memiliki ${paycheckCount} slip gaji sehingga tidak dapat dihapus.`
+          );
+        }
+
+        // Remove unpublished staging imports belonging to this period first
+        await supabase.from('payroll_imports').delete().eq('period_id', periodId);
+
+        const { data: deletedRows, error: delErr } = await supabase
+          .from('payroll_periods')
+          .delete()
+          .eq('id', periodId)
+          .select('id');
+
+        if (delErr) {
+          throw toPayrollError(
+            delErr,
+            'Gagal menghapus periode payroll. Jalankan migrasi 061 di Supabase agar penghapusan periode kosong aktif.'
+          );
+        }
+
+        if (!deletedRows || deletedRows.length === 0) {
+          throw new Error(
+            'Penghapusan periode ditahan oleh trigger database versi lama. Jalankan "npx supabase db push --remote" (Migrasi 061) agar penghapusan periode kosong dapat diproses.'
+          );
+        }
+      }
+    }
+
+    // Prune deleted period & its unpublished local staging imports from localStorage
+    if (localPeriods.some((p) => p.id === periodId)) {
+      saveLocalPeriods(localPeriods.filter((p) => p.id !== periodId));
+    }
+    const localImports = getLocalImports();
+    if (localImports.some((imp) => imp.period_id === periodId)) {
+      saveLocalImports(localImports.filter((imp) => imp.period_id !== periodId));
+    }
   },
 
   /**
@@ -402,7 +636,7 @@ export const payrollService = {
   async lockPayrollPeriod(periodId: string, _lockedBy?: string): Promise<void> {
     const nowIso = new Date().toISOString();
 
-    if (isSupabaseConfigured()) {
+    if ((await canUseRemoteSupabase()) && !periodId.startsWith('period-')) {
       // 1. Lock the period
       const { error: periodErr } = await supabase
         .from('payroll_periods')
@@ -423,11 +657,8 @@ export const payrollService = {
         .eq('status', 'published');
 
       if (periodErr || paycheckErr) {
-        // Also persist lock in local storage if remote failed or period is local
         const localPeriods = getLocalPeriods();
-        const target =
-          localPeriods.find((p) => p.id === periodId) ||
-          DEFAULT_FALLBACK_PERIODS.find((p) => p.id === periodId);
+        const target = localPeriods.find((p) => p.id === periodId);
         if (target) {
           const updated: PayrollPeriod = { ...target, status: 'locked', locked_at: nowIso };
           saveLocalPeriods([updated, ...localPeriods.filter((p) => p.id !== periodId)]);
@@ -486,7 +717,61 @@ export const payrollService = {
   },
 
   /**
-   * Stage a payroll spreadsheet file (XLSX or CSV).
+   * Read saved payroll name aliases for a branch (local + historical matched RLS payroll_rows when online).
+   */
+  async getPayrollNameAliases(institutionId: string): Promise<Record<string, string>> {
+    const merged: Record<string, string> = {};
+
+    // Pull historical matched mappings from RLS-protected payroll_rows first (so local overrides win if newer)
+    if (await canUseRemoteSupabase()) {
+      try {
+        const { data: recentImports } = await supabase
+          .from('payroll_imports')
+          .select('id')
+          .eq('institution_id', institutionId)
+          .order('created_at', { ascending: false })
+          .limit(6);
+
+        const importIds = (recentImports || []).map((i) => i.id as string).filter(Boolean);
+        if (importIds.length > 0) {
+          const { data: matchedRows } = await supabase
+            .from('payroll_rows')
+            .select('source_name, matched_employee_id')
+            .in('import_id', importIds)
+            .eq('match_status', 'matched')
+            .not('matched_employee_id', 'is', null)
+            .limit(600);
+
+          if (Array.isArray(matchedRows)) {
+            for (const row of matchedRows) {
+              const src = String(row.source_name || '').trim();
+              const empId = String(row.matched_employee_id || '').trim();
+              if (!src || !empId) continue;
+              const aliasKey = normalizePayrollAliasKey(src);
+              if (aliasKey && !merged[aliasKey]) {
+                merged[aliasKey] = empId;
+              }
+            }
+          }
+        }
+      } catch {
+        // non-blocking — continue with local aliases
+      }
+    }
+
+    const localAliases = getLocalPayrollNameAliases(institutionId);
+    return { ...merged, ...localAliases };
+  },
+
+  /**
+   * Persist a source_name -> employee_id mapping locally for future monthly payroll imports.
+   */
+  savePayrollNameAlias(institutionId: string, sourceName: string, employeeId: string): void {
+    persistLocalPayrollNameAlias(institutionId, sourceName, employeeId);
+  },
+
+  /**
+   * Stage a payroll spreadsheet file (XLSX, XLS, or CSV — including multi-sheet Arabic Sullam Rawatib).
    * Parses rows, performs dry-run validation against active branch employees,
    * stores staged rows in `payroll_rows`, and saves import summary in `payroll_imports`.
    */
@@ -496,7 +781,18 @@ export const payrollService = {
     fileName: string;
     buffer: ArrayBuffer | Uint8Array;
     createdBy?: string;
-  }): Promise<{ importId: string; result: PayrollDryRunResult }> {
+    sheetName?: string;
+    employeesOverride?: Array<{
+      id: string;
+      employee_code: string;
+      full_name: string;
+      employment_status: string;
+    }>;
+  }): Promise<{
+    importId: string;
+    result: PayrollDryRunResult;
+    parsedSheet: ParsedPayrollSheetResult;
+  }> {
     // 1. Fetch branch employees for matching & active status verification
     let employees: Array<{
       id: string;
@@ -505,7 +801,7 @@ export const payrollService = {
       employment_status: string;
     }> = [];
 
-    if (isSupabaseConfigured()) {
+    if (await canUseRemoteSupabase()) {
       try {
         const { data: employeesData, error: empErr } = await supabase
           .from('employees')
@@ -525,6 +821,15 @@ export const payrollService = {
       }
     }
 
+    if (employees.length === 0 && params.employeesOverride && params.employeesOverride.length > 0) {
+      employees = params.employeesOverride.map((e) => ({
+        id: e.id,
+        employee_code: e.employee_code,
+        full_name: e.full_name,
+        employment_status: e.employment_status,
+      }));
+    }
+
     if (employees.length === 0) {
       employees = getStoredEmployees()
         .filter((e) => e.institution_id === params.institutionId)
@@ -536,17 +841,38 @@ export const payrollService = {
         }));
     }
 
-    // 2. Parse spreadsheet buffer
-    const parsedRaw = parsePayrollBuffer(params.buffer);
-    if (!parsedRaw.length) {
-      throw new Error('Berkas spreadsheet kosong atau format sheet tidak dikenali.');
+    // 2. Parse spreadsheet buffer (auto-detects Arabic Sullam Rawatib, multi-sheet branch, merged headers, or standard template)
+    const parsedSheet = parsePayrollWorkbookSheet(params.buffer, {
+      sheetName: params.sheetName,
+      preferredInstitutionId: params.institutionId,
+    });
+    if (!parsedSheet.rows.length) {
+      const sheetList = parsedSheet.availableSheets.map((s) => s.sheetName).join(', ');
+      throw new Error(
+        parsedSheet.availableSheets.length > 1
+          ? `Sheet "${parsedSheet.sheetName}" tidak memiliki baris gaji yang terbaca. Sheet tersedia: ${sheetList}.`
+          : 'Berkas spreadsheet kosong atau format header tabel gaji tidak dikenali.'
+      );
     }
 
-    // 3. Run dry-run validation
-    const dryRunResult = dryRunValidatePayrollRows(parsedRaw, employees);
+    // 3. Load learned aliases & run dry-run validation
+    const nameAliases = await this.getPayrollNameAliases(params.institutionId);
+    const dryRunResult = dryRunValidatePayrollRows(parsedSheet.rows, employees, {
+      nameAliases,
+    });
+
+    const summaryStatsPayload: Record<string, unknown> = {
+      totalDeductions: dryRunResult.summary.totalDeductions,
+      hasBlockingErrors: dryRunResult.hasBlockingErrors,
+      sheetName: parsedSheet.sheetName,
+      availableSheets: parsedSheet.availableSheets,
+      detectedFormat: parsedSheet.detectedFormat,
+      detectedTitle: parsedSheet.detectedTitle || null,
+      skippedBlankOrSummaryRows: parsedSheet.skippedBlankOrSummaryRows,
+    };
 
     // 4. Insert payroll_imports staging record (with local fallback if RLS / offline)
-    if (isSupabaseConfigured()) {
+    if (await canUseRemoteSupabase()) {
       try {
         const { data: importRecord, error: importErr } = await supabase
           .from('payroll_imports')
@@ -560,10 +886,7 @@ export const payrollService = {
             total_gross: dryRunResult.summary.totalGross,
             total_net: dryRunResult.summary.totalNet,
             status: 'staged',
-            summary_stats: {
-              totalDeductions: dryRunResult.summary.totalDeductions,
-              hasBlockingErrors: dryRunResult.hasBlockingErrors,
-            },
+            summary_stats: summaryStatsPayload,
             created_by: params.createdBy || null,
           })
           .select()
@@ -572,7 +895,19 @@ export const payrollService = {
         if (!importErr && importRecord) {
           const importId = importRecord.id as string;
 
-          // 5. Insert rows into payroll_rows
+          // Cache UI-only enrichment metadata so getPayrollImportById rehydrates transliteration & suggestions
+          for (const r of dryRunResult.rows) {
+            stagedRowMetaCache.set(`${importId}:${r.row_number}`, {
+              arabic_name: r.arabic_name,
+              transliterated_name: r.transliterated_name,
+              department_name: r.department_name,
+              suggested_employee_ids: r.suggested_employee_ids,
+              match_confidence: r.match_confidence,
+              match_method: r.match_method,
+            });
+          }
+
+          // 5. Insert rows into payroll_rows (strict DB schema columns only)
           const rowsToInsert = dryRunResult.rows.map((r) => ({
             import_id: importId,
             row_number: r.row_number,
@@ -598,6 +933,7 @@ export const payrollService = {
             return {
               importId,
               result: dryRunResult,
+              parsedSheet,
             };
           }
         }
@@ -608,7 +944,7 @@ export const payrollService = {
 
     // Local staging fallback
     const nowIso = new Date().toISOString();
-    const localImportId = `imp-local-${Date.now().toString(36)}`;
+    const localImportId = `imp-local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const empMap = new Map(employees.map((e) => [e.id, e]));
     const localRows: PayrollRow[] = dryRunResult.rows.map((r, idx) => ({
       id: `row-local-${localImportId}-${idx + 1}`,
@@ -627,6 +963,12 @@ export const payrollService = {
       has_errors: r.has_errors,
       errors_json: r.errors_json,
       warnings_json: r.warnings_json,
+      arabic_name: r.arabic_name,
+      transliterated_name: r.transliterated_name,
+      department_name: r.department_name,
+      suggested_employee_ids: r.suggested_employee_ids,
+      match_confidence: r.match_confidence,
+      match_method: r.match_method,
       created_at: nowIso,
     }));
 
@@ -641,10 +983,7 @@ export const payrollService = {
       total_gross: dryRunResult.summary.totalGross,
       total_net: dryRunResult.summary.totalNet,
       status: 'staged',
-      summary_stats: {
-        totalDeductions: dryRunResult.summary.totalDeductions,
-        hasBlockingErrors: dryRunResult.hasBlockingErrors,
-      },
+      summary_stats: summaryStatsPayload,
       created_by: params.createdBy,
       created_at: nowIso,
       updated_at: nowIso,
@@ -657,6 +996,7 @@ export const payrollService = {
     return {
       importId: localImportId,
       result: dryRunResult,
+      parsedSheet,
     };
   },
 
@@ -665,7 +1005,7 @@ export const payrollService = {
    */
   async getPayrollImports(periodId: string): Promise<PayrollImport[]> {
     const local = getLocalImports().filter((i) => i.period_id === periodId);
-    if (!isSupabaseConfigured()) return local;
+    if (!(await canUseRemoteSupabase())) return local;
 
     try {
       const { data, error } = await supabase
@@ -696,7 +1036,7 @@ export const payrollService = {
     const localMatch = getLocalImports().find((i) => i.id === importId);
     if (localMatch) return localMatch;
 
-    if (!isSupabaseConfigured()) return null;
+    if (!(await canUseRemoteSupabase())) return null;
 
     const { data, error } = await supabase
       .from('payroll_imports')
@@ -716,10 +1056,14 @@ export const payrollService = {
 
     const r = data as unknown as RawPayrollImportRow;
     const mappedRows: PayrollRow[] = (r.payroll_rows || [])
-      .map((rowItem: RawPayrollRowWithEmployee) => ({
-        ...rowItem,
-        matched_employee: rowItem.employees || undefined,
-      }))
+      .map((rowItem: RawPayrollRowWithEmployee) => {
+        const uiMeta = stagedRowMetaCache.get(`${importId}:${rowItem.row_number}`);
+        return {
+          ...rowItem,
+          ...(uiMeta || {}),
+          matched_employee: rowItem.employees || undefined,
+        };
+      })
       .sort((a, b) => a.row_number - b.row_number);
 
     return {
@@ -730,50 +1074,104 @@ export const payrollService = {
   },
 
   /**
-   * Resolve an unmatched or ambiguous staging row to a specific employee
+   * Resolve or re-map a staging row to a specific employee.
+   * Recalculates import totals (gross, net, deductions, valid/error counts) and saves alias memory.
    */
   async resolvePayrollRowEmployee(
     rowId: string,
-    employeeId: string
+    employeeId: string,
+    options?: {
+      employeeHint?: {
+        id: string;
+        full_name: string;
+        employee_code: string;
+        employment_status?: string;
+      };
+    }
   ): Promise<PayrollRow> {
     // Check if row belongs to a local staged import first
     const localImports = getLocalImports();
     for (const imp of localImports) {
       const targetRow = imp.rows?.find((r) => r.id === rowId);
       if (targetRow) {
-        const localEmp = getStoredEmployees().find((e) => e.id === employeeId);
-        if (!localEmp) {
+        const storedEmp = getStoredEmployees().find((e) => e.id === employeeId);
+        const resolvedEmp = storedEmp
+          ? {
+              id: storedEmp.id,
+              full_name: storedEmp.full_name,
+              employee_code: storedEmp.employee_code,
+              employment_status: storedEmp.employment_status,
+            }
+          : options?.employeeHint && options.employeeHint.id === employeeId
+            ? {
+                id: options.employeeHint.id,
+                full_name: options.employeeHint.full_name,
+                employee_code: options.employeeHint.employee_code,
+                employment_status: options.employeeHint.employment_status || 'permanent',
+              }
+            : null;
+
+        if (!resolvedEmp) {
           throw new Error('Pegawai tidak ditemukan untuk resolusi.');
         }
-        const currentErrors = targetRow.errors_json || [];
-        const remainingErrors = currentErrors.filter(
-          (e) => !e.includes('tidak ditemukan di database cabang')
+
+        // Prevent duplicate employee mapping within the same import
+        const duplicateRow = (imp.rows || []).find(
+          (r) => r.id !== rowId && r.matched_employee_id === resolvedEmp.id
         );
-        if (
-          localEmp.employment_status === 'resigned' ||
-          localEmp.employment_status === 'terminated'
-        ) {
-          remainingErrors.push(
-            `Pegawai terpilih ${localEmp.full_name} (${localEmp.employee_code}) berstatus tidak aktif / telah resign.`
+        if (duplicateRow) {
+          throw new Error(
+            `Pegawai ${resolvedEmp.full_name} sudah dipetakan pada baris #${duplicateRow.row_number} dalam berkas ini.`
           );
         }
+
+        const currentErrors = targetRow.errors_json || [];
+        const remainingErrors = currentErrors.filter((e) => !isResolvableMatchingError(e));
+        if (
+          resolvedEmp.employment_status === 'resigned' ||
+          resolvedEmp.employment_status === 'terminated'
+        ) {
+          remainingErrors.push(
+            `Pegawai terpilih ${resolvedEmp.full_name} (${resolvedEmp.employee_code}) berstatus tidak aktif / telah resign.`
+          );
+        }
+
+        const remainingWarnings = (targetRow.warnings_json || []).filter(
+          (w) =>
+            !w.includes('Dicocokkan otomatis dari nama Arab') &&
+            !w.includes('Dicocokkan otomatis berdasarkan kemiripan nama')
+        );
+
         const updatedRow: PayrollRow = {
           ...targetRow,
-          matched_employee_id: localEmp.id,
-          matched_employee: {
-            id: localEmp.id,
-            full_name: localEmp.full_name,
-            employee_code: localEmp.employee_code,
-            employment_status: localEmp.employment_status,
-          },
+          matched_employee_id: resolvedEmp.id,
+          matched_employee: resolvedEmp,
           match_status: 'matched',
+          match_method: 'manual',
+          match_confidence: 1,
           has_errors: remainingErrors.length > 0,
           errors_json: remainingErrors,
+          warnings_json: remainingWarnings,
         };
+
         imp.rows = (imp.rows || []).map((r) => (r.id === rowId ? updatedRow : r));
-        imp.error_count = imp.rows.filter((r) => r.has_errors).length;
-        imp.valid_count = imp.rows.length - imp.error_count;
+        const recalc = recalculateImportSummaryFromRows(imp.rows, imp.summary_stats);
+        imp.total_rows = recalc.total_rows;
+        imp.valid_count = recalc.valid_count;
+        imp.error_count = recalc.error_count;
+        imp.total_gross = recalc.total_gross;
+        imp.total_net = recalc.total_net;
+        imp.summary_stats = recalc.summary_stats;
         saveLocalImports(localImports);
+
+        if (!updatedRow.has_errors) {
+          if (targetRow.source_name) {
+            persistLocalPayrollNameAlias(imp.institution_id, targetRow.source_name, resolvedEmp.id);
+          }
+          if (targetRow.arabic_name) {
+            persistLocalPayrollNameAlias(imp.institution_id, targetRow.arabic_name, resolvedEmp.id);
+          }
+        }
         return updatedRow;
       }
     }
@@ -800,11 +1198,23 @@ export const payrollService = {
       throw new Error('Baris payroll tidak ditemukan.');
     }
 
+    // Check duplicate mapping within the same import
+    const { data: existingDup } = await supabase
+      .from('payroll_rows')
+      .select('id, row_number')
+      .eq('import_id', row.import_id)
+      .eq('matched_employee_id', emp.id)
+      .neq('id', rowId)
+      .limit(1);
+
+    if (existingDup && existingDup.length > 0) {
+      throw new Error(
+        `Pegawai ${emp.full_name} sudah dipetakan pada baris #${existingDup[0].row_number} dalam berkas ini.`
+      );
+    }
+
     const currentErrors = (row.errors_json as string[]) || [];
-    // Filter out previous "unmatched" error
-    const remainingErrors = currentErrors.filter(
-      (e) => !e.includes('tidak ditemukan di database cabang')
-    );
+    const remainingErrors = currentErrors.filter((e) => !isResolvableMatchingError(e));
 
     // Validate if resolved employee is active
     if (emp.employment_status === 'resigned' || emp.employment_status === 'terminated') {
@@ -812,6 +1222,13 @@ export const payrollService = {
         `Pegawai terpilih ${emp.full_name} (${emp.employee_code}) berstatus tidak aktif / telah resign.`
       );
     }
+
+    const currentWarnings = (row.warnings_json as string[]) || [];
+    const remainingWarnings = currentWarnings.filter(
+      (w) =>
+        !w.includes('Dicocokkan otomatis dari nama Arab') &&
+        !w.includes('Dicocokkan otomatis berdasarkan kemiripan nama')
+    );
 
     const hasErrors = remainingErrors.length > 0;
 
@@ -823,6 +1240,7 @@ export const payrollService = {
         match_status: 'matched',
         has_errors: hasErrors,
         errors_json: remainingErrors,
+        warnings_json: remainingWarnings,
       })
       .eq('id', rowId)
       .select(`
@@ -833,29 +1251,146 @@ export const payrollService = {
 
     if (updateErr) throw toPayrollError(updateErr, 'Gagal memperbarui resolusi pegawai.');
 
-    // 4. Update parent import counters
+    // 4. Recalculate & update parent import counters AND totals (gross, net, deductions)
     const { data: allRows } = await supabase
       .from('payroll_rows')
-      .select('has_errors')
+      .select('has_errors, gross, deductions, net')
       .eq('import_id', row.import_id);
 
+    const { data: parentImport } = await supabase
+      .from('payroll_imports')
+      .select('institution_id, summary_stats')
+      .eq('id', row.import_id)
+      .maybeSingle();
+
     if (allRows) {
-      const errCount = allRows.filter((r) => r.has_errors).length;
-      const validCount = allRows.length - errCount;
+      const recalc = recalculateImportSummaryFromRows(
+        allRows as Array<{ has_errors: boolean; gross: number; deductions: number; net: number }>,
+        (parentImport?.summary_stats as Record<string, unknown> | undefined) || undefined
+      );
       await supabase
         .from('payroll_imports')
         .update({
-          error_count: errCount,
-          valid_count: validCount,
+          total_rows: recalc.total_rows,
+          error_count: recalc.error_count,
+          valid_count: recalc.valid_count,
+          total_gross: recalc.total_gross,
+          total_net: recalc.total_net,
+          summary_stats: recalc.summary_stats,
         })
         .eq('id', row.import_id);
     }
 
     const typedRow = updatedRow as unknown as RawPayrollRowWithEmployee;
+    const uiMeta = stagedRowMetaCache.get(`${row.import_id}:${typedRow.row_number}`);
+
+    const aliasInstId =
+      (parentImport?.institution_id as string | undefined) || (emp.institution_id as string);
+    if (aliasInstId && !hasErrors) {
+      if (row.source_name) {
+        persistLocalPayrollNameAlias(aliasInstId, String(row.source_name), emp.id);
+      }
+      if (uiMeta?.arabic_name) {
+        persistLocalPayrollNameAlias(aliasInstId, uiMeta.arabic_name, emp.id);
+      }
+    }
+
     return {
       ...typedRow,
+      ...(uiMeta || {}),
+      match_method: 'manual',
+      match_confidence: 1,
       matched_employee: typedRow.employees || undefined,
     };
+  },
+
+  /**
+   * Exclude a staged row (e.g., non-branch guest or resigned person not paid this cycle)
+   * and recalculate parent import totals.
+   */
+  async excludePayrollRow(
+    importId: string,
+    rowId: string
+  ): Promise<{
+    total_rows: number;
+    valid_count: number;
+    error_count: number;
+    total_gross: number;
+    total_net: number;
+    summary_stats: Record<string, unknown>;
+  }> {
+    // Local staging branch
+    const localImports = getLocalImports();
+    const localImp = localImports.find((i) => i.id === importId);
+    if (localImp) {
+      if (localImp.status === 'published') {
+        throw new Error('Tidak dapat mengecualikan baris dari berkas payroll yang sudah diterbitkan.');
+      }
+      localImp.rows = (localImp.rows || []).filter((r) => r.id !== rowId);
+      const recalc = recalculateImportSummaryFromRows(localImp.rows, localImp.summary_stats);
+      localImp.total_rows = recalc.total_rows;
+      localImp.valid_count = recalc.valid_count;
+      localImp.error_count = recalc.error_count;
+      localImp.total_gross = recalc.total_gross;
+      localImp.total_net = recalc.total_net;
+      localImp.summary_stats = recalc.summary_stats;
+      saveLocalImports(localImports);
+      return recalc;
+    }
+
+    if (!(await canUseRemoteSupabase())) {
+      throw new Error('Data staging import tidak ditemukan.');
+    }
+
+    const { data: parentImport, error: parentErr } = await supabase
+      .from('payroll_imports')
+      .select('status, summary_stats')
+      .eq('id', importId)
+      .single();
+
+    if (parentErr || !parentImport) {
+      throw new Error('Data import payroll tidak ditemukan.');
+    }
+    if (parentImport.status === 'published') {
+      throw new Error('Tidak dapat mengecualikan baris dari berkas payroll yang sudah diterbitkan.');
+    }
+
+    const { error: delErr } = await supabase
+      .from('payroll_rows')
+      .delete()
+      .eq('id', rowId)
+      .eq('import_id', importId);
+
+    if (delErr) throw toPayrollError(delErr, 'Gagal mengecualikan baris dari daftar staging.');
+
+    const { data: remainingRows } = await supabase
+      .from('payroll_rows')
+      .select('has_errors, gross, deductions, net')
+      .eq('import_id', importId);
+
+    const recalc = recalculateImportSummaryFromRows(
+      (remainingRows || []) as Array<{
+        has_errors: boolean;
+        gross: number;
+        deductions: number;
+        net: number;
+      }>,
+      (parentImport.summary_stats as Record<string, unknown> | undefined) || undefined
+    );
+
+    await supabase
+      .from('payroll_imports')
+      .update({
+        total_rows: recalc.total_rows,
+        valid_count: recalc.valid_count,
+        error_count: recalc.error_count,
+        total_gross: recalc.total_gross,
+        total_net: recalc.total_net,
+        summary_stats: recalc.summary_stats,
+      })
+      .eq('id', importId);
+
+    return recalc;
   },
 
   /**
@@ -1044,7 +1579,15 @@ export const payrollService = {
           verification_hash: verificationHash,
           created_at: nowIso,
           updated_at: nowIso,
-          employee: mapPaycheckEmployee(null, row.matched_employee_id!),
+          employee:
+            mapPaycheckEmployee(null, row.matched_employee_id!) ||
+            (row.matched_employee
+              ? {
+                  id: row.matched_employee.id,
+                  full_name: row.matched_employee.full_name,
+                  employee_code: row.matched_employee.employee_code,
+                }
+              : undefined),
           period: period || undefined,
           items: localItems,
         };
@@ -1209,7 +1752,7 @@ export const payrollService = {
     let mapped: Paycheck[] = raw.map((r) => ({
       ...r,
       employee: mapPaycheckEmployee(r.employees, r.employee_id),
-      institution: r.institutions || undefined,
+      institution: r.institutions ? normalizeInstitutionRecord(r.institutions) : undefined,
       period: r.payroll_periods || undefined,
     }));
 
@@ -1321,7 +1864,7 @@ export const payrollService = {
       return {
         ...r,
         employee: mapPaycheckEmployee(r.employees, r.employee_id),
-        institution: r.institutions || undefined,
+        institution: r.institutions ? normalizeInstitutionRecord(r.institutions) : undefined,
         period: r.payroll_periods || undefined,
         items: sortedItems,
       };

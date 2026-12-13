@@ -15,9 +15,11 @@ import {
 } from '@/types/schedule';
 import { fingerprintService } from '@/services/fingerprintService';
 import { scheduleService } from '@/services/scheduleService';
+import { exportToCsv, triggerBrowserDownload } from '@/modules/reports/reportExporter';
 import { DeviceMappingModal } from '@/components/fingerprint/DeviceMappingModal';
 import { AttendanceOverrideModal } from '@/components/attendance/AttendanceOverrideModal';
 import { NativeSelect } from '@/components/ui';
+import { TableRowSkeleton } from '@/components/feedback/LoadingSkeleton';
 import {
   Activity,
   AlertTriangle,
@@ -253,40 +255,30 @@ export const AttendancePage: React.FC = () => {
       'Jam Lembur',
     ];
 
-    const csvLines = [headers.join(',')];
-    for (const r of monthlyRows) {
-      csvLines.push(
-        [
-          r.employeeCode,
-          `"${r.employeeName}"`,
-          r.branch,
-          `"${r.unitName}"`,
-          `"${r.positionName}"`,
-          r.periodMonth,
-          r.totalWorkDays,
-          r.presentDays,
-          r.onTimeCount,
-          r.lateCount,
-          r.totalLateMinutes,
-          r.earlyLeaveCount,
-          r.missingCheckoutCount,
-          r.leaveDays,
-          r.permitDays,
-          r.sickDays,
-          r.businessTripDays,
-          r.absentDays,
-          r.overtimeHours,
-        ].join(',')
-      );
-    }
+    const rows: (string | number)[][] = monthlyRows.map((r) => [
+      r.employeeCode,
+      r.employeeName,
+      r.branch,
+      r.unitName,
+      r.positionName,
+      r.periodMonth,
+      r.totalWorkDays,
+      r.presentDays,
+      r.onTimeCount,
+      r.lateCount,
+      r.totalLateMinutes,
+      r.earlyLeaveCount,
+      r.missingCheckoutCount,
+      r.leaveDays,
+      r.permitDays,
+      r.sickDays,
+      r.businessTripDays,
+      r.absentDays,
+      r.overtimeHours,
+    ]);
 
-    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Rekap_Presensi_Bulanan_${selectedMonth}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const csvContent = exportToCsv(headers, rows);
+    triggerBrowserDownload(csvContent, `Rekap_Presensi_Bulanan_${selectedMonth}.csv`, 'text/csv');
   };
 
   // Filtered Daily Rows
@@ -325,14 +317,12 @@ export const AttendancePage: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] border border-[var(--nx-hairline)] flex items-center justify-center shrink-0">
-              <Clock className="w-5 h-5" />
-            </div>
+            <Clock className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--nx-ink)] shrink-0" />
             <div>
-              <h1 className="text-xl md:text-2xl font-bold text-[var(--nx-text)]">
+              <h1 className="nx-display-title text-[var(--nx-ink)]">
                 Presensi & Jadwal Kerja Yayasan
               </h1>
-              <p className="text-xs text-[var(--nx-text-2)]">
+              <p className="nx-page-subtitle">
                 Jadwal kantor tetap, jam mengajar, shift pagi/sore/malam, piket, dan laporan presensi harian/bulanan
               </p>
             </div>
@@ -340,15 +330,15 @@ export const AttendancePage: React.FC = () => {
         </div>
 
         {/* Global Branch Filter & Refresh */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 flex-wrap">
           <div className="flex items-center bg-[var(--nx-field)] p-1 rounded-full text-xs font-semibold border border-[var(--nx-hairline)]">
             <button
               type="button"
               onClick={() => setSelectedBranch('all')}
-              className={`px-3 py-1.5 rounded-full transition-colors duration-150 cursor-pointer focus-visible:outline-none ${
+              className={`h-8 px-3 rounded-full transition-colors duration-150 cursor-pointer focus-visible:outline-none ${
                 selectedBranch === 'all'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white font-semibold'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface)] font-medium'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-surface)] font-medium'
               }`}
             >
               Semua Cabang
@@ -356,10 +346,10 @@ export const AttendancePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setSelectedBranch('ikhwan')}
-              className={`px-3 py-1.5 rounded-full transition-colors duration-150 cursor-pointer focus-visible:outline-none ${
+              className={`h-8 px-3 rounded-full transition-colors duration-150 cursor-pointer focus-visible:outline-none ${
                 selectedBranch === 'ikhwan'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white font-semibold'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface)] font-medium'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-surface)] font-medium'
               }`}
             >
               Kampus Ikhwan
@@ -367,10 +357,10 @@ export const AttendancePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setSelectedBranch('akhwat')}
-              className={`px-3 py-1.5 rounded-full transition-colors duration-150 cursor-pointer focus-visible:outline-none ${
+              className={`h-8 px-3 rounded-full transition-colors duration-150 cursor-pointer focus-visible:outline-none ${
                 selectedBranch === 'akhwat'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white font-semibold'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface)] font-medium'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-surface)] font-medium'
               }`}
             >
               Kampus Akhwat
@@ -380,19 +370,19 @@ export const AttendancePage: React.FC = () => {
           <button
             type="button"
             onClick={() => void loadData()}
-            className="p-2.5 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] cursor-pointer text-[var(--nx-brand)] transition-colors"
+            className="w-9 h-9 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] inline-flex items-center justify-center cursor-pointer text-[var(--nx-ink)] transition-colors shrink-0"
             title="Muat Ulang Data Presensi"
             aria-label="Muat Ulang Data Presensi"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[var(--nx-brand)]' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[var(--nx-ink)]' : ''}`} />
           </button>
         </div>
       </div>
 
       {/* Action Notification Banner */}
       {actionMessage && (
-        <div className="p-4 bg-[var(--nx-success-bg)] border border-[var(--nx-hairline)] rounded-2xl flex items-center gap-3 text-sm text-[var(--nx-text)] animate-fadeIn">
-          <CheckCircle2 className="w-5 h-5 text-[var(--nx-success)] shrink-0" />
+        <div className="p-4 bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] rounded-2xl flex items-center gap-3 text-sm text-[var(--nx-ink)] animate-fadeIn">
+          <CheckCircle2 className="w-5 h-5 text-[var(--nx-ink)] shrink-0" />
           <span className="font-semibold">{actionMessage}</span>
         </div>
       )}
@@ -400,55 +390,47 @@ export const AttendancePage: React.FC = () => {
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-[var(--nx-surface)] p-5 rounded-2xl border border-[var(--nx-hairline)] space-y-2">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)]">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)]">
             <span className="font-semibold">Tepat Waktu (Hari Ini)</span>
-            <div className="w-8 h-8 rounded-xl bg-[var(--nx-success-bg)] border border-[var(--nx-hairline)] flex items-center justify-center">
-              <CheckCircle2 className="w-4 h-4 text-[var(--nx-success)]" />
-            </div>
+            <CheckCircle2 className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
           </div>
-          <div className="text-3xl font-semibold text-[var(--nx-success)] nx-tabular">
+          <div className="text-3xl font-semibold text-[var(--nx-ink)] nx-tabular">
             {onTimeCount}
           </div>
-          <div className="text-[11px] text-[var(--nx-text-3)]">Sesuai batas toleransi shift</div>
+          <div className="text-[11px] text-[var(--nx-ink)]">Sesuai batas toleransi shift</div>
         </div>
 
         <div className="bg-[var(--nx-surface)] p-5 rounded-2xl border border-[var(--nx-hairline)] space-y-2">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)]">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)]">
             <span className="font-semibold">Terlambat</span>
-            <div className="w-8 h-8 rounded-xl bg-[var(--nx-warning-bg)] border border-[var(--nx-hairline)] flex items-center justify-center">
-              <Clock className="w-4 h-4 text-[var(--nx-warning)]" />
-            </div>
+            <Clock className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
           </div>
-          <div className="text-3xl font-semibold text-[var(--nx-warning)] nx-tabular">
+          <div className="text-3xl font-semibold text-[var(--nx-ink)] nx-tabular">
             {lateCount}
           </div>
-          <div className="text-[11px] text-[var(--nx-warning)] font-medium">Melebihi toleransi menit</div>
+          <div className="text-[11px] text-[var(--nx-ink)] font-medium">Melebihi toleransi menit</div>
         </div>
 
         <div className="bg-[var(--nx-surface)] p-5 rounded-2xl border border-[var(--nx-hairline)] space-y-2">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)]">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)]">
             <span className="font-semibold">Lupa Check-out / Missing</span>
-            <div className="w-8 h-8 rounded-xl bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline)] flex items-center justify-center">
-              <AlertTriangle className="w-4 h-4 text-[var(--nx-danger)]" />
-            </div>
+            <AlertTriangle className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
           </div>
-          <div className="text-3xl font-semibold text-[var(--nx-danger)] nx-tabular">
+          <div className="text-3xl font-semibold text-[var(--nx-ink)] nx-tabular">
             {missingCount}
           </div>
-          <div className="text-[11px] text-[var(--nx-text-3)]">Tap masuk tanpa tap pulang</div>
+          <div className="text-[11px] text-[var(--nx-ink)]">Tap masuk tanpa tap pulang</div>
         </div>
 
         <div className="bg-[var(--nx-surface)] p-5 rounded-2xl border border-[var(--nx-hairline)] space-y-2">
-          <div className="flex items-center justify-between text-xs text-[var(--nx-text-2)]">
+          <div className="flex items-center justify-between text-xs text-[var(--nx-ink)]">
             <span className="font-semibold">Izin / Cuti / Sakit / Dinas</span>
-            <div className="w-8 h-8 rounded-xl bg-[var(--nx-brand-soft)] border border-[var(--nx-hairline)] flex items-center justify-center">
-              <Calendar className="w-4 h-4 text-[var(--nx-brand)]" />
-            </div>
+            <Calendar className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
           </div>
-          <div className="text-3xl font-semibold text-[var(--nx-brand)] nx-tabular">
+          <div className="text-3xl font-semibold text-[var(--nx-ink)] nx-tabular">
             {leaveCount}
           </div>
-          <div className="text-[11px] text-[var(--nx-text-3)]">Terverifikasi sistem</div>
+          <div className="text-[11px] text-[var(--nx-ink)]">Terverifikasi sistem</div>
         </div>
       </div>
 
@@ -463,16 +445,16 @@ export const AttendancePage: React.FC = () => {
               className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-colors duration-150 flex items-center gap-2 whitespace-nowrap cursor-pointer focus-visible:outline-none ${
                 activeTab === 'daily'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-field)]'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               <Activity className="w-4 h-4 shrink-0" />
               <span>Laporan Presensi Harian</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold nx-tabular transition-colors ${
+                className={`text-[11px] font-semibold nx-tabular transition-colors ${
                   activeTab === 'daily'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--nx-field)] text-[var(--nx-text-2)]'
+                    ? 'text-white'
+                    : 'text-[var(--nx-ink)]'
                 }`}
               >
                 {filteredDailyRows.length}
@@ -485,16 +467,16 @@ export const AttendancePage: React.FC = () => {
               className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-colors duration-150 flex items-center gap-2 whitespace-nowrap cursor-pointer focus-visible:outline-none ${
                 activeTab === 'monthly'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-field)]'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               <FileSpreadsheet className="w-4 h-4 shrink-0" />
               <span>Rekapitulasi Bulanan</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold nx-tabular transition-colors ${
+                className={`text-[11px] font-semibold nx-tabular transition-colors ${
                   activeTab === 'monthly'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--nx-field)] text-[var(--nx-text-2)]'
+                    ? 'text-white'
+                    : 'text-[var(--nx-ink)]'
                 }`}
               >
                 {filteredMonthlyRows.length}
@@ -507,16 +489,16 @@ export const AttendancePage: React.FC = () => {
               className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-colors duration-150 flex items-center gap-2 whitespace-nowrap cursor-pointer focus-visible:outline-none ${
                 activeTab === 'shifts'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-field)]'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               <Clock className="w-4 h-4 shrink-0" />
               <span>Konfigurasi Shift & Jadwal</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold nx-tabular transition-colors ${
+                className={`text-[11px] font-semibold nx-tabular transition-colors ${
                   activeTab === 'shifts'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--nx-field)] text-[var(--nx-text-2)]'
+                    ? 'text-white'
+                    : 'text-[var(--nx-ink)]'
                 }`}
               >
                 {shifts.length}
@@ -529,16 +511,16 @@ export const AttendancePage: React.FC = () => {
               className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-colors duration-150 flex items-center gap-2 whitespace-nowrap cursor-pointer focus-visible:outline-none ${
                 activeTab === 'gateway'
                   ? 'bg-[#064e3b] dark:bg-emerald-600 text-white'
-                  : 'text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-field)]'
+                  : 'text-[var(--nx-ink)] hover:bg-[var(--nx-field)]'
               }`}
             >
               <HardDrive className="w-4 h-4 shrink-0" />
               <span>Terminal Solution P208 LAN</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold nx-tabular transition-colors ${
+                className={`text-[11px] font-semibold nx-tabular transition-colors ${
                   activeTab === 'gateway'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--nx-field)] text-[var(--nx-text-2)]'
+                    ? 'text-white'
+                    : 'text-[var(--nx-ink)]'
                 }`}
               >
                 {mappings.length} PIN
@@ -550,18 +532,18 @@ export const AttendancePage: React.FC = () => {
         {/* Dedicated Toolbar for Tab 1 (Laporan Presensi Harian) */}
         {activeTab === 'daily' && (
           <div className="px-4 sm:px-6 py-3.5 bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nx-text-2)]">
-              <Activity className="w-4 h-4 text-[var(--nx-brand)]" />
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nx-ink)]">
+              <Activity className="w-4 h-4 text-[var(--nx-ink)]" />
               <span>Filter Presensi Harian:</span>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-1.5 bg-[var(--nx-surface)] px-3 py-1.5 rounded-full border border-[var(--nx-hairline)] focus-within:border-[var(--nx-focus)]">
-                <Calendar className="w-3.5 h-3.5 text-[var(--nx-text-2)] shrink-0" />
+                <Calendar className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
                 <input
                   type="date"
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
-                  className="text-xs font-semibold bg-transparent text-[var(--nx-text)] focus:outline-none cursor-pointer nx-tabular"
+                  className="text-xs font-semibold bg-transparent text-[var(--nx-ink)] focus:outline-none cursor-pointer nx-tabular"
                   aria-label="Pilih Tanggal Presensi"
                 />
               </div>
@@ -585,7 +567,7 @@ export const AttendancePage: React.FC = () => {
               </NativeSelect>
 
               <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+                <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
                 <input
                   type="text"
                   placeholder="Cari pegawai..."
@@ -602,7 +584,7 @@ export const AttendancePage: React.FC = () => {
                     setStatusFilter('all');
                     setSearchQuery('');
                   }}
-                  className="px-3 py-1.5 text-xs font-semibold text-[var(--nx-text-2)] hover:text-[var(--nx-text)] hover:bg-[var(--nx-surface)] rounded-full border border-[var(--nx-hairline)] transition cursor-pointer"
+                  className="px-3 py-1.5 text-xs font-semibold text-[var(--nx-ink)] hover:bg-[var(--nx-surface)] rounded-full border border-[var(--nx-hairline)] transition cursor-pointer"
                 >
                   Reset
                 </button>
@@ -614,24 +596,24 @@ export const AttendancePage: React.FC = () => {
         {/* Dedicated Toolbar for Tab 2 (Rekapitulasi Bulanan) */}
         {activeTab === 'monthly' && (
           <div className="px-4 sm:px-6 py-3.5 bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nx-text-2)]">
-              <FileSpreadsheet className="w-4 h-4 text-[var(--nx-brand)]" />
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nx-ink)]">
+              <FileSpreadsheet className="w-4 h-4 text-[var(--nx-ink)]" />
               <span>Periode & Ekspor Rekapitulasi:</span>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-1.5 bg-[var(--nx-surface)] px-3 py-1.5 rounded-full border border-[var(--nx-hairline)] focus-within:border-[var(--nx-focus)]">
-                <Calendar className="w-3.5 h-3.5 text-[var(--nx-text-2)] shrink-0" />
+                <Calendar className="w-3.5 h-3.5 text-[var(--nx-ink)] shrink-0" />
                 <input
                   type="month"
                   value={selectedMonth}
                   onChange={(e) => setSelectedMonth(e.target.value)}
-                  className="text-xs font-semibold bg-transparent text-[var(--nx-text)] focus:outline-none cursor-pointer nx-tabular"
+                  className="text-xs font-semibold bg-transparent text-[var(--nx-ink)] focus:outline-none cursor-pointer nx-tabular"
                   aria-label="Pilih Bulan Presensi"
                 />
               </div>
 
               <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+                <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
                 <input
                   type="text"
                   placeholder="Cari di rekap..."
@@ -647,7 +629,7 @@ export const AttendancePage: React.FC = () => {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition-colors duration-150 cursor-pointer text-white bg-[#064e3b] dark:bg-emerald-600 hover:bg-[#043d2e] dark:hover:bg-emerald-500"
                 title="Ekspor data rekapitulasi bulanan ke CSV"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-100" />
+                <FileSpreadsheet className="w-3.5 h-3.5 text-white" />
                 <span>Ekspor CSV</span>
               </button>
             </div>
@@ -659,7 +641,7 @@ export const AttendancePage: React.FC = () => {
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs">
               <thead>
-                <tr className="bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] text-[var(--nx-text-2)] uppercase tracking-wider text-[11px] font-semibold">
+                <tr className="bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] text-[var(--nx-ink)] uppercase tracking-wider text-[11px] font-semibold">
                   <th className="py-3 px-6">Pegawai</th>
                   <th className="py-3 px-4">Cabang & Unit</th>
                   <th className="py-3 px-4">Jadwal / Shift</th>
@@ -672,40 +654,37 @@ export const AttendancePage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--nx-hairline)]">
-                {filteredDailyRows.map((row) => (
+                {loading ? (
+                  <TableRowSkeleton columns={9} rows={5} label="Memuat data presensi harian..." />
+                ) : (
+                  filteredDailyRows.map((row) => (
                   <tr key={row.id} className="hover:bg-[var(--nx-surface-soft)] transition-colors">
-                    <td className="py-3.5 px-6 font-medium text-[var(--nx-text)]">
+                    <td className="py-3.5 px-6 font-medium text-[var(--nx-ink)]">
                       <div className="font-semibold">{row.employeeName}</div>
-                      <div className="text-[11px] text-[var(--nx-text-3)] font-mono nx-tabular">{row.employeeCode}</div>
+                      <div className="text-[11px] text-[var(--nx-ink)] font-mono nx-tabular">{row.employeeCode}</div>
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)] me-1.5">
-                        {row.branch.toUpperCase()}
+                      <span className="text-[11px] font-semibold text-[var(--nx-ink)] me-1.5">
+                        {row.branch.toUpperCase()} &bull;
                       </span>
-                      <span className="text-[var(--nx-text-2)]">{row.unitName}</span>
+                      <span className="text-[var(--nx-ink)]">{row.unitName}</span>
                     </td>
-                    <td className="py-3.5 px-4 font-medium text-[var(--nx-text-2)]">
+                    <td className="py-3.5 px-4 font-medium text-[var(--nx-ink)]">
                       {row.shiftName}
                     </td>
-                    <td className="py-3.5 px-4 font-mono nx-tabular font-medium text-[var(--nx-text)]">
+                    <td className="py-3.5 px-4 font-mono nx-tabular font-medium text-[var(--nx-ink)]">
                       {row.checkInTime ? new Date(row.checkInTime).toLocaleTimeString('id-ID') : '-'}
                     </td>
-                    <td className="py-3.5 px-4 font-mono nx-tabular font-medium text-[var(--nx-text)]">
+                    <td className="py-3.5 px-4 font-mono nx-tabular font-medium text-[var(--nx-ink)]">
                       {row.checkOutTime ? new Date(row.checkOutTime).toLocaleTimeString('id-ID') : '-'}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium text-[11px] bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[11px] text-[var(--nx-ink)]">
                         <span
                           className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            row.status === 'on_time'
-                              ? 'bg-emerald-600'
-                              : row.status === 'late'
-                              ? 'bg-amber-500'
-                              : row.status === 'missing_checkout'
-                              ? 'bg-rose-600'
-                              : row.status === 'leave' || row.status === 'permit'
-                              ? 'bg-sky-600'
-                              : 'bg-slate-400'
+                            row.status === 'on_time' || row.status === 'late' || row.status === 'missing_checkout'
+                              ? 'bg-[var(--nx-ink)]'
+                              : 'border border-[var(--nx-ink)] bg-transparent'
                           }`}
                         />
                         <span className="capitalize">{row.status.replace('_', ' ')}</span>
@@ -713,20 +692,20 @@ export const AttendancePage: React.FC = () => {
                     </td>
                     <td className="py-3.5 px-4">
                       {row.lateMinutes > 0 ? (
-                        <span className="text-[var(--nx-warning)] font-semibold font-mono nx-tabular">
+                        <span className="text-[var(--nx-ink)] font-semibold font-mono nx-tabular">
                           +{row.lateMinutes} menit
                         </span>
                       ) : (
-                        <span className="text-[var(--nx-text-3)]">-</span>
+                        <span className="text-[var(--nx-ink)]">-</span>
                       )}
                     </td>
                     <td className="py-3.5 px-4">
                       {row.overtimeMinutes > 0 ? (
-                        <span className="text-[var(--nx-brand)] font-semibold font-mono nx-tabular">
+                        <span className="text-[var(--nx-ink)] font-semibold font-mono nx-tabular">
                           +{row.overtimeMinutes} m
                         </span>
                       ) : (
-                        <span className="text-[var(--nx-text-3)]">-</span>
+                        <span className="text-[var(--nx-ink)]">-</span>
                       )}
                     </td>
                     <td className="py-3.5 px-6 text-end whitespace-nowrap">
@@ -736,15 +715,16 @@ export const AttendancePage: React.FC = () => {
                           setSelectedRowForOverride(row);
                           setOverrideModalOpen(true);
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-xs font-medium text-[var(--nx-text)] transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-xs font-medium text-[var(--nx-ink)] transition-colors cursor-pointer"
                         title={`Koreksi atau override presensi ${row.employeeName}`}
                       >
-                        <Edit3 className="w-3.5 h-3.5 text-[var(--nx-text-2)]" />
+                        <Edit3 className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                         <span>Koreksi / Override</span>
                       </button>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -755,7 +735,7 @@ export const AttendancePage: React.FC = () => {
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs">
               <thead>
-                <tr className="bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] text-[var(--nx-text-2)] uppercase tracking-wider text-[11px] font-semibold">
+                <tr className="bg-[var(--nx-field)] border-b border-[var(--nx-hairline)] text-[var(--nx-ink)] uppercase tracking-wider text-[11px] font-semibold">
                   <th className="py-3 px-6">Pegawai</th>
                   <th className="py-3 px-4">Cabang</th>
                   <th className="py-3 px-4">Unit Kerja</th>
@@ -771,64 +751,65 @@ export const AttendancePage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--nx-hairline)]">
-                {filteredMonthlyRows.map((row) => (
+                {loading ? (
+                  <TableRowSkeleton columns={12} rows={5} label="Memuat rekapitulasi presensi bulanan..." />
+                ) : (
+                  filteredMonthlyRows.map((row) => (
                   <tr key={row.employeeId} className="hover:bg-[var(--nx-surface-soft)] transition-colors">
-                    <td className="py-3.5 px-6 font-medium text-[var(--nx-text)]">
+                    <td className="py-3.5 px-6 font-medium text-[var(--nx-ink)]">
                       <div className="font-semibold">{row.employeeName}</div>
-                      <div className="text-[11px] text-[var(--nx-text-3)] font-mono nx-tabular">{row.employeeCode}</div>
+                      <div className="text-[11px] text-[var(--nx-ink)] font-mono nx-tabular">{row.employeeCode}</div>
                     </td>
-                    <td className="py-3.5 px-4">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
-                        {row.branch.toUpperCase()}
-                      </span>
+                    <td className="py-3.5 px-4 text-[11px] font-semibold text-[var(--nx-ink)]">
+                      {row.branch.toUpperCase()}
                     </td>
-                    <td className="py-3.5 px-4 text-[var(--nx-text-2)]">
-                      <div className="font-medium text-[var(--nx-text)]">{row.unitName}</div>
-                      <div className="text-[10px] text-[var(--nx-text-3)]">{row.positionName}</div>
+                    <td className="py-3.5 px-4 text-[var(--nx-ink)]">
+                      <div className="font-medium text-[var(--nx-ink)]">{row.unitName}</div>
+                      <div className="text-[10px] text-[var(--nx-ink)]">{row.positionName}</div>
                     </td>
-                    <td className="py-3.5 px-4 font-mono nx-tabular font-medium text-[var(--nx-text)]">
+                    <td className="py-3.5 px-4 font-mono nx-tabular font-medium text-[var(--nx-ink)]">
                       {row.totalWorkDays} hari
                     </td>
-                    <td className="py-3.5 px-4 font-mono nx-tabular font-semibold text-[var(--nx-success)]">
+                    <td className="py-3.5 px-4 font-mono nx-tabular font-semibold text-[var(--nx-ink)]">
                       {row.presentDays} hari
                     </td>
-                    <td className="py-3.5 px-4 font-mono nx-tabular text-[var(--nx-text)]">
+                    <td className="py-3.5 px-4 font-mono nx-tabular text-[var(--nx-ink)]">
                       {row.onTimeCount}
                     </td>
                     <td className="py-3.5 px-4">
                       {row.lateCount > 0 ? (
                         <div>
-                          <span className="font-semibold text-[var(--nx-warning)] font-mono nx-tabular">{row.lateCount}x</span>
-                          <span className="text-[10px] text-[var(--nx-text-3)] block font-mono nx-tabular">({row.totalLateMinutes} m)</span>
+                          <span className="font-semibold text-[var(--nx-ink)] font-mono nx-tabular">{row.lateCount}x</span>
+                          <span className="text-[10px] text-[var(--nx-ink)] block font-mono nx-tabular">({row.totalLateMinutes} m)</span>
                         </div>
                       ) : (
-                        <span className="text-[var(--nx-text-3)]">0</span>
+                        <span className="text-[var(--nx-ink)]">0</span>
                       )}
                     </td>
                     <td className="py-3.5 px-4">
                       {row.missingCheckoutCount > 0 ? (
-                        <span className="font-semibold text-[var(--nx-danger)] font-mono nx-tabular">{row.missingCheckoutCount}x</span>
+                        <span className="font-semibold text-[var(--nx-ink)] font-mono nx-tabular">{row.missingCheckoutCount}x</span>
                       ) : (
-                        <span className="text-[var(--nx-text-3)]">0</span>
+                        <span className="text-[var(--nx-ink)]">0</span>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 text-[var(--nx-text)]">
+                    <td className="py-3.5 px-4 text-[var(--nx-ink)]">
                       {row.leaveDays + row.permitDays + row.sickDays + row.businessTripDays > 0 ? (
                         <span className="font-mono nx-tabular text-xs">
                           {row.leaveDays} cuti / {row.permitDays} izin / {row.sickDays} sakit
                         </span>
                       ) : (
-                        <span className="text-[var(--nx-text-3)]">0</span>
+                        <span className="text-[var(--nx-ink)]">0</span>
                       )}
                     </td>
                     <td className="py-3.5 px-4">
                       {row.absentDays > 0 ? (
-                        <span className="font-semibold text-[var(--nx-danger)] font-mono nx-tabular">{row.absentDays} hari</span>
+                        <span className="font-semibold text-[var(--nx-ink)] font-mono nx-tabular">{row.absentDays} hari</span>
                       ) : (
-                        <span className="text-[var(--nx-text-3)]">0</span>
+                        <span className="text-[var(--nx-ink)]">0</span>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 text-end font-mono nx-tabular font-semibold text-[var(--nx-brand)]">
+                    <td className="py-3.5 px-4 text-end font-mono nx-tabular font-semibold text-[var(--nx-ink)]">
                       {row.overtimeHours} jam
                     </td>
                     <td className="py-3.5 px-6 text-end whitespace-nowrap">
@@ -839,15 +820,16 @@ export const AttendancePage: React.FC = () => {
                           setSearchQuery(row.employeeName);
                           setActiveTab('daily');
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-xs font-semibold transition-colors cursor-pointer text-[var(--nx-brand)]"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-xs font-semibold transition-colors cursor-pointer text-[var(--nx-ink)]"
                         title={`Lihat laporan harian ${row.employeeName}`}
                       >
-                        <Activity className="w-3.5 h-3.5" />
+                        <Activity className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                         <span>Lihat Harian</span>
                       </button>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -858,14 +840,14 @@ export const AttendancePage: React.FC = () => {
           <div className="p-6 space-y-6">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="font-bold text-[var(--nx-text)] text-sm">
+                <h3 className="font-bold text-[var(--nx-ink)] text-sm">
                   Master Jadwal & Shift Kerja (Ponpes At Tibyan)
                 </h3>
-                <p className="text-xs text-[var(--nx-text-2)] mt-0.5">
+                <p className="text-xs text-[var(--nx-ink)] mt-0.5">
                   Mendukung kantor tetap, jam mengajar, shift pagi/sore/malam, piket asrama, dan jadwal fleksibel
                 </p>
               </div>
-              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] border border-[var(--nx-hairline)] nx-tabular shrink-0">
+              <span className="text-xs font-semibold text-[var(--nx-ink)] nx-tabular shrink-0">
                 {shifts.length} Pola Shift Aktif
               </span>
             </div>
@@ -879,44 +861,42 @@ export const AttendancePage: React.FC = () => {
                   <div className="space-y-3">
                     <div className="flex items-start justify-between">
                       <div>
-                        <span className="text-[10px] uppercase font-semibold tracking-wider px-2.5 py-0.5 rounded-full bg-[var(--nx-field)] text-[var(--nx-text-2)] border border-[var(--nx-hairline)]">
+                        <span className="text-[10px] uppercase font-semibold tracking-wider text-[var(--nx-ink)]">
                           {shift.schedule_category.replace('_', ' ')}
                         </span>
-                        <h4 className="font-bold text-[var(--nx-text)] text-sm mt-2">
+                        <h4 className="font-bold text-[var(--nx-ink)] text-sm mt-1">
                           {shift.name}
                         </h4>
                       </div>
                       {shift.is_overnight ? (
-                        <div className="w-8 h-8 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex items-center justify-center text-[var(--nx-info)] shrink-0" title="Overnight Shift">
-                          <Moon className="w-4 h-4" />
-                        </div>
+                        <span title="Overnight Shift" className="shrink-0">
+                          <Moon className="w-4 h-4 text-[var(--nx-ink)]" />
+                        </span>
                       ) : (
-                        <div className="w-8 h-8 rounded-xl bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex items-center justify-center text-[var(--nx-warning)] shrink-0">
-                          <Sun className="w-4 h-4" />
-                        </div>
+                        <Sun className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
                       )}
                     </div>
 
-                    <p className="text-xs text-[var(--nx-text-2)] leading-relaxed">{shift.description}</p>
+                    <p className="text-xs text-[var(--nx-ink)] leading-relaxed">{shift.description}</p>
 
                     <div className="pt-2 border-t border-[var(--nx-hairline)] text-xs space-y-1.5">
                       <div className="flex justify-between">
-                        <span className="text-[var(--nx-text-2)]">Jam Kerja:</span>
-                        <span className="font-mono nx-tabular font-semibold text-[var(--nx-text)]">
+                        <span className="text-[var(--nx-ink)]">Jam Kerja:</span>
+                        <span className="font-mono nx-tabular font-semibold text-[var(--nx-ink)]">
                           {shift.start_time && shift.end_time
                             ? `${shift.start_time.slice(0, 5)} - ${shift.end_time.slice(0, 5)} WIB`
                             : 'Fleksibel (Min 8 Jam)'}
                         </span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-[var(--nx-text-2)]">Toleransi Terlambat:</span>
-                        <span className="font-semibold font-mono nx-tabular text-[var(--nx-success)]">
+                        <span className="text-[var(--nx-ink)]">Toleransi Terlambat:</span>
+                        <span className="font-semibold font-mono nx-tabular text-[var(--nx-ink)]">
                           {shift.tolerance_late_minutes} menit
                         </span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-[var(--nx-text-2)]">Istirahat:</span>
-                        <span className="text-[var(--nx-text-2)] font-mono nx-tabular">
+                        <span className="text-[var(--nx-ink)]">Istirahat:</span>
+                        <span className="text-[var(--nx-ink)] font-mono nx-tabular">
                           {shift.break_duration_minutes} menit
                         </span>
                       </div>
@@ -924,7 +904,7 @@ export const AttendancePage: React.FC = () => {
                   </div>
 
                   <div className="pt-3 border-t border-[var(--nx-hairline)] flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono nx-tabular text-[var(--nx-text-3)] font-semibold">
+                    <span className="text-[11px] font-mono nx-tabular text-[var(--nx-ink)] font-semibold">
                       ID: {shift.code}
                     </span>
                     <button
@@ -935,10 +915,10 @@ export const AttendancePage: React.FC = () => {
                         );
                         setTimeout(() => setActionMessage(null), 4000);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-xs font-semibold transition-colors cursor-pointer text-[var(--nx-brand)]"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-xs font-semibold transition-colors cursor-pointer text-[var(--nx-ink)]"
                       title={`Lihat ketentuan jam dan toleransi shift ${shift.name}`}
                     >
-                      <Clock className="w-3.5 h-3.5" />
+                      <Clock className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                       <span>Rincian Ketentuan</span>
                     </button>
                   </div>
@@ -954,71 +934,68 @@ export const AttendancePage: React.FC = () => {
             {/* Terminal Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {devices.map((device) => {
-                const isIkhwan = device.local_identifier.includes('ikhwan');
                 return (
                   <div
                     key={device.id}
                     className="bg-[var(--nx-surface)] p-5 rounded-2xl border border-[var(--nx-hairline)] relative overflow-hidden space-y-4"
                   >
-                    <div
-                      className={`absolute top-0 inset-x-0 h-1.5 ${
-                        isIkhwan ? 'bg-emerald-600' : 'bg-[var(--nx-brand)]'
-                      }`}
-                    />
+                    <div className="absolute top-0 inset-x-0 h-1.5 bg-[var(--nx-ink)]" />
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="font-bold text-[var(--nx-text)] text-sm">{device.name}</h3>
-                          <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--nx-field)] text-[var(--nx-text)] border border-[var(--nx-hairline)]">
+                          <h3 className="font-bold text-[var(--nx-ink)] text-sm">{device.name}</h3>
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--nx-ink)]">
                             <span
                               className={`w-2 h-2 rounded-full shrink-0 ${
-                                device.status === 'online' ? 'bg-emerald-500' : 'bg-rose-600'
+                                device.status === 'online'
+                                  ? 'bg-[var(--nx-ink)]'
+                                  : 'border border-[var(--nx-ink)] bg-transparent'
                               }`}
                             />
                             <span>{device.status.toUpperCase()}</span>
                           </span>
                         </div>
-                        <p className="text-xs font-mono text-[var(--nx-text-2)] mt-0.5">
+                        <p className="text-xs font-mono text-[var(--nx-ink)] mt-0.5">
                           Model: {device.vendor} {device.model} ({device.local_identifier})
                         </p>
                       </div>
-                      <div className="text-end text-xs text-[var(--nx-text-2)]">
-                        <div>LAN: <span className="font-mono nx-tabular font-semibold text-[var(--nx-text)]">{device.ip_address || '192.168.x.208'}</span></div>
-                        <div className="font-mono nx-tabular text-[11px] text-[var(--nx-text-3)]">{device.firmware_version}</div>
+                      <div className="text-end text-xs text-[var(--nx-ink)]">
+                        <div>LAN: <span className="font-mono nx-tabular font-semibold text-[var(--nx-ink)]">{device.ip_address || '192.168.x.208'}</span></div>
+                        <div className="font-mono nx-tabular text-[11px] text-[var(--nx-ink)]">{device.firmware_version}</div>
                       </div>
                     </div>
 
                     {/* Quick Simulation Actions */}
                     <div className="pt-4 border-t border-[var(--nx-hairline)] space-y-2.5">
-                      <div className="text-[11px] font-semibold text-[var(--nx-text-2)] uppercase tracking-wider">
+                      <div className="text-[11px] font-semibold text-[var(--nx-ink)] uppercase tracking-wider">
                         Simulasi & Aksi Gateway Solution P208:
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => void handleSimulateKnownPunch(device)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-xs font-semibold transition-colors cursor-pointer text-[var(--nx-brand)]"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-xs font-semibold transition-colors cursor-pointer text-[var(--nx-ink)]"
                           title="Simulasi scan presensi pegawai terdaftar pada mesin ini"
                         >
-                          <Zap className="w-3.5 h-3.5" />
+                          <Zap className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                           <span>Simulasi Scan Pegawai</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleSimulateUnknownPunch(device)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-xs font-semibold transition-colors cursor-pointer text-[var(--nx-warning)]"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-xs font-semibold transition-colors cursor-pointer text-[var(--nx-ink)]"
                           title="Simulasi scan ID Enroll baru yang memicu karantina"
                         >
-                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <AlertTriangle className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                           <span>Simulasi ID Asing (Quarantine)</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleSimulateHeartbeat(device)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--nx-field)] hover:bg-[var(--nx-surface-pressed)] border border-[var(--nx-hairline)] text-xs font-semibold transition-colors cursor-pointer text-[var(--nx-info)]"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-xs font-semibold transition-colors cursor-pointer text-[var(--nx-ink)]"
                           title="Periksa status keterhubungan mesin presensi cabang"
                         >
-                          <Send className="w-3.5 h-3.5" />
+                          <Send className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                           <span>Cek Koneksi</span>
                         </button>
                       </div>
@@ -1030,11 +1007,11 @@ export const AttendancePage: React.FC = () => {
 
             {/* Quarantined Events Alert & Table */}
             {quarantinedEvents.length > 0 && (
-              <div className="p-5 rounded-2xl bg-[var(--nx-warning-bg)] border border-[var(--nx-hairline)] space-y-3">
+              <div className="p-5 rounded-2xl bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] space-y-3">
                 <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-2">
-                    <AlertTriangle className="w-5 h-5 text-[var(--nx-warning)]" />
-                    <h4 className="font-bold text-[var(--nx-text)] text-xs">
+                    <AlertTriangle className="w-5 h-5 text-[var(--nx-ink)]" />
+                    <h4 className="font-bold text-[var(--nx-ink)] text-xs">
                       Peringatan Karantina Event Fingerprint ({quarantinedEvents.length} Unknown ID)
                     </h4>
                   </div>
@@ -1042,7 +1019,7 @@ export const AttendancePage: React.FC = () => {
                 <div className="bg-[var(--nx-surface)] overflow-x-auto rounded-2xl border border-[var(--nx-hairline)]">
                   <table className="w-full text-start text-xs">
                     <thead>
-                      <tr className="border-b border-[var(--nx-hairline)] bg-[var(--nx-field)] text-[var(--nx-text-2)] text-[11px] uppercase tracking-wider font-semibold">
+                      <tr className="border-b border-[var(--nx-hairline)] bg-[var(--nx-field)] text-[var(--nx-ink)] text-[11px] uppercase tracking-wider font-semibold">
                         <th className="py-2.5 px-3">Perangkat</th>
                         <th className="py-2.5 px-3">PIN / Device User ID</th>
                         <th className="py-2.5 px-3">Waktu Scan</th>
@@ -1052,11 +1029,11 @@ export const AttendancePage: React.FC = () => {
                     <tbody className="divide-y divide-[var(--nx-hairline)]">
                       {quarantinedEvents.map((event) => (
                         <tr key={event.id} className="hover:bg-[var(--nx-surface-soft)] transition-colors">
-                          <td className="py-2.5 px-3 text-[var(--nx-text)] font-medium">{event.device?.name || 'Solution P208'}</td>
-                          <td className="py-2.5 px-3 font-mono nx-tabular font-semibold text-[var(--nx-warning)]">
+                          <td className="py-2.5 px-3 text-[var(--nx-ink)] font-medium">{event.device?.name || 'Solution P208'}</td>
+                          <td className="py-2.5 px-3 font-mono nx-tabular font-semibold text-[var(--nx-ink)]">
                             {event.device_user_id}
                           </td>
-                          <td className="py-2.5 px-3 font-mono nx-tabular text-[var(--nx-text-2)]">
+                          <td className="py-2.5 px-3 font-mono nx-tabular text-[var(--nx-ink)]">
                             {new Date(event.occurred_at).toLocaleTimeString('id-ID')}
                           </td>
                           <td className="py-2.5 px-3 text-end whitespace-nowrap">
@@ -1066,7 +1043,7 @@ export const AttendancePage: React.FC = () => {
                                 setSelectedQuarantineEvent(event);
                                 setMappingModalOpen(true);
                               }}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors duration-150 cursor-pointer text-white bg-amber-600 hover:bg-amber-700 dark:bg-amber-600 dark:hover:bg-amber-500"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors duration-150 cursor-pointer bg-[var(--nx-ink)] text-[var(--nx-on-ink)] hover:opacity-90"
                               title="Petakan PIN Solution P208 ini ke akun pegawai"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />

@@ -76,10 +76,12 @@ describe('Fitur Data Pelanggaran Portal Pegawai & Pemutihan SP 1 & SP 2 (6 Bulan
         </MemoryRouter>
       );
 
-      // Pastikan menu Catatan Disiplin & SP ada di daftar menu
+      // Pastikan menu Catatan Disiplin & SP ada di daftar menu tanpa teks keterangan kecil di bawahnya
       const disciplinaryMenu = screen.getByText('Catatan Disiplin & SP');
       expect(disciplinaryMenu).toBeInTheDocument();
-      expect(screen.getByText(/Riwayat teguran, surat peringatan \(SP\), dan sisa waktu pemutihan 6 bulan/i)).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Riwayat teguran, surat peringatan \(SP\), dan sisa waktu pemutihan 6 bulan/i)
+      ).not.toBeInTheDocument();
       expect(screen.getByText('Disiplin & Pemutihan')).toBeInTheDocument();
     });
 

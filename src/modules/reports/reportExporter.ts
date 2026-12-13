@@ -1,4 +1,6 @@
 import * as XLSX from 'xlsx';
+import { createTabularReportPdf } from '@/utils/pdfGenerator';
+import { capacitorPushBridge } from '@/services/capacitorPushBridge';
 import { sanitizeCsvFormula } from '../../utils/security';
 
 /**
@@ -38,13 +40,14 @@ export function exportToExcel(
 ): Uint8Array {
   const wb = XLSX.utils.book_new();
 
-  // Sanitize any cell strings starting with dangerous formula triggers (=, +, -, @)
+  // Sanitize headers and any cell strings starting with dangerous formula triggers (=, +, -, @)
+  const sanitizedHeaders = headers.map((header) => sanitizeCsvFormula(header));
   const sanitizedRows = dataRows.map((row) =>
     row.map((cell) => (typeof cell === 'string' ? sanitizeCsvFormula(cell) : cell))
   );
 
   // Combine headers and rows
-  const aoaData = [headers, ...sanitizedRows];
+  const aoaData = [sanitizedHeaders, ...sanitizedRows];
   const ws = XLSX.utils.aoa_to_sheet(aoaData);
 
   // Auto-estimate column widths based on maximum character length
@@ -102,13 +105,34 @@ export function exportToCsv(
 }
 
 /**
- * Triggers native browser download for generated file
+ * Exports multi-page official A4 PDF document bytes for reports.
+ */
+export function exportToPdf(
+  reportTitle: string,
+  headers: string[],
+  dataRows: (string | number)[][],
+  subtitle?: string
+): Uint8Array {
+  return createTabularReportPdf({
+    title: reportTitle,
+    subtitle,
+    headers,
+    rows: dataRows,
+  });
+}
+
+/**
+ * Triggers native browser download (or Android APK FileProvider save & open intent) for generated files.
  */
 export function triggerBrowserDownload(
   content: Uint8Array | string,
   fileName: string,
   mimeType: string
 ): void {
+  if (capacitorPushBridge.saveAndOpenNativeDocument(content, fileName, mimeType)) {
+    return;
+  }
+
   const blob =
     content instanceof Uint8Array
       ? new Blob([content.buffer as ArrayBuffer], { type: mimeType })

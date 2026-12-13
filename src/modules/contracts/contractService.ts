@@ -1,5 +1,19 @@
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import * as supabaseModule from '../../lib/supabase';
 import { resolveLiveEmployeeUuid, isTestEnv, isValidUuid } from '../../utils/uuid';
+
+async function canUseAuthenticatedCloud(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  try {
+    const checker = supabaseModule.hasAuthenticatedSupabaseSession;
+    if (typeof checker === 'function') {
+      return await checker();
+    }
+  } catch {
+    // Partial test mocks of lib/supabase may omit hasAuthenticatedSupabaseSession
+  }
+  return true;
+}
 import type {
   EmploymentContract,
   ContractFormPayload,
@@ -196,7 +210,7 @@ export const contractService = {
 
     const localContracts = filterLocalContracts(getStoredContracts());
 
-    if (!isSupabaseConfigured()) {
+    if (!(await canUseAuthenticatedCloud())) {
       return localContracts;
     }
 
@@ -231,7 +245,7 @@ export const contractService = {
         }
         query = query.eq('employee_id', targetUuid || filter.employeeId);
       }
-      if (filter.institutionId) {
+      if (filter.institutionId && isValidUuid(filter.institutionId)) {
         query = query.eq('institution_id', filter.institutionId);
       }
       if (filter.status) {
@@ -277,7 +291,7 @@ export const contractService = {
   async getContractById(id: string): Promise<EmploymentContract> {
     const localMatch = getStoredContracts().find((c) => c.id === id);
 
-    if (isSupabaseConfigured() && !id.startsWith('sk-') && !id.startsWith('cnt-')) {
+    if (!id.startsWith('sk-') && !id.startsWith('cnt-') && (await canUseAuthenticatedCloud())) {
       try {
         const { data, error } = await supabase
           .from('employment_contracts')
@@ -382,7 +396,7 @@ export const contractService = {
     saveStoredContracts([newLocalContract, ...currentContracts]);
     syncEmployeeRecordFromContract(newLocalContract);
 
-    if (isSupabaseConfigured()) {
+    if (await canUseAuthenticatedCloud()) {
       try {
         const empUuid = await resolveLiveEmployeeUuid(payload.employee_id);
         const insertData = {
@@ -456,7 +470,7 @@ export const contractService = {
       syncEmployeeRecordFromContract(updatedLocalContract);
     }
 
-    if (isSupabaseConfigured() && !id.startsWith('sk-') && !id.startsWith('cnt-')) {
+    if (!id.startsWith('sk-') && !id.startsWith('cnt-') && (await canUseAuthenticatedCloud())) {
       try {
         const { data, error } = await supabase
           .from('employment_contracts')
@@ -509,7 +523,7 @@ export const contractService = {
       saveStoredContracts(next);
     }
 
-    if (isSupabaseConfigured() && !id.startsWith('sk-') && !id.startsWith('cnt-')) {
+    if (!id.startsWith('sk-') && !id.startsWith('cnt-') && (await canUseAuthenticatedCloud())) {
       try {
         const { data, error } = await supabase
           .from('employment_contracts')
@@ -564,7 +578,7 @@ export const contractService = {
       saveStoredContracts(next);
     }
 
-    if (isSupabaseConfigured() && !id.startsWith('sk-') && !id.startsWith('cnt-')) {
+    if (!id.startsWith('sk-') && !id.startsWith('cnt-') && (await canUseAuthenticatedCloud())) {
       try {
         const { data: existing } = await supabase
           .from('employment_contracts')

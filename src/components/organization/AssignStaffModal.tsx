@@ -1,7 +1,7 @@
 // src/components/organization/AssignStaffModal.tsx
 // Modal for assigning/adding staff to a specific organization unit
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   UserPlus,
   Search,
@@ -18,6 +18,7 @@ import type { Employee } from '@/types/employee';
 import { formatEmployeeNameWithTitles } from '@/utils/employeeNameFormat';
 import { ModalPortal } from '@/components/common';
 import { NativeSelect } from '@/components/ui';
+import { useDialogAccessibility } from '@/hooks/useDialogAccessibility';
 
 interface AssignStaffModalProps {
   isOpen: boolean;
@@ -62,6 +63,23 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
   const [customPosition, setCustomPosition] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+
+  const handleClose = () => {
+    setSelectedEmployeeId(null);
+    setSearchQuery('');
+    setGenderFilter('all');
+    setSelectedPosition('Staf Pelaksana');
+    setCustomPosition('');
+    setErrorMsg(null);
+    onClose();
+  };
+
+  useDialogAccessibility({
+    isOpen: Boolean(isOpen && unit),
+    onClose: handleClose,
+    containerRef: dialogCardRef,
+  });
 
   const existingMemberSet = useMemo(() => {
     return new Set(currentUnitMemberIds.map((id) => id.toLowerCase()));
@@ -138,40 +156,30 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
     }
   };
 
-  const handleClose = () => {
-    setSelectedEmployeeId(null);
-    setSearchQuery('');
-    setGenderFilter('all');
-    setSelectedPosition('Staf Pelaksana');
-    setCustomPosition('');
-    setErrorMsg(null);
-    onClose();
-  };
-
   return (
     <ModalPortal>
       <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center p-0 md:p-4 bg-black/45 animate-fadeIn">
         <div
+          ref={dialogCardRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="assign-staff-title"
-          className="relative w-full max-w-2xl max-h-[92vh] flex flex-col rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-text)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden"
+          className="relative w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-t-[32px] md:rounded-[28px] bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline)] shadow-[var(--nx-shadow-float)] md:shadow-[var(--nx-shadow-menu)] overflow-hidden focus:outline-none"
         >
           <div className="md:hidden w-9 h-1 rounded-full bg-[var(--nx-hairline-strong)] mx-auto mt-2.5 shrink-0" />
           {/* Header */}
-          <div className="px-5 py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between bg-[var(--nx-surface)]">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-[12px] bg-[var(--nx-brand-soft)] text-[var(--nx-brand)] flex items-center justify-center shrink-0">
-                <UserPlus className="w-5 h-5" />
-              </div>
-              <div>
+          <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--nx-hairline)] flex items-center justify-between gap-2.5 bg-[var(--nx-surface)]">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <UserPlus className="w-5 h-5 text-[var(--nx-ink)] shrink-0 mt-0.5 sm:mt-0" />
+              <div className="min-w-0">
                 <h3
                   id="assign-staff-title"
-                  className="font-semibold text-sm text-[var(--nx-text)]"
+                  className="font-semibold text-sm text-[var(--nx-ink)] leading-snug"
                 >
                   Tambah Staf ke Unit Kerja
                 </h3>
-                <p className="text-xs text-[var(--nx-text-2)]">
+                <p className="text-xs text-[var(--nx-ink)] break-words leading-snug">
                   {unit.name} ({unit.code}) • {divisionName || 'Pohon Organisasi'}
                 </p>
               </div>
@@ -180,18 +188,18 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
               type="button"
               onClick={handleClose}
               disabled={submitting}
-              className="p-1.5 rounded-full bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)] hover:text-[var(--nx-text)] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--nx-surface)] hover:bg-[var(--nx-field)] border border-[var(--nx-hairline-strong)] text-[var(--nx-ink)] shrink-0 transition-colors cursor-pointer"
               aria-label="Tutup Modal"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
 
           {/* Form Content */}
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
             {errorMsg && (
-              <div className="p-3 rounded-[12px] bg-[var(--nx-danger-bg)] border border-[var(--nx-hairline)] flex items-start gap-2.5 text-xs text-[var(--nx-danger)]">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-[12px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] flex items-start gap-2.5 text-xs text-[var(--nx-ink)]">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--nx-ink)]" />
                 <div className="flex-1">{errorMsg}</div>
               </div>
             )}
@@ -199,18 +207,18 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
             {/* Target Unit Context Card */}
             <div className="p-3.5 rounded-[14px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2 text-xs">
-                <Building2 className="w-4 h-4 text-[var(--nx-brand)] shrink-0" />
-                <span className="font-semibold text-[var(--nx-text-2)]">
+                <Building2 className="w-4 h-4 text-[var(--nx-ink)] shrink-0" />
+                <span className="font-semibold text-[var(--nx-ink)]">
                   Unit Sasaran:
                 </span>
-                <span className="font-semibold text-[var(--nx-text)]">
+                <span className="font-semibold text-[var(--nx-ink)]">
                   {unit.name}
                 </span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[var(--nx-surface)] border border-[var(--nx-hairline)] text-[var(--nx-brand)]">
-                  {unit.code}
+                <span className="text-[10px] font-mono font-semibold text-[var(--nx-ink)]">
+                  · {unit.code}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-[var(--nx-text-2)] font-medium">
+              <div className="flex items-center gap-1.5 text-[11px] text-[var(--nx-ink)] font-medium">
                 <Users className="w-3.5 h-3.5" />
                 <span>Kepala: {unit.headName || 'Belum Ditunjuk'}</span>
               </div>
@@ -218,8 +226,8 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
 
             {/* Position / Jabatan Selection */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[var(--nx-text)] flex items-center gap-1.5">
-                <Briefcase className="w-3.5 h-3.5 text-[var(--nx-brand)]" />
+              <label className="text-xs font-semibold text-[var(--nx-ink)] flex items-center gap-1.5">
+                <Briefcase className="w-3.5 h-3.5 text-[var(--nx-ink)]" />
                 <span>Jabatan / Penugasan di Unit Ini</span>
               </label>
               <NativeSelect
@@ -241,7 +249,7 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
                     value={customPosition}
                     onChange={(e) => setCustomPosition(e.target.value)}
                     placeholder="Ketik nama jabatan kustom (cth: Pengelola Laboratorium Komputer)"
-                    className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] font-medium focus:outline-none focus:border-[var(--nx-brand)] transition-colors"
+                    className="w-full px-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 font-medium focus:outline-none focus:border-[var(--nx-ink)] transition-colors"
                     required
                   />
                 </div>
@@ -251,30 +259,30 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
             {/* Employee Search & Filter Controls */}
             <div className="space-y-2 pt-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <label className="text-xs font-semibold text-[var(--nx-text)]">
+                <label className="text-xs font-semibold text-[var(--nx-ink)]">
                   Pilih Pegawai dari Master Database
                 </label>
-                <span className="text-[11px] text-[var(--nx-text-2)] nx-tabular">
+                <span className="text-[11px] text-[var(--nx-ink)] nx-tabular">
                   Ditemukan {filteredEmployees.length} pegawai
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="sm:col-span-2 relative">
-                  <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] pointer-events-none" />
+                  <Search className="w-3.5 h-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Cari nama pegawai, NIP, atau NIK..."
-                    className="w-full ps-9 pe-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text)] placeholder:text-[var(--nx-text-3)] font-medium focus:outline-none focus:border-[var(--nx-brand)] transition-colors"
+                    className="w-full ps-9 pe-3 py-2 text-xs rounded-[12px] bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-ink)] placeholder:text-[var(--nx-ink)]/60 font-medium focus:outline-none focus:border-[var(--nx-ink)] transition-colors"
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
                       aria-label="Hapus pencarian"
-                      className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[var(--nx-text-3)] hover:text-[var(--nx-text)] text-xs cursor-pointer"
+                      className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[var(--nx-ink)] text-xs cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -301,7 +309,7 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
             {/* Scrollable Employee List */}
             <div className="space-y-1.5 max-h-[300px] overflow-y-auto pe-1">
               {filteredEmployees.length === 0 ? (
-                <div className="p-6 text-center rounded-[14px] bg-[var(--nx-field)] border border-dashed border-[var(--nx-hairline-strong)] text-xs text-[var(--nx-text-2)]">
+                <div className="p-6 text-center rounded-[14px] bg-[var(--nx-field)] border border-dashed border-[var(--nx-hairline-strong)] text-xs text-[var(--nx-ink)]">
                   Tidak ditemukan pegawai yang cocok dengan kata kunci pencarian.
                 </div>
               ) : (
@@ -323,9 +331,9 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
                       }}
                       className={`p-3 rounded-[14px] border text-xs transition-all flex items-center justify-between gap-3 ${
                         isAlreadyInThisUnit
-                          ? 'opacity-50 bg-[var(--nx-field)] border-[var(--nx-hairline)] cursor-not-allowed'
+                          ? 'opacity-50 bg-[var(--nx-surface)] border-[var(--nx-hairline)] cursor-not-allowed'
                           : isSelected
-                          ? 'bg-[var(--nx-brand-soft)] border-[var(--nx-brand)] cursor-pointer'
+                          ? 'bg-[var(--nx-surface)] border-2 border-[var(--nx-ink)] cursor-pointer'
                           : 'bg-[var(--nx-surface)] border-[var(--nx-hairline)] hover:border-[var(--nx-hairline-strong)] cursor-pointer'
                       }`}
                     >
@@ -334,9 +342,9 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
                         <div
                           className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                             isAlreadyInThisUnit
-                              ? 'border-[var(--nx-hairline-strong)] bg-[var(--nx-field)] text-[var(--nx-text-3)]'
+                              ? 'border-[var(--nx-hairline-strong)] bg-[var(--nx-field)] text-[var(--nx-ink)]'
                               : isSelected
-                              ? 'border-[var(--nx-brand)] bg-[var(--nx-brand)] text-white'
+                              ? 'border-[var(--nx-ink)] bg-[var(--nx-ink)] text-[var(--nx-on-ink)]'
                               : 'border-[var(--nx-hairline-strong)]'
                           }`}
                         >
@@ -346,25 +354,23 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
 
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-semibold text-[var(--nx-text)] truncate">
+                            <span className="font-semibold text-[var(--nx-ink)] truncate">
                               {formatEmployeeNameWithTitles(emp)}
                             </span>
-                            <span className="text-[10px] font-mono text-[var(--nx-text-2)] nx-tabular">
+                            <span className="text-[10px] font-mono text-[var(--nx-ink)] nx-tabular">
                               NIP: {emp.nip || emp.employee_code || '-'}
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-2 text-[10px] text-[var(--nx-text-2)] flex-wrap">
-                            <span className="px-1.5 py-0.5 rounded font-medium bg-[var(--nx-field)] border border-[var(--nx-hairline)] text-[var(--nx-text-2)]">
-                              {isAkhwat ? 'Akhwat' : 'Ikhwan'}
+                          <div className="flex items-center gap-2 text-[10px] text-[var(--nx-ink)] flex-wrap">
+                            <span className="font-semibold text-[var(--nx-ink)]">
+                              {isAkhwat ? 'Akhwat' : 'Ikhwan'} ·
                             </span>
 
                             {currentUnitName ? (
                               <span
-                                className={`truncate max-w-[200px] ${
-                                  isAlreadyInThisUnit
-                                    ? 'text-[var(--nx-success)] font-semibold'
-                                    : 'text-[var(--nx-warning)]'
+                                className={`truncate max-w-[200px] text-[var(--nx-ink)] ${
+                                  isAlreadyInThisUnit ? 'font-semibold' : ''
                                 }`}
                               >
                                 {isAlreadyInThisUnit
@@ -372,7 +378,7 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
                                   : `• Saat ini: ${currentUnitName}`}
                               </span>
                             ) : (
-                              <span className="text-[var(--nx-text-3)] italic">• Belum ada unit</span>
+                              <span className="text-[var(--nx-ink)] italic">• Belum ada unit</span>
                             )}
                           </div>
                         </div>
@@ -381,12 +387,12 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
                       {/* Status Badges */}
                       <div className="shrink-0 text-end">
                         {isAlreadyInThisUnit ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--nx-success)] px-2 py-0.5 rounded-full bg-[var(--nx-success-bg)] border border-[var(--nx-hairline)]">
-                            <ShieldCheck className="w-3 h-3" />
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--nx-ink)]">
+                            <ShieldCheck className="w-3 h-3 text-[var(--nx-ink)]" />
                             <span>Sudah Terdaftar</span>
                           </span>
                         ) : isSelected ? (
-                          <span className="text-[10px] font-semibold text-[var(--nx-brand)] px-2 py-0.5 rounded-full bg-[var(--nx-brand-soft)] border border-[var(--nx-brand)]">
+                          <span className="text-[10px] font-semibold text-[var(--nx-ink)]">
                             Dipilih
                           </span>
                         ) : null}
@@ -401,8 +407,8 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
             {selectedEmployee &&
               selectedEmployee.primary_assignment?.unit?.name &&
               !isSelectedAlreadyInUnit && (
-                <div className="p-3 rounded-[14px] bg-[var(--nx-warning-bg)] border border-[var(--nx-hairline)] flex items-start gap-2 text-xs text-[var(--nx-warning)]">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="p-3 rounded-[14px] bg-[var(--nx-surface)] border border-[var(--nx-hairline-strong)] flex items-start gap-2 text-xs text-[var(--nx-ink)]">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--nx-ink)]" />
                   <div>
                     <strong>Pemberitahuan Perpindahan Unit:</strong> Pegawai{' '}
                     <strong>{formatEmployeeNameWithTitles(selectedEmployee)}</strong> saat ini tercatat di{' '}
@@ -415,12 +421,12 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
           </form>
 
           {/* Footer */}
-          <div className="px-5 py-3 border-t border-[var(--nx-hairline)] flex items-center justify-between bg-[var(--nx-surface)]">
-            <span className="text-xs text-[var(--nx-text-2)]">
+          <div className="px-4 sm:px-5 py-3 border-t border-[var(--nx-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-[var(--nx-surface)]">
+            <span className="text-xs text-[var(--nx-ink)] leading-snug">
               {selectedEmployee ? (
                 <span>
                   Terpilih:{' '}
-                  <strong className="text-[var(--nx-text)]">
+                  <strong className="text-[var(--nx-ink)]">
                     {formatEmployeeNameWithTitles(selectedEmployee)}
                   </strong>
                 </span>
@@ -429,12 +435,12 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
               )}
             </span>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={handleClose}
                 disabled={submitting}
-                className="px-4 py-2 rounded-full bg-[var(--nx-surface-pressed)] text-[var(--nx-text)] border border-[var(--nx-hairline)] text-xs font-semibold hover:bg-[var(--nx-field)] transition-colors cursor-pointer"
+                className="flex-1 sm:flex-initial h-9 px-4 rounded-full bg-[var(--nx-surface)] text-[var(--nx-ink)] border border-[var(--nx-hairline-strong)] text-xs font-semibold hover:bg-[var(--nx-field)] whitespace-nowrap transition-colors cursor-pointer"
               >
                 Batal
               </button>
@@ -442,13 +448,13 @@ export const AssignStaffModal: React.FC<AssignStaffModalProps> = ({
                 type="button"
                 onClick={handleSubmit}
                 disabled={!selectedEmployeeId || isSelectedAlreadyInUnit || submitting}
-                className="px-5 py-2 rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+                className="flex-1 sm:flex-initial h-9 px-4 sm:px-5 rounded-full bg-[var(--nx-ink)] text-[var(--nx-on-ink)] text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
               >
                 {submitting ? (
                   <span>Menyimpan...</span>
                 ) : (
                   <>
-                    <UserPlus className="w-3.5 h-3.5" />
+                    <UserPlus className="w-3.5 h-3.5 shrink-0" />
                     <span>Tugaskan ke Unit</span>
                   </>
                 )}

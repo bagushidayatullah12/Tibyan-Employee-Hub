@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 780" width="1500" height="780">
+<rect width="1500" height="780" fill="#F6F5F2"/>
+<text x="750" y="72" text-anchor="middle" font-family="Arial,sans-serif" font-size="17" font-weight="700" letter-spacing="4" fill="#064E3B">TIBYAN EMPLOYEE HUB ? ARAH LOGO SILUET MANUSIA</text>
+<text x="750" y="112" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#585C59">Amanah, kebersamaan, dan layanan dalam satu identitas</text>
+<g font-family="Arial,sans-serif">
+<!-- card 1 -->
+<rect x="45" y="155" width="450" height="560" rx="24" fill="#fff" stroke="#E6E4DE"/>
+<text x="78" y="199" font-size="13" font-weight="700" letter-spacing="2" fill="#8A8F8B">ARAH 01</text>
+<g transform="translate(170 230)" fill="none" stroke="#064E3B" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+<path d="M30 220V105a115 115 0 0 1 230 0v115"/>
+<path d="M74 220v-95a71 71 0 0 1 142 0v95"/>
+<path d="M75 226h140"/>
+<circle cx="145" cy="111" r="19" fill="#064E3B" stroke="none"/>
+<path d="M108 175c3-27 16-43 37-43s34 16 37 43v10h-74Z" fill="#064E3B" stroke="none"/>
+<circle cx="145" cy="74" r="7" fill="#C5A265" stroke="none"/>
+</g>
+<text x="270" y="515" text-anchor="middle" font-size="25" font-weight="700" letter-spacing="3" fill="#1B1D1C">TIBYAN</text>
+<text x="270" y="544" text-anchor="middle" font-size="11" font-weight="600" letter-spacing="3" fill="#585C59">EMPLOYEE HUB</text>
+<text x="78" y="601" font-size="15" font-weight="700" fill="#064E3B">Satu insan, satu amanah</text>
+<text x="78" y="630" font-size="13" fill="#585C59">Figur tunggal di dalam gerbang: pegawai</text><text x="78" y="651" font-size="13" fill="#585C59">sebagai pusat layanan dan perhatian HR.</text>
+<!-- card 2 -->
+<rect x="525" y="155" width="450" height="560" rx="24" fill="#fff" stroke="#E6E4DE"/>
+<text x="558" y="199" font-size="13" font-weight="700" letter-spacing="2" fill="#8A8F8B">ARAH 02</text>
+<g transform="translate(650 250)" fill="#064E3B">
+<path d="M39 156c2-27 14-43 34-43s32 16 34 43v9H39Z"/><circle cx="73" cy="91" r="20"/>
+<path d="M100 145c2-32 16-51 39-51s37 19 39 51v18h-78Z"/><circle cx="139" cy="72" r="24"/>
+<path d="M171 156c2-27 14-43 34-43s32 16 34 43v9h-68Z"/><circle cx="205" cy="91" r="20"/>
+<path d="M22 181h228" fill="none" stroke="#064E3B" stroke-width="9" stroke-linecap="round"/>
+<circle cx="139" cy="46" r="7" fill="#C5A265"/>
+</g>
+<text x="750" y="515" text-anchor="middle" font-size="25" font-weight="700" letter-spacing="3" fill="#1B1D1C">TIBYAN</text>
+<text x="750" y="544" text-anchor="middle" font-size="11" font-weight="600" letter-spacing="3" fill="#585C59">EMPLOYEE HUB</text>
+<text x="558" y="601" font-size="15" font-weight="700" fill="#064E3B">Bersama dalam khidmah</text>
+<text x="558" y="630" font-size="13" fill="#585C59">Tiga figur setara menandai pegawai, HR,</text><text x="558" y="651" font-size="13" fill="#585C59">dan pimpinan yang saling menguatkan.</text>
+<!-- card 3 -->
+<rect x="1005" y="155" width="450" height="560" rx="24" fill="#fff" stroke="#E6E4DE"/>
+<text x="1038" y="199" font-size="13" font-weight="700" letter-spacing="2" fill="#8A8F8B">ARAH 03</text>
+<g transform="translate(1125 235)" fill="none" stroke="#064E3B" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+<path d="M56 203V112a90 90 0 0 1 180 0v91"/>
+<path d="M48 208h196"/>
+<circle cx="146" cy="93" r="17" fill="#064E3B" stroke="none"/>
+<path d="M116 149c2-22 12-35 30-35s28 13 30 35v8h-60Z" fill="#064E3B" stroke="none"/>
+<circle cx="97" cy="126" r="12" fill="#C5A265" stroke="none"/><circle cx="195" cy="126" r="12" fill="#C5A265" stroke="none"/>
+<path d="M78 180c1-17 8-27 19-27 7 0 13 4 17 12M214 180c-1-17-8-27-19-27-7 0-13 4-17 12"/>
+<path d="M146 51v-15" stroke="#C5A265" stroke-width="7"/>
+</g>
+<text x="1230" y="515" text-anchor="middle" font-size="25" font-weight="700" letter-spacing="3" fill="#1B1D1C">TIBYAN</text>
+<text x="1230" y="544" text-anchor="middle" font-size="11" font-weight="600" letter-spacing="3" fill="#585C59">EMPLOYEE HUB</text>
+<text x="1038" y="601" font-size="15" font-weight="700" fill="#064E3B">Dua cabang, satu keluarga</text>
+<text x="1038" y="630" font-size="13" fill="#585C59">Siluet utama dan dua aksen samping</text><text x="1038" y="651" font-size="13" fill="#585C59">melambangkan kesatuan Ikhwan?Akhwat.</text>
+</g></svg>

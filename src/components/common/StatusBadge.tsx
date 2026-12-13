@@ -13,27 +13,27 @@ export interface StatusBadgeProps {
 }
 
 const VARIANT_CONTAINER: Record<StatusVariant, string> = {
-  success: 'bg-[var(--nx-success-bg)] text-[var(--nx-success)] border-transparent',
-  warning: 'bg-[var(--nx-warning-bg)] text-[var(--nx-warning)] border-transparent',
-  danger: 'bg-[var(--nx-danger-bg)] text-[var(--nx-danger)] border-transparent',
-  info: 'bg-[var(--nx-info-bg)] text-[var(--nx-info)] border-transparent',
-  neutral: 'bg-[var(--nx-field)] text-[var(--nx-text-2)] border-[var(--nx-hairline)]',
+  success: 'bg-transparent text-[var(--nx-ink)] border-transparent',
+  warning: 'bg-transparent text-[var(--nx-ink)] border-transparent',
+  danger: 'bg-transparent text-[var(--nx-ink)] border-transparent',
+  info: 'bg-transparent text-[var(--nx-ink)] border-transparent',
+  neutral: 'bg-transparent text-[var(--nx-ink)] border-transparent',
 };
 
 const DOT_STYLES: Record<StatusVariant, string> = {
-  success: 'bg-[var(--nx-success)]',
-  warning: 'bg-[var(--nx-gold-2)]',
-  danger: 'bg-[var(--nx-danger)]',
-  info: 'bg-[var(--nx-info)]',
-  neutral: 'bg-[var(--nx-text-3)]',
+  success: 'bg-[var(--nx-ink)]',
+  warning: 'bg-[var(--nx-ink)]',
+  danger: 'bg-[var(--nx-ink)]',
+  info: 'bg-[var(--nx-ink)]',
+  neutral: 'bg-[var(--nx-ink)]',
 };
 
 const ICON_STYLES: Record<StatusVariant, string> = {
-  success: 'text-[var(--nx-success)]',
-  warning: 'text-[var(--nx-warning)]',
-  danger: 'text-[var(--nx-danger)]',
-  info: 'text-[var(--nx-info)]',
-  neutral: 'text-[var(--nx-text-2)]',
+  success: 'text-[var(--nx-ink)]',
+  warning: 'text-[var(--nx-ink)]',
+  danger: 'text-[var(--nx-ink)]',
+  info: 'text-[var(--nx-ink)]',
+  neutral: 'text-[var(--nx-ink)]',
 };
 
 export function StatusBadge({
@@ -47,8 +47,8 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 font-medium rounded-full border select-none transition-colors shadow-none',
-        size === 'sm' ? 'h-6 px-2.5 text-[11px]' : 'h-7 px-2.5 text-xs',
+        'inline-flex items-center gap-1.5 font-medium select-none transition-colors shadow-none',
+        size === 'sm' ? 'text-[11px]' : 'text-xs',
         VARIANT_CONTAINER[variant],
         className
       )}
